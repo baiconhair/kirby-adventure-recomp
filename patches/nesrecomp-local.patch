@@ -1,0 +1,373 @@
+diff --git a/recompiler/src/code_generator.c b/recompiler/src/code_generator.c
+index f0e1915..3f499f4 100644
+--- a/recompiler/src/code_generator.c
++++ b/recompiler/src/code_generator.c
+@@ -949,6 +949,24 @@ static bool native_entry_decode_valid(const NESRom *rom, const GameConfig *cfg,
+                 skipped_trampoline_payload = true;
+                 break;
+             }
++            if (skipped_trampoline_payload)
++                continue;
++            for (int ti = 0; ti < cfg->absorb_jsr_ret_count; ti++) {
++                if (target == cfg->absorb_jsr_rets[ti] || resolved == cfg->absorb_jsr_rets[ti]) {
++                    pc = (uint16_t)(pc + 5);
++                    skipped_trampoline_payload = true;
++                    break;
++                }
++            }
++            if (skipped_trampoline_payload)
++                continue;
++            for (int ti = 0; ti < cfg->inline_pointer_count; ti++) {
++                if (target == cfg->inline_pointers[ti].addr || resolved == cfg->inline_pointers[ti].addr) {
++                    pc = (uint16_t)(pc + 5);
++                    skipped_trampoline_payload = true;
++                    break;
++                }
++            }
+             if (skipped_trampoline_payload)
+                 continue;
+             for (int ti = 0; ti < cfg->inline_dispatch_count; ti++) {
+@@ -3055,7 +3073,7 @@ static int emit_instruction(FILE *f, const NESRom *rom, int bank,
+                      * Same consumption model as inline_pointer (also returns
+                      * 5). Non-trivial-bank mappers keep the old fall-through:
+                      * window boundaries could leave label_site5 unemitted. */
+-                    if (rom->mapper != 4 && rom->mapper != 40) {
++                    if (rom->mapper != 40) {
+                         fprintf(f, "nes_cpu_instruction_boundary(0x%04X, 1); goto label_%04X; return;\n",
+                                 (uint16_t)(pc + 2), (uint16_t)(pc + 5));
+                         return 5;
+@@ -3691,6 +3709,12 @@ static void emit_function(FILE *f, const NESRom *rom, const FunctionEntry *fe,
+                         break;
+                     }
+                 }
++                for (int _ti = 0; _ti < cfg->absorb_jsr_ret_count; _ti++) {
++                    if (_tgt == cfg->absorb_jsr_rets[_ti]) {
++                        sz = 5;
++                        break;
++                    }
++                }
+                 for (int _ti = 0; _ti < cfg->nop_jsr_count; _ti++) {
+                     if (_tgt == cfg->nop_jsrs[_ti]) {
+                         sz = 3; /* just the JSR, no inline data */
+diff --git a/recompiler/src/function_finder.c b/recompiler/src/function_finder.c
+index ea3626c..d56a670 100644
+--- a/recompiler/src/function_finder.c
++++ b/recompiler/src/function_finder.c
+@@ -436,6 +436,12 @@ void scan_function_boundaries(const NESRom *rom, uint16_t start_addr,
+                     break;
+                 }
+             }
++            for (int ti = 0; ti < cfg->absorb_jsr_ret_count; ti++) {
++                if (target == cfg->absorb_jsr_rets[ti]) {
++                    sz = 5;
++                    break;
++                }
++            }
+             for (int ti = 0; ti < cfg->nop_jsr_count; ti++) {
+                 if (target == cfg->nop_jsrs[ti]) {
+                     sz = 3;
+@@ -1317,6 +1323,17 @@ static int walk_function(const NESRom *rom, FunctionList *list,
+                     pc += 5; continue;
+                 }
+             }
++            /* Check absorb_jsr_ret: skip 2 inline bytes after JSR */
++            {
++                bool is_absorb = false;
++                for (int ti = 0; ti < cfg->absorb_jsr_ret_count; ti++) {
++                    if (target == cfg->absorb_jsr_rets[ti]) { is_absorb = true; break; }
++                }
++                if (is_absorb) {
++                    add_function_propagated(list, target, resolve_bank_for_addr(rom, switchable_bank, target), walk_source_flags);
++                    pc += 5; continue;
++                }
++            }
+ 
+             if (add_mapper40_cpu_target(rom, list, target,
+                                         propagated_discovery_source(walk_source_flags))) {
+diff --git a/runner/include/apu.h b/runner/include/apu.h
+index 273860e..986d38e 100644
+--- a/runner/include/apu.h
++++ b/runner/include/apu.h
+@@ -53,3 +53,4 @@ int     apu_set_state_blob(const uint8_t *buf, int len);
+ /* Rollback resim audio scratch (main_runner.c rb_on_resim). */
+ int  apu_output_ring_head(void);
+ void apu_output_ring_rewind(int head);
++uint64_t apu_get_samples_pushed(void);
+diff --git a/runner/include/config.h b/runner/include/config.h
+index 5323722..cb649e7 100644
+--- a/runner/include/config.h
++++ b/runner/include/config.h
+@@ -42,6 +42,10 @@ typedef struct {
+     char hdpack_dir[512];  /* pack folder; "" = default <exe>/hdpack */
+     char player_gamepad_guid[4][40]; /* persisted device preference */
+     int player_gamepad_instance[4]; /* launcher selection, session only; -1 auto */
++
++    /* Enhancements */
++    int no_slowdown;                 /* 0 off, 1 on; default 0 */
++    int overclock_pct;               /* 0..400 percent; default 100 */
+ } NesConfig;
+ 
+ extern NesConfig g_nes_config;
+diff --git a/runner/include/nes_runtime.h b/runner/include/nes_runtime.h
+index 4d79561..978a361 100644
+--- a/runner/include/nes_runtime.h
++++ b/runner/include/nes_runtime.h
+@@ -640,3 +640,8 @@ extern char g_exe_dir[260];  /* set once at startup by launcher */
+ 
+ /* ---- Logger ---- */
+ void log_on_change(const char *label, uint32_t value);
++
++/* ---- No-slowdown overclock ---- */
++void     runtime_set_overclock_pct(int pct);
++int      runtime_get_overclock_pct(void);
++uint64_t runtime_get_overclock_used(void);
+diff --git a/runner/src/apu.c b/runner/src/apu.c
+index efa2ace..2432ac1 100644
+--- a/runner/src/apu.c
++++ b/runner/src/apu.c
+@@ -579,7 +579,11 @@ uint8_t apu_read_status(void) {
+  * the frame + DMC IRQs are cycle-accurate and NMI-independent.
+  * (ring + integration state declared above apu_init.) */
+ 
++static uint64_t s_apu_samples_pushed = 0;
++uint64_t apu_get_samples_pushed(void) { return s_apu_samples_pushed; }
++
+ static void ring_push(int16_t s) {
++    s_apu_samples_pushed++;
+     int nh = (s_ring_head + 1) & (APU_RING_SIZE - 1);
+     if (nh == s_ring_tail)               /* full: drop oldest (smoke/turbo never drain) */
+         s_ring_tail = (s_ring_tail + 1) & (APU_RING_SIZE - 1);
+diff --git a/runner/src/config.c b/runner/src/config.c
+index 9b74b06..9361440 100644
+--- a/runner/src/config.c
++++ b/runner/src/config.c
+@@ -59,6 +59,7 @@ NesConfig g_nes_config = {
+     /*netplay*/ "Player", "ws://netplay.technicallycomputers.ca:8765",
+     /*hdpack_enabled*/ 1, /*hdpack_dir*/ "",  /* on by default; loads <exe>/hdpack if present */
+     {{0}}, {-1, -1, -1, -1},
++    /*no_slowdown*/ 0, /*overclock_pct*/ 100,
+ };
+ 
+ void config_set_defaults(NesConfig *c) {
+@@ -71,6 +72,7 @@ void config_set_defaults(NesConfig *c) {
+         "Player", "ws://netplay.technicallycomputers.ca:8765",
+         1, "",
+         {{0}}, {-1, -1, -1, -1},
++        0, 100,
+     };
+     if (c) *c = d;
+ }
+@@ -140,6 +142,8 @@ void config_load(const char *path) {
+         else if (!strcmp(key, "HdPackEnabled")) g_nes_config.hdpack_enabled = val ? 1 : 0;
+         else if (!strcmp(key, "HdPackDir"))
+             snprintf(g_nes_config.hdpack_dir, sizeof(g_nes_config.hdpack_dir), "%s", valstr);
++        else if (!strcmp(key, "NoSlowdown"))       g_nes_config.no_slowdown   = val ? 1 : 0;
++        else if (!strcmp(key, "OverclockPercent")) g_nes_config.overclock_pct = clampi(val, 0, 400);
+     }
+     fclose(f);
+     /* Player 2 no longer has a second keyboard layout. Treat legacy keyboard
+@@ -178,5 +182,8 @@ void config_save(const char *path) {
+     fprintf(f, "SkipLauncher = %d\n",  c->skip_launcher);
+     fprintf(f, "NetplayPlayerName = %s\n", c->netplay_player_name);
+     fprintf(f, "NetplayLobbyUrl = %s\n", c->netplay_lobby_url);
++    fprintf(f, "[Enhancements]\n");
++    fprintf(f, "NoSlowdown = %d\n",       c->no_slowdown);
++    fprintf(f, "OverclockPercent = %d\n", c->overclock_pct);
+     fclose(f);
+ }
+diff --git a/runner/src/launcher.c b/runner/src/launcher.c
+index d06d78f..df1ba81 100644
+--- a/runner/src/launcher.c
++++ b/runner/src/launcher.c
+@@ -232,6 +232,49 @@ static int rom_has_battery(const char *path) {
+ }
+ #endif
+ 
++/* Launcher Settings dialog (No-Slowdown and display/audio toggle) */
++static void launcher_settings_dialog(const char *arg) {
++    if (arg && *arg) {
++        if (strcmp(arg, "1") == 0 || strcasecmp(arg, "on") == 0 || strcasecmp(arg, "enable") == 0 || strcasecmp(arg, "true") == 0) {
++            g_nes_config.no_slowdown = 1;
++        } else if (strcmp(arg, "0") == 0 || strcasecmp(arg, "off") == 0 || strcasecmp(arg, "disable") == 0 || strcasecmp(arg, "false") == 0) {
++            g_nes_config.no_slowdown = 0;
++        } else if (strcasecmp(arg, "toggle") == 0) {
++            g_nes_config.no_slowdown = !g_nes_config.no_slowdown;
++        } else {
++            fprintf(stderr, "[Launcher] Unknown setting option: %s (expected 1, 0, on, off, or toggle)\n", arg);
++            return;
++        }
++        config_save(config_path());
++        printf("[Launcher] Settings updated: NoSlowdown=%d\n", g_nes_config.no_slowdown);
++        return;
++    }
++
++    char cmd[512];
++    snprintf(cmd, sizeof(cmd),
++             "zenity --list --checklist --title=\"Launcher Settings\" "
++             "--column=\"Active\" --column=\"Setting\" --column=\"Description\" "
++             "%s \"No-Slowdown Mode\" \"Eliminate lag frames via extra CPU cycles\" "
++             "2>/dev/null",
++             g_nes_config.no_slowdown ? "TRUE" : "FALSE");
++    FILE *p = popen(cmd, "r");
++    if (p) {
++        char buf[256];
++        buf[0] = '\0';
++        char *got = fgets(buf, sizeof(buf), p);
++        int rc = pclose(p);
++        if (rc == 0) {
++            g_nes_config.no_slowdown = (got && strstr(buf, "No-Slowdown") != NULL) ? 1 : 0;
++            config_save(config_path());
++            printf("[Launcher] Settings updated: NoSlowdown=%d\n", g_nes_config.no_slowdown);
++            return;
++        }
++    }
++    printf("[Launcher] Settings:\n");
++    printf("  NoSlowdown = %d (OverclockPercent = %d)\n",
++           g_nes_config.no_slowdown, g_nes_config.overclock_pct);
++}
++
+ /* ---- main ---- */
+ 
+ /* ---- Crash handler (Windows SEH + VEH) ---- */
+@@ -393,6 +436,14 @@ int main(int argc, char *argv[]) {
+      * absent). The shared launcher edits them; the runner honors them. */
+     config_load(config_path());
+ 
++    for (int i = 1; i < argc; i++) {
++        if (strcmp(argv[i], "--settings") == 0) {
++            const char *opt = (i + 1 < argc && argv[i + 1][0] != '-') ? argv[i + 1] : NULL;
++            launcher_settings_dialog(opt);
++            return 0;
++        }
++    }
++
+     int gui_resolved = 0;
+     int returning_to_lobby = 0;
+ #ifdef RECOMP_LAUNCHER
+@@ -419,6 +470,9 @@ reopen_recomp_launcher:
+             ls.linear_filter  = g_nes_config.linear_filter;
+             ls.renderer       = g_nes_config.renderer;
+             ls.widescreen     = g_nes_config.widescreen;
++#ifdef RECOMP_LAUNCHER_HAS_NO_SLOWDOWN
++            ls.no_slowdown    = g_nes_config.no_slowdown;
++#endif
+             ls.enable_audio   = 1;    /* NES audio is always on; volume gates it */
+             ls.volume         = g_nes_config.volume;
+             ls.player_src[0]  = g_nes_config.player_src[0];
+@@ -544,6 +598,9 @@ reopen_recomp_launcher:
+                 g_nes_config.linear_filter  = ls.linear_filter;
+                 g_nes_config.renderer       = ls.renderer;
+                 g_nes_config.widescreen     = ls.widescreen;
++#ifdef RECOMP_LAUNCHER_HAS_NO_SLOWDOWN
++                g_nes_config.no_slowdown    = ls.no_slowdown;
++#endif
+                 g_nes_config.volume         = ls.volume;
+                 g_nes_config.player_src[0]  = ls.player_src[0];
+                 g_nes_config.player_src[1]  = ls.player_src[1];
+diff --git a/runner/src/main_runner.c b/runner/src/main_runner.c
+index 1dd7853..cb689c1 100644
+--- a/runner/src/main_runner.c
++++ b/runner/src/main_runner.c
+@@ -2133,13 +2133,24 @@ int nesrecomp_runner_run(int argc, char *argv[]) {
+         else if (strcmp(argv[i], "--benchmark-breakdown") == 0) s_benchmark_breakdown = 1;
+         else {
+             /* Offer remaining args to the game-specific handler */
+-            const char *val = (i+1 < argc && argv[i+1][0] != '-') ? argv[i+1] : NULL;
++            const char *val = (i+1 < argc && (argv[i+1][0] != '-' || strcmp(argv[i+1], "-") == 0)) ? argv[i+1] : NULL;
+             if (game_handle_arg(argv[i], val)) {
+                 if (val) i++; /* game consumed the value */
+             }
+         }
+     }
+ 
++    {
++        int oc_pct = g_nes_config.no_slowdown ? g_nes_config.overclock_pct : 0;
++        const char *oc_env = getenv("NESRECOMP_OVERCLOCK");
++        if (oc_env && *oc_env) oc_pct = atoi(oc_env);
++        runtime_set_overclock_pct(oc_pct);
++        if (runtime_get_overclock_pct() > 0) {
++            uint32_t bonus = (uint32_t)((uint64_t)29781 * (uint32_t)runtime_get_overclock_pct() / 100u);
++            printf("[Runner] No-slowdown: +%u cycles/frame (%d%%)\n", bonus, runtime_get_overclock_pct());
++        }
++    }
++
+     if (s_debug) printf("[Debug] OAM debug window enabled\n");
+ 
+     if (!load_rom(argv[1])) exit(1);
+diff --git a/runner/src/runtime.c b/runner/src/runtime.c
+index dc3df1d..6e08b9f 100644
+--- a/runner/src/runtime.c
++++ b/runner/src/runtime.c
+@@ -602,6 +602,20 @@ static int      s_odd_frame    = 0;    /* toggles each frame (odd-frame dot skip
+ static int      s_dot_debt     = 0;    /* leftover dots (0..2) carried across frames */
+ static uint32_t s_frame_budget = OPS_PER_FRAME;  /* current frame's integer cycle target */
+ 
++/* No-slowdown overclock: post-NMI "frozen time" window. Cycles executed while
++ * s_oc_free > 0 advance the CPU only — no APU/mapper/PPU/frame-clock progress —
++ * so the game gets extra CPU per frame without altering A/V timing. 0 = off. */
++static uint32_t s_oc_extra = 0;       /* configured bonus cycles per frame */
++static uint32_t s_oc_free  = 0;       /* remaining bonus in the current frame */
++static uint64_t s_oc_used_total = 0;  /* diagnostics */
++void runtime_set_overclock_pct(int pct) {
++    if (pct < 0) pct = 0; if (pct > 400) pct = 400;
++    s_oc_extra = (uint32_t)((uint64_t)OPS_PER_FRAME * (uint32_t)pct / 100u);
++    if (!s_oc_extra) s_oc_free = 0;
++}
++int      runtime_get_overclock_pct(void) { return (int)(((uint64_t)s_oc_extra * 100u + (OPS_PER_FRAME / 2)) / OPS_PER_FRAME); }
++uint64_t runtime_get_overclock_used(void) { return s_oc_used_total; }
++
+ static inline uint8_t nes_ppumask_to_runner(uint8_t val) {
+     /* Both layouts are native: BG=0x08, sprites=0x10, left enables=0x02/0x04.
+      * Preserve greyscale and emphasis bits as well. */
+@@ -1124,6 +1138,18 @@ void maybe_trigger_vblank(int cycles) {
+         const char *e = getenv("NESRECOMP_DOT_CLOCK");
+         s_dotclock = (e && *e) ? (*e != '0') : 1;   /* default ON */
+         s_frame_budget = next_frame_budget();
++        const char *oc = getenv("NESRECOMP_OVERCLOCK");
++        if (oc && *oc) runtime_set_overclock_pct(atoi(oc));
++    }
++
++    if (s_oc_free) {
++        uint32_t c = (cycles > 0) ? (uint32_t)cycles : 1;
++        c += (uint32_t)runtime_take_oam_dma_stall();  /* DMA inside frozen time is free */
++        c += (uint32_t)apu_take_dmc_stall();
++        s_oc_free = (c >= s_oc_free) ? 0 : s_oc_free - c;
++        s_oc_used_total += c;
++        maybe_deliver_irq();      /* already-pending IRQs still deliverable */
++        return;
+     }
+ 
+     /* Drive the APU frame-counter IRQ on the CPU-cycle stream (NMI-independent),
+@@ -1253,6 +1279,7 @@ void maybe_trigger_vblank(int cycles) {
+          * skipped, but this is still a video frame the oracle counts — emit the
+          * trace here (cycle-indexed) so NMI-off frames stay represented. */
+         if (g_ppuctrl & 0x80) {
++            s_oc_free = s_oc_extra;
+             s_dbg_nmi_fires++;
+             nes_vblank_callback();
+         } else {
+@@ -1330,6 +1357,7 @@ void maybe_fire_pending_vblank(void) {
+     g_ppuctrl_hud     = g_ppuctrl & 0x38;
+ 
+     if (g_ppuctrl & 0x80) {
++        s_oc_free = s_oc_extra;
+         s_dbg_nmi_fires++;
+         nes_vblank_callback();
+     } else if (s_vblank_depth > 1) {
+@@ -2268,6 +2296,7 @@ int runtime_set_state_blob(const uint8_t *buf, int len) {
+     s_frame_start_sy = s.frame_start_sy;
+     s_frame_start_t = s.frame_start_t;
+     s_frame_start_frame = s.frame_start_frame;
++    s_oc_free = 0;
+     return 1;
+ }
+ 
+@@ -3591,7 +3620,7 @@ void runtime_session_reset(void) {
+     s_ppu_t=0;s_ppu_fine_x=0;s_ppu_v_at_2006=0;s_ppu_v_write_epoch=0;
+     s_scroll_2005_complete=0;s_visible_frame_valid=0;s_visible_frame_frame=0;
+     g_controller1_buttons=g_controller2_buttons=0;s_ctrl1_shift=s_ctrl2_shift=0;s_ctrl1_strobe=false;
+-    s_vblank_depth=0;s_interrupt_epoch=0;s_ops_count=0;s_oam_dma_stall=0;
++    s_vblank_depth=0;s_interrupt_epoch=0;s_ops_count=0;s_oam_dma_stall=0;s_oc_free=0;
+     /* s_dotclock back to "unqueried": its first-use init also computes the
+      * first dot-accurate budget and advances s_odd_frame/s_dot_debt, so a
+      * cold boot in a process that already ran a machine (a netplay rematch)

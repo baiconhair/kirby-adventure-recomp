@@ -21,3 +21,12 @@
 - Verified headless smoke test across 5000 frames and benchmark at 621 FPS with 0 dispatch misses and no runtime faults.
 - Audited runtime fault fixes, validated full clean rebuild, and confirmed 10,000-frame headless execution with zero dispatch misses and no faults.
 - Committed runtime fault fixes and updated submodule to git repository.
+- Implemented No-Slowdown post-NMI CPU overclock in runner runtime, config persistence, launcher, and extras hooks.
+- Confirmed byte-identical frame hashes across 600-frame smoke test with No-Slowdown mode disabled.
+- Verified lag-frame elimination under 4000-frame smoke test, reducing isolated gameplay lag frames from 12 to 0.
+- Validated audio sample rate stability at 735.3 samples/frame and 10,000-frame execution stability with zero dispatch misses.
+- Benchmarked 100% overclock mode achieving 460.6 FPS with zero dispatch misses and exported submodule patch.
+- Enhanced launcher settings with headless CLI option parameters and robust dialog exit code handling.
+- Corrected total frames accounting and trailing lag streak frame index tracking in telemetry.
+- Re-exported synchronized submodule patch and completed full verification suite across smoke, audio, and benchmark tests.
+- Committed No-Slowdown mode and submodule updates to git repository.

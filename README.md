@@ -79,3 +79,23 @@ Run an uncapped performance benchmark (1200 frames):
 ```bash
 ./kirby_recomp "Kirby's Adventure (USA).nes" --benchmark 1200 --benchmark-warmup 300
 ```
+
+---
+
+## Enhancements
+
+### No-Slowdown Mode (CPU Overclock)
+
+Kirby's Adventure on original hardware slows down during intensive scenes when the game logic exceeds the ~29,781 CPU cycles available in a frame. No-Slowdown mode provides extra CPU cycles per frame inside a post-NMI "frozen time" window, allowing the game's logic to finish every frame without altering APU pitch, video timing, or MMC3 raster splits.
+
+- **Configuration (`config.ini`)**:
+  ```ini
+  [Enhancements]
+  NoSlowdown = 1
+  OverclockPercent = 100
+  ```
+- **CLI Flags**:
+  - `--overclock <pct>`: Override overclock percentage on launch (`0` disables, `100` = +29,781 bonus cycles).
+  - `--lag-report <path|->`: Output JSON lag-frame telemetry report to a file path or `-` for stdout.
+  - `--settings [1|0|toggle]`: Inspect or update No-Slowdown mode in launcher configuration (opens dialog or applies CLI value).
+  - **Environment Override**: `NESRECOMP_OVERCLOCK=<pct>`.
