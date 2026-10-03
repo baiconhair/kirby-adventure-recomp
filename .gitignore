@@ -25,3 +25,7 @@ nesrecomp/NESRecomp
 # OS / Editor artifacts
 .DS_Store
 Thumbs.db
+
+# Launcher user configuration and cached rom path
+config.ini
+rom.cfg

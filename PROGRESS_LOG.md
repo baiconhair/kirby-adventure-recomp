@@ -15,3 +15,9 @@
 - Created run_kirby.sh executable convenience script with control documentation and default ROM handling.
 - Configured .gitignore to exclude binaries, build objects, ROM images, and runtime saves.
 - Initialized git repository with anonymous author registration and committed project codebase.
+- Identified runtime fault at $3DAD as JSR $C0BE inline data bytes wrongly decoded as instructions.
+- Implemented absorb_jsr_ret support for MMC3 mapper 4 in NESRecomp and added 0xC0BE to game.toml.
+- Rebuilt NESRecomp, regenerated C sources, and recompiled kirby_recomp native executable.
+- Verified headless smoke test across 5000 frames and benchmark at 621 FPS with 0 dispatch misses and no runtime faults.
+- Audited runtime fault fixes, validated full clean rebuild, and confirmed 10,000-frame headless execution with zero dispatch misses and no faults.
+- Committed runtime fault fixes and updated submodule to git repository.
