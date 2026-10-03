@@ -1,0 +1,27 @@
+# Build artifacts and binaries
+kirby_recomp
+build/
+*.o
+*.a
+*.so
+
+# ROM files (copyrighted binaries)
+*.nes
+*.bin
+
+# Save data and runtime logs
+saves/
+savestates/
+*.srm
+*.sav
+runtime_faults.log
+
+# Recompiler binary in submodule
+nesrecomp/NESRecomp
+
+# Generated CSV audits
+*.csv
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
