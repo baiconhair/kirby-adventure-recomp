@@ -94,20 +94,39 @@ const char *game_get_name(void) {
     return "Kirby's Adventure (USA)";
 }
 
+#include "kirby_column_oracle.h"
+#include "kirby_widescreen_renderer.h"
+#include "nes_video.h"
+
+static int s_test_column_oracle = 0;
+
 void game_on_init(void) {
+    kirby_widescreen_init();
+    const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
+    if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
+        nes_video_set_aspect_mode(NES_ASPECT_16_9);
+    }
 }
 
 void game_on_frame(uint64_t frame_count) {
     (void)frame_count;
 }
 
-#include "kirby_column_oracle.h"
-
-static int s_test_column_oracle = 0;
+extern void runner_screenshot(const char *path);
+static int s_widescreen_shots = 0;
 
 void game_post_nmi(uint64_t frame_count) {
     if (s_test_column_oracle) {
         kirby_column_oracle_check_frame(frame_count);
+    }
+    if (s_widescreen_shots) {
+        if (frame_count == 1500 || frame_count == 2500 || frame_count == 3500 ||
+            frame_count == 4500 || frame_count == 5600) {
+            char shot_path[256];
+            snprintf(shot_path, sizeof(shot_path), "docs/kirby_widescreen/screenshots/frame_%04llu.png",
+                     (unsigned long long)frame_count);
+            runner_screenshot(shot_path);
+        }
     }
     if (!s_lag_report_enabled) return;
     s_lag_total_frames = frame_count + 1;
@@ -146,6 +165,15 @@ int game_handle_arg(const char *key, const char *val) {
         runtime_set_overclock_pct(g_nes_config.no_slowdown ? g_nes_config.overclock_pct : 0);
         return 1;
     }
+    if (strcmp(key, "--widescreen") == 0) {
+        NesAspectMode mode = NES_ASPECT_16_9;
+        if (val && nes_video_aspect_from_name(val, &mode)) {
+            nes_video_set_aspect_mode(mode);
+        } else {
+            nes_video_set_aspect_mode(NES_ASPECT_16_9);
+        }
+        return 1;
+    }
     if (strcmp(key, "--lag-report") == 0) {
         if (!val) return 0;
         s_lag_report_enabled = 1;
@@ -166,11 +194,17 @@ int game_handle_arg(const char *key, const char *val) {
         }
         return 1;
     }
+    if (strcmp(key, "--widescreen-shots") == 0) {
+        s_widescreen_shots = 1;
+        return 1;
+    }
     return 0;
 }
 
 const char *game_arg_usage(void) {
-    return "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
+    return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
+           "  --widescreen-shots        Capture milestone widescreen screenshots\n"
+           "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
            "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
            "  --test-column-oracle      Run column equivalence oracle against PPU nametables\n";
 }
