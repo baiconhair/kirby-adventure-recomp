@@ -101,7 +101,14 @@ void game_on_frame(uint64_t frame_count) {
     (void)frame_count;
 }
 
+#include "kirby_column_oracle.h"
+
+static int s_test_column_oracle = 0;
+
 void game_post_nmi(uint64_t frame_count) {
+    if (s_test_column_oracle) {
+        kirby_column_oracle_check_frame(frame_count);
+    }
     if (!s_lag_report_enabled) return;
     s_lag_total_frames = frame_count + 1;
     /* Kirby frame counter at $39: NMI increments it ($C37C INC $39).
@@ -150,12 +157,22 @@ int game_handle_arg(const char *key, const char *val) {
         }
         return 1;
     }
+    if (strcmp(key, "--test-column-oracle") == 0) {
+        s_test_column_oracle = 1;
+        static int oracle_reg = 0;
+        if (!oracle_reg) {
+            atexit(kirby_column_oracle_summary);
+            oracle_reg = 1;
+        }
+        return 1;
+    }
     return 0;
 }
 
 const char *game_arg_usage(void) {
-    return "  --overclock <pct>    Set CPU overclock percentage (0 disables, default 100)\n"
-           "  --lag-report <path>  Output JSON lag-frame report to path or '-' for stdout\n";
+    return "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
+           "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
+           "  --test-column-oracle      Run column equivalence oracle against PPU nametables\n";
 }
 
 int game_dispatch_override(uint16_t addr) {

@@ -57,6 +57,7 @@ RUNNER_SRCS := \
 
 GAME_SRCS := \
     extras.c \
+    kirby_column_oracle.c \
     generated/kirby_dispatch.c
 
 BANK_SRCS := $(wildcard generated/kirby_full_bank*.c)
