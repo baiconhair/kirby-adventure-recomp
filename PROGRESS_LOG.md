@@ -35,5 +35,10 @@
 - Regenerated translation units with NESRecomp, recompiled kirby_recomp, and confirmed 10,000-frame smoke test with zero dispatch misses and zero runtime faults.
 - Identified audio crackling as DRC servo overshoot from mismatched preroll and target buffering along with APU cycle freezing during NMI overclocking.
 - Adjusted DRC bridge target and preroll buffering, disabled time-stretch loop concealment, and deferred overclock cycle budgeting until after NMI execution.
+- Applied Phase 0 audio diagnostic telemetry: apu_generate starvation tracking, NMI-off boundary logging, and boundary cycle delta outlier counting.
+- Applied Phase 1 audio fixes: eliminated triangle muting drop clicks by holding sequencer DAC output level on mute without illegal timer gates.
+- Implemented authentic NES dual high-pass filter cascade (90 Hz and 440 Hz 1st-order IIR HPFs) on APU 44.1 kHz output stream to eliminate DC offset thumps.
+- Fixed DRC polyphase FIR history overrun threshold (cap - half - 1), corrected starvation underrun event accounting, implemented dynamic dt_ms tracking, and added phase rounding.
+- Synchronized nesrecomp submodule patch, verified APU period cache selftest (hash 0x5fd0ab52), and validated headless smoke execution.
 
 
