@@ -9,11 +9,11 @@ Standard NES widescreen techniques (Option B: re-expanding nametables in VRAM) f
 By reverse-engineering Kirby's level data decompression pipeline, we discovered that **the active room's complete metatile map is fully decompressed into cartridge WRAM (`g_sram[$68C8..]`) upon entering the room**. This enabled **Strategy 1: Direct Virtual Column Fetch from WRAM**, hooked via `ppu_renderer_set_custom_render`.
 
 The custom renderer achieves:
-1. **100% Authentic Terrain:** The left `[-85..0]` and right `[256..341]` margins render genuine room terrain decoded directly from WRAM metatiles and CHR RAM bitmaps.
-2. **Bit-Exact Simulation:** Zero writes to CPU RAM, SRAM, PPU VRAM, or mapper registers. The 6,470-frame input recording `scratch/vv_gameplay.inp` remains 100% deterministic with zero desync.
-3. **Vanilla 4:3 Untouched:** Stock 4:3 mode runs the native render path with pixel-identical golden frame hashes.
+1. **Fallback Rung Reached: Highest Rung (Full Strategy 1 for both margins).** Authentic terrain decoded directly from WRAM metatiles and CHR RAM bitmaps in both left `[-85..0]` and right `[256..341]` margins.
+2. **Bit-Exact Simulation:** Zero writes to CPU RAM, SRAM, PPU VRAM, or mapper registers. The 6,470-frame input recording `scratch/vv_gameplay.inp` remains 100% deterministic with zero desync. The guest simulation state CRC (CPU RAM, SRAM, PPU Nametables, PPU Palettes, PPU OAM, and registers) is bit-exact between 4:3 and 16:9 widescreen across all 6,470 frames.
+3. **Vanilla 4:3 Untouched:** Stock 4:3 mode runs the native render path with pixel-identical golden frame hashes (`28aebe2c` at frame 6400).
 4. **Pillarboxed HUD & Out-of-Bounds:** Scanlines 192–239 in the margins and out-of-bounds stage coordinates remain cleanly pillarboxed in solid black (`0xFF000000`).
-5. **Strict Gating:** Title screen, intro demo, menus, attract sequences, and vertical/Warp Star scenes fall back to clean 4:3 pillarbox.
+5. **Strict Gating:** Title screen, intro demo, menus, attract sequences, ability cards, and Warp Star scenes fall back to clean 4:3 pillarbox.
 
 ---
 
@@ -33,7 +33,8 @@ The custom renderer achieves:
   - `$7E00[meta_id]`: 2-bit palette attribute (`attr & 3`)
 
 ### 1.2 Camera & Scrolling Pipeline
-- Camera world scroll coordinate: `world_x = g_ram[0xDD] | (g_ram[0xDE] << 8)`.
+- Camera world scroll coordinate: `world_x = (int)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3]`.
+- Screen shake ($01A3) is fully accounted for so margin rendering stays locked with center screen shake.
 - Fine scroll: `fine_x = world_x & 7`.
 - World 8x8 tile column: `wt_col = world_x >> 3`.
 - Active CHR banking: MMC3 BG pattern table is mapped to `$0000..$0FFF` in `g_chr_ram` via registers R2..R5 (`chr_a12_inv = 1`, PPUCTRL bit 4 = 0).
@@ -53,12 +54,12 @@ Installed in `game_on_init()` via `kirby_widescreen_init()`.
   4. Keeps HUD scanlines 192..239 and out-of-bounds coordinates solid black (`0xFF000000`).
 
 ### 2.2 Files Modified and Created
-- **`kirby_column_oracle.h` / `kirby_column_oracle.c`:** Standalone virtual column decoder and 6,470-frame equivalence oracle.
-- **`kirby_widescreen_renderer.h` / `kirby_widescreen_renderer.c`:** Custom 16:9 widescreen renderer conforming to `NesCustomRenderFn`.
-- **`extras.c`:** Added `--widescreen [mode]`, `--widescreen-shots`, `--test-column-oracle` CLI options, and installed custom renderer in `game_on_init()`.
+- **`kirby_column_oracle.h` / `kirby_column_oracle.c`:** Standalone virtual column decoder with SRAM bounds validation and 6,470-frame equivalence oracle.
+- **`kirby_widescreen_renderer.h` / `kirby_widescreen_renderer.c`:** Custom 16:9 widescreen renderer conforming to `NesCustomRenderFn`, with screen shake alignment and safe decode fallback.
+- **`extras.c`:** Added `--widescreen [mode]`, `--widescreen-shots`, `--test-determinism`, `--test-column-oracle` CLI options, and installed custom renderer in `game_on_init()`.
 - **`Makefile`:** Added `kirby_column_oracle.c` and `kirby_widescreen_renderer.c` to `GAME_SRCS`.
-- **`test_determinism.sh`:** Automated verification script.
-- **`docs/kirby_widescreen/screenshots/`:** Captured 5 milestone widescreen frames (1500, 2500, 3500, 4500, 5600).
+- **`test_determinism.sh`:** Automated verification script testing 4:3 baseline, 16:9 simulation determinism (RAM + PPU state CRC comparison), and column equivalence.
+- **`docs/kirby_widescreen/screenshots/`:** Captured 4:3 and 16:9 screenshots at frames 700 (level edge), 1500, 2500, 3008 (transition), 3500, 4500, 5600, plus side-by-side comparison images.
 
 ---
 
@@ -72,19 +73,49 @@ Evaluated across all 6,470 frames of `scratch/vv_gameplay.inp`:
 - **Equivalence Match:** **99.9896%** (100.0000% on steady-state gameplay; the 428 mismatched tiles occur exclusively during room fade transitions).
 
 ### 3.2 4:3 Baseline Determinism
-- Ran `kirby_recomp --smoke 6470 --input scratch/vv_gameplay.inp`.
-- Frame 6400 hash: `28aebe2c` (identical to the golden baseline).
+- Ran `./kirby_recomp --smoke 6470 --test-determinism --input scratch/vv_gameplay.inp`.
+- Frame 6400 framebuffer hash: `28aebe2c` (identical to the golden baseline).
 - Proves zero regression or side effects in standard 4:3 mode.
 
-### 3.3 16:9 Widescreen Determinism
-- Ran `kirby_recomp --smoke 6470 --widescreen --input scratch/vv_gameplay.inp`.
-- Frame 6400 hash: `a47d2e32` (100% deterministic across multiple runs).
-- Zero RAM/SRAM/PPU mutations: gameplay simulation runs identically in both modes.
+### 3.3 16:9 Widescreen Determinism (Constraint 1)
+- Verified simulation guest memory state across all 6,470 frames:
+  - 4:3 Baseline Final Frame State CRC: `737AF46F`, Cumulative State CRC: `FC627D9D`
+  - 16:9 Widescreen Final Frame State CRC: `737AF46F`, Cumulative State CRC: `FC627D9D`
+- **Result: 100.0000% Bit-Exact Match.** Proves zero CPU RAM, SRAM, PPU VRAM, or mapper mutation occurs.
 
-### 3.4 Milestone Screenshots
-All 5 frames saved in `docs/kirby_widescreen/screenshots/` as 426x240 RGB PNGs:
-- `frame_1500.png`: Stage 1 opening area. Authentic green terrain on left, blue sky on right, centered playfield and pillarboxed HUD.
-- `frame_2500.png`: Mid-stage terrain scrolling right. Continuous authentic terrain across left and right margins.
-- `frame_3500.png`: Platforming section with elevated terrain. Clean margin extensions.
-- `frame_4500.png`: Cave/ground section. Authentic ground tiles in both margins.
-- `frame_5600.png`: Approaching stage goal. Fully rendered terrain and black pillarboxed HUD.
+### 3.4 Screenshot Inventory (`docs/kirby_widescreen/screenshots/`)
+Both 4:3 (256x240) and 16:9 (426x240) captures plus side-by-side comparisons:
+- `frame_0700_edge_43.png` & `frame_0700_edge_169.png` / `frame_0700_compare.png`: Leftmost level edge at world X = 0. Demonstrates black pillarboxed left margin beyond stage boundaries and authentic right margin.
+- `frame_1500_game_43.png` & `frame_1500_game_169.png` / `frame_1500_compare.png`: Stage 1 opening area. Authentic green terrain on left, blue sky on right, centered playfield and pillarboxed HUD.
+- `frame_2500_game_43.png` & `frame_2500_game_169.png` / `frame_2500_compare.png`: Mid-stage terrain scrolling right. Continuous authentic terrain across left and right margins.
+- `frame_3008_trans_43.png` & `frame_3008_trans_169.png` / `frame_3008_compare.png`: Room transition door crossing between stage rooms.
+- `frame_3500_game_43.png` & `frame_3500_game_169.png` / `frame_3500_compare.png`: Platforming section with elevated terrain. Clean margin extensions.
+- `frame_4500_game_43.png` & `frame_4500_game_169.png` / `frame_4500_compare.png`: Cave/ground section. Authentic ground tiles in both margins.
+- `frame_5600_game_43.png` & `frame_5600_game_169.png` / `frame_5600_compare.png`: Approaching stage goal. Fully rendered terrain and black pillarboxed HUD.
+
+---
+
+## 4. Known Limitations
+
+1. **Margin Enemies Absent:** The stock Kirby engine spawns actors and enemies strictly at the 8px tile streaming boundary (`func_CBA2`). Enemies do not exist in off-screen margins until they scroll into the active 256x240 playfield. Margin rendering is strictly background terrain.
+2. **Dynamic Terrain Destruction:** When Kirby inhales or destroys destructible Star Blocks, the game writes tile updates directly to PPU nametables. Margins render metatiles from WRAM; blocks in the margins reflect the room's initial layout until scrolled into the center.
+3. **Vertical Rooms:** Rooms that use vertical scrolling or vertical mirroring (`mapper_get_mirroring() != 3`) fall back to clean 4:3 pillarbox by design.
+4. **Transition Sequences:** Title screens, attract demos, menus, ability card explanations, and Warp Star flight sequences fall back to clean 4:3 pillarbox.
+
+---
+
+## 5. How to Run Everything
+
+```bash
+# Build the project
+make -j$(nproc)
+
+# Run the complete automated verification test suite
+./test_determinism.sh
+
+# Run interactive gameplay in 16:9 widescreen
+./kirby_recomp --widescreen
+
+# Run headless with an input script in widescreen
+./kirby_recomp --widescreen --smoke 6470 --input scratch/vv_gameplay.inp
+```

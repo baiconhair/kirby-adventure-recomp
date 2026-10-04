@@ -32,7 +32,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     }
 
     /* 2. World camera position and room bounds */
-    uint16_t world_x = g_ram[0xDD] | (g_ram[0xDE] << 8);
+    int world_x = (int)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
     int total_world_width = (int)num_screens * 256;
 
     /* Universal background color */
@@ -79,9 +79,21 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             int pixel_in_tile = wx_pixel & 7;
             int bit = 7 - pixel_in_tile;
 
+            int col_valid = 1;
             if (tile_x != cached_tile_col) {
-                kirby_decode_world_column(tile_x, tiles, palettes);
-                cached_tile_col = tile_x;
+                if (kirby_decode_world_column(tile_x, tiles, palettes)) {
+                    cached_tile_col = tile_x;
+                    col_valid = 1;
+                } else {
+                    cached_tile_col = -1;
+                    col_valid = 0;
+                }
+            }
+            if (!col_valid) {
+                for (int sy = 0; sy < 192; sy++) {
+                    out[sy * out_w + fb_x] = 0xFF000000;
+                }
+                continue;
             }
 
             for (int tr = 0; tr < 24; tr++) {

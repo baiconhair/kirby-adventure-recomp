@@ -19,6 +19,7 @@ int kirby_decode_world_column(int world_tile_col, uint8_t out_tiles[24], uint8_t
     if (screen_col >= num_screens) return 0;
 
     uint8_t screen_id = g_sram[0x67F6 - 0x6000 + screen_col];
+    if (screen_id >= 30) return 0;
     int sc = wm_col & 15;
 
     for (int r = 0; r < 24; r++) {

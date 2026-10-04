@@ -1,3 +1,4 @@
+#include "crc32.h"
 /*
  * extras.c — Kirby's Adventure (USA) runner hooks
  * Implements game_extras.h for NESRecomp runner.
@@ -99,6 +100,51 @@ const char *game_get_name(void) {
 #include "nes_video.h"
 
 static int s_test_column_oracle = 0;
+static int s_test_determinism = 0;
+static uint32_t s_sim_state_crc = 0x811C9DC5u;
+static uint32_t s_last_sim_crc = 0;
+static uint64_t s_sim_checked_frames = 0;
+
+static void determinism_check_frame(uint64_t frame_count) {
+    (void)frame_count;
+    if (!s_test_determinism) return;
+    
+    uint32_t ram_crc = crc32_compute((const uint8_t *)g_ram, sizeof(g_ram));
+    uint32_t sram_crc = crc32_compute((const uint8_t *)g_sram, sizeof(g_sram));
+    uint32_t nt_crc = crc32_compute((const uint8_t *)g_ppu_nt, sizeof(g_ppu_nt));
+    uint32_t pal_crc = crc32_compute((const uint8_t *)g_ppu_pal, sizeof(g_ppu_pal));
+    uint32_t oam_crc = crc32_compute((const uint8_t *)g_ppu_oam, sizeof(g_ppu_oam));
+    
+    uint8_t regs[16];
+    regs[0] = g_ppuctrl;
+    regs[1] = g_ppumask;
+    regs[2] = g_ppustatus;
+    regs[3] = (uint8_t)mapper_get_mirroring();
+    regs[4] = g_cpu.A;
+    regs[5] = g_cpu.X;
+    regs[6] = g_cpu.Y;
+    regs[7] = g_cpu.S;
+    regs[8] = g_cpu.P;
+    regs[9] = g_cpu.C;
+    regs[10] = g_cpu.Z;
+    regs[11] = 0; regs[12] = 0; regs[13] = 0; regs[14] = 0; regs[15] = 0;
+    uint32_t reg_crc = crc32_compute(regs, sizeof(regs));
+
+    uint32_t frame_state_crc = ram_crc ^ (sram_crc * 3) ^ (nt_crc * 5) ^ (pal_crc * 7) ^ (oam_crc * 11) ^ (reg_crc * 13);
+    s_last_sim_crc = frame_state_crc;
+
+    s_sim_state_crc = (s_sim_state_crc * 31) ^ frame_state_crc;
+    s_sim_checked_frames++;
+}
+
+static void determinism_summary(void) {
+    if (!s_test_determinism || s_sim_checked_frames == 0) return;
+    printf("\n=== SIMULATION DETERMINISM SUMMARY ===\n");
+    printf("Tested Frames:         %llu\n", (unsigned long long)s_sim_checked_frames);
+    printf("Final Frame State CRC: %08X\n", s_last_sim_crc);
+    printf("Cumulative State CRC:  %08X\n", s_sim_state_crc);
+    printf("======================================\n\n");
+}
 
 void game_on_init(void) {
     kirby_widescreen_init();
@@ -116,16 +162,32 @@ extern void runner_screenshot(const char *path);
 static int s_widescreen_shots = 0;
 
 void game_post_nmi(uint64_t frame_count) {
+    determinism_check_frame(frame_count);
     if (s_test_column_oracle) {
         kirby_column_oracle_check_frame(frame_count);
     }
     if (s_widescreen_shots) {
-        if (frame_count == 1500 || frame_count == 2500 || frame_count == 3500 ||
-            frame_count == 4500 || frame_count == 5600) {
+        /* Capture frames 700 (level edge), 1500, 2500, 3008 (transition), 3500, 4500, 5600 */
+        if (frame_count == 700 || frame_count == 1500 || frame_count == 2500 ||
+            frame_count == 3008 || frame_count == 3500 || frame_count == 4500 ||
+            frame_count == 5600) {
             char shot_path[256];
-            snprintf(shot_path, sizeof(shot_path), "docs/kirby_widescreen/screenshots/frame_%04llu.png",
-                     (unsigned long long)frame_count);
+            const char *mode_sfx = (g_render_width > 256) ? "169" : "43";
+            const char *desc = (frame_count == 700) ? "edge" :
+                               (frame_count == 3008) ? "trans" : "game";
+            snprintf(shot_path, sizeof(shot_path),
+                     "docs/kirby_widescreen/screenshots/frame_%04llu_%s_%s.png",
+                     (unsigned long long)frame_count, desc, mode_sfx);
             runner_screenshot(shot_path);
+
+            if (g_render_width > 256 && (frame_count == 1500 || frame_count == 2500 ||
+                frame_count == 3500 || frame_count == 4500 || frame_count == 5600)) {
+                char legacy_path[256];
+                snprintf(legacy_path, sizeof(legacy_path),
+                         "docs/kirby_widescreen/screenshots/frame_%04llu.png",
+                         (unsigned long long)frame_count);
+                runner_screenshot(legacy_path);
+            }
         }
     }
     if (!s_lag_report_enabled) return;
@@ -185,6 +247,15 @@ int game_handle_arg(const char *key, const char *val) {
         }
         return 1;
     }
+    if (strcmp(key, "--test-determinism") == 0) {
+        s_test_determinism = 1;
+        static int det_reg = 0;
+        if (!det_reg) {
+            atexit(determinism_summary);
+            det_reg = 1;
+        }
+        return 1;
+    }
     if (strcmp(key, "--test-column-oracle") == 0) {
         s_test_column_oracle = 1;
         static int oracle_reg = 0;
@@ -206,6 +277,7 @@ const char *game_arg_usage(void) {
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
            "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
+           "  --test-determinism        Verify simulation RAM and PPU state determinism\n"
            "  --test-column-oracle      Run column equivalence oracle against PPU nametables\n";
 }
 
