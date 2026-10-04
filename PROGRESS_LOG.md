@@ -30,3 +30,10 @@
 - Corrected total frames accounting and trailing lag streak frame index tracking in telemetry.
 - Re-exported synchronized submodule patch and completed full verification suite across smoke, audio, and benchmark tests.
 - Committed No-Slowdown mode and submodule updates to git repository.
+- Identified runtime fault at frame 2580 as unhandled indirect jump continuation at $98B2 in PRG bank 17 returning to $98D9.
+- Configured indirect_continuation for $98B2 in bank 17 and added bank 17 jump table function seeds to game.toml.
+- Regenerated translation units with NESRecomp, recompiled kirby_recomp, and confirmed 10,000-frame smoke test with zero dispatch misses and zero runtime faults.
+- Identified audio crackling as DRC servo overshoot from mismatched preroll and target buffering along with APU cycle freezing during NMI overclocking.
+- Adjusted DRC bridge target and preroll buffering, disabled time-stretch loop concealment, and deferred overclock cycle budgeting until after NMI execution.
+
+

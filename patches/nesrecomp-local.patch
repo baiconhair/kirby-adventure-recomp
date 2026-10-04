@@ -265,7 +265,7 @@ index d06d78f..df1ba81 100644
                  g_nes_config.player_src[0]  = ls.player_src[0];
                  g_nes_config.player_src[1]  = ls.player_src[1];
 diff --git a/runner/src/main_runner.c b/runner/src/main_runner.c
-index 1dd7853..cb689c1 100644
+index 1dd7853..3cf5826 100644
 --- a/runner/src/main_runner.c
 +++ b/runner/src/main_runner.c
 @@ -2133,13 +2133,24 @@ int nesrecomp_runner_run(int argc, char *argv[]) {
@@ -294,8 +294,39 @@ index 1dd7853..cb689c1 100644
      if (s_debug) printf("[Debug] OAM debug window enabled\n");
  
      if (!load_rom(argv[1])) exit(1);
+@@ -2296,21 +2307,16 @@ int nesrecomp_runner_run(int argc, char *argv[]) {
+             rc.source_rate = 44100.0;
+             rc.host_rate   = (double)got.freq;
+             /* Video-paced bursts (~100 ms swing) plus the carry-accumulator
+-             * push variance need a moderately deep target; 40 ms holds the
+-             * ring near its steady state without starving the callback. */
+-            rc.target_ms   = 40.0;
++             * push variance need a moderately deep target; 70 ms holds the
++             * ring near its steady state without starving the callback.
++             * Keep preroll matching target so startup begins with zero error,
++             * avoiding overshoot into underrun. Disable stretch_enable to avoid
++             * buzzing/crackling loop artifacts during transient starvation. */
++            rc.target_ms   = 70.0;
+             rc.ring_ms     = 250.0;
+-            /* Allow up to +/-3% ratio correction so the controller can track a
+-             * real producer/consumer clock mismatch and hold the fill at target
+-             * instead of drifting toward underrun/overflow. Only the steady-state
+-             * offset is continuous; for matched clocks it sits near 0. */
+-            rc.max_correction = 0.03;
+-            /* Phase-1 boot pre-roll: prime the ring to ~200 ms before playback so
+-             * the cold-start hitch (JIT warm-up / first audio bursts) is concealed.
+-             * The added latency is irrelevant pre-gameplay; the servo drains the
+-             * excess down to target_ms over time. Underrun time-stretch concealment
+-             * (stretch_enable) is on by default via rab_config_defaults. */
+-            rc.preroll_ms = 200.0;
++            rc.max_correction = 0.025;
++            rc.preroll_ms  = 70.0;
++            rc.stretch_enable = 0;
+             s_bridge_ready = (rab_init(&s_bridge, &rc) == 0);
+             SDL_PauseAudioDevice(s_audio_dev, 0); /* start playback */
+             printf("[APU] Audio device opened: %d Hz, %d ch  (bridge=%s, target=%.0fms)\n",
 diff --git a/runner/src/runtime.c b/runner/src/runtime.c
-index dc3df1d..6e08b9f 100644
+index dc3df1d..6e5eb22 100644
 --- a/runner/src/runtime.c
 +++ b/runner/src/runtime.c
 @@ -602,6 +602,20 @@ static int      s_odd_frame    = 0;    /* toggles each frame (odd-frame dot skip
@@ -338,22 +369,22 @@ index dc3df1d..6e08b9f 100644
      }
  
      /* Drive the APU frame-counter IRQ on the CPU-cycle stream (NMI-independent),
-@@ -1253,6 +1279,7 @@ void maybe_trigger_vblank(int cycles) {
-          * skipped, but this is still a video frame the oracle counts — emit the
-          * trace here (cycle-indexed) so NMI-off frames stay represented. */
+@@ -1255,6 +1281,7 @@ void maybe_trigger_vblank(int cycles) {
          if (g_ppuctrl & 0x80) {
-+            s_oc_free = s_oc_extra;
              s_dbg_nmi_fires++;
              nes_vblank_callback();
++            s_oc_free = s_oc_extra;
          } else {
-@@ -1330,6 +1357,7 @@ void maybe_fire_pending_vblank(void) {
-     g_ppuctrl_hud     = g_ppuctrl & 0x38;
- 
+             nes_cosim_emit_boundary();
+         }
+@@ -1332,6 +1359,7 @@ void maybe_fire_pending_vblank(void) {
      if (g_ppuctrl & 0x80) {
-+        s_oc_free = s_oc_extra;
          s_dbg_nmi_fires++;
          nes_vblank_callback();
++        s_oc_free = s_oc_extra;
      } else if (s_vblank_depth > 1) {
+         g_ram[0x1A] = 1;
+     } else {
 @@ -2268,6 +2296,7 @@ int runtime_set_state_blob(const uint8_t *buf, int len) {
      s_frame_start_sy = s.frame_start_sy;
      s_frame_start_t = s.frame_start_t;
