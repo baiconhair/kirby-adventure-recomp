@@ -104,3 +104,4 @@ void kirby_column_oracle_summary(void) {
     printf("Equivalence Match:   %.4f%%\n", pct);
     printf("===================================\n\n");
 }
+

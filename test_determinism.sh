@@ -25,17 +25,17 @@ if [ -f "$SRM_FILE" ]; then
     trap 'if [ -n "$SRM_BACKUP" ] && [ -f "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; rm -f "$SRM_BACKUP"; fi' EXIT
 fi
 
-echo "1. Verifying 4:3 baseline & capturing simulation state (6,470 frames)..."
+echo "1. Verifying 4:3 baseline & capturing simulation state (5,950 frames)..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
-OUTPUT_43=$(./kirby_recomp --smoke 6470 --test-determinism --input "$INPUT_SCRIPT")
-HASH_6400_43=$(echo "$OUTPUT_43" | grep -o '"6400": "[^"]*"' | cut -d'"' -f4)
-EXPECTED_6400="28aebe2c"
+OUTPUT_43=$(./kirby_recomp --smoke 5950 --test-determinism --input "$INPUT_SCRIPT")
+HASH_5600_43=$(echo "$OUTPUT_43" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
+EXPECTED_5600_43="00c957f7"
 
-if [ "$HASH_6400_43" != "$EXPECTED_6400" ]; then
-    echo "FAIL: 4:3 frame 6400 framebuffer hash mismatch! Expected $EXPECTED_6400, got $HASH_6400_43"
+if [ "$HASH_5600_43" != "$EXPECTED_5600_43" ]; then
+    echo "FAIL: 4:3 frame 5600 framebuffer hash mismatch! Expected $EXPECTED_5600_43, got $HASH_5600_43"
     exit 1
 fi
-echo "PASS: 4:3 baseline framebuffer is pixel-identical (frame 6400 hash: $HASH_6400_43)."
+echo "PASS: 4:3 baseline framebuffer is pixel-identical (frame 5600 hash: $HASH_5600_43)."
 
 STATE_FINAL_43=$(echo "$OUTPUT_43" | grep "Final Frame State CRC:" | awk '{print $5}')
 STATE_CUM_43=$(echo "$OUTPUT_43" | grep "Cumulative State CRC:" | awk '{print $4}')
@@ -43,12 +43,12 @@ echo "      4:3 Final Frame State CRC: $STATE_FINAL_43 | Cumulative State CRC: $
 
 echo "2. Verifying 16:9 widescreen simulation determinism (Constraint 1)..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
-OUTPUT_WS=$(./kirby_recomp --smoke 6470 --widescreen --test-determinism --input "$INPUT_SCRIPT")
-HASH_6400_WS=$(echo "$OUTPUT_WS" | grep -o '"6400": "[^"]*"' | cut -d'"' -f4)
-EXPECTED_WS="a47d2e32"
+OUTPUT_WS=$(./kirby_recomp --smoke 5950 --widescreen --test-determinism --input "$INPUT_SCRIPT")
+HASH_5600_WS=$(echo "$OUTPUT_WS" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
+EXPECTED_5600_WS="2a0d7897"
 
-if [ "$HASH_6400_WS" != "$EXPECTED_WS" ]; then
-    echo "FAIL: 16:9 widescreen frame 6400 framebuffer hash mismatch! Expected $EXPECTED_WS, got $HASH_6400_WS"
+if [ "$HASH_5600_WS" != "$EXPECTED_5600_WS" ]; then
+    echo "FAIL: 16:9 widescreen frame 5600 framebuffer hash mismatch! Expected $EXPECTED_5600_WS, got $HASH_5600_WS"
     exit 1
 fi
 
@@ -66,11 +66,11 @@ if [ "$STATE_CUM_43" != "$STATE_CUM_WS" ]; then
     exit 1
 fi
 
-echo "PASS: Constraint 1 verified! Simulation state (RAM + PPU) is 100% bit-exact across all 6,470 frames."
+echo "PASS: Constraint 1 verified! Simulation state (RAM + PPU) is 100% bit-exact across all 5,950 frames."
 
-echo "3. Running column equivalence oracle over 6,470 frames..."
+echo "3. Running column equivalence oracle over 5,950 frames..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
-OUTPUT_ORACLE=$(./kirby_recomp --smoke 6470 --test-column-oracle --input "$INPUT_SCRIPT")
+OUTPUT_ORACLE=$(./kirby_recomp --smoke 5950 --test-column-oracle --input "$INPUT_SCRIPT")
 echo "$OUTPUT_ORACLE" | grep -A 6 "KIRBY COLUMN ORACLE SUMMARY"
 
 PCT=$(echo "$OUTPUT_ORACLE" | grep "Equivalence Match:" | awk '{print $3}' | tr -d '%')

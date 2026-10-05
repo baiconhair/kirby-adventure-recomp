@@ -40,6 +40,8 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
 
     /* BG pattern table selection via PPUCTRL bit 4 */
     int chr_base = (g_ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
 
     /* Precompute sub-palette colors */
     uint32_t cached_pal_colors[4][4];
@@ -56,12 +58,13 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     int cached_tile_col = -1;
 
     /* Render margins:
-     * Left margin:  [0 .. native_x0 - 1]
+     * Left margin:  [0 .. native_x0 - 1], plus up to native_x0 + 7 if leftmost 8px clipped by PPUMASK.
      * Right margin: [native_x0 + 256 .. out_w - 1]
      */
+    int clip_over = (!(g_ppumask & 0x02)) ? 8 : 0;
     for (int margin = 0; margin < 2; margin++) {
         int x_start = (margin == 0) ? 0 : (native_x0 + 256);
-        int x_end   = (margin == 0) ? native_x0 : out_w;
+        int x_end   = (margin == 0) ? (native_x0 + clip_over) : out_w;
 
         for (int fb_x = x_start; fb_x < x_end; fb_x++) {
             int sx = fb_x - native_x0;
@@ -107,8 +110,8 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                 for (int py = 0; py < 8; py++) {
                     int sy = sy_base + py;
                     int chr_off = chr_base_off + py;
-                    uint8_t lo = g_chr_ram[chr_off];
-                    uint8_t hi = g_chr_ram[chr_off + 8];
+                    uint8_t lo = chr[chr_off];
+                    uint8_t hi = chr[chr_off + 8];
                     int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
                     out[sy * out_w + fb_x] = colors[ci];
                 }
@@ -118,7 +121,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
 
     /* Scanlines 192..239 in the margins: pillarbox the HUD with opaque black */
     for (int sy = 192; sy < 240; sy++) {
-        for (int fb_x = 0; fb_x < native_x0; fb_x++) {
+        for (int fb_x = 0; fb_x < native_x0 + clip_over; fb_x++) {
             out[sy * out_w + fb_x] = 0xFF000000;
         }
         for (int fb_x = native_x0 + 256; fb_x < out_w; fb_x++) {
