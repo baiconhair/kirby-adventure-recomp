@@ -33,7 +33,12 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
 
     /* 2. World camera position and room bounds */
     int world_x = (int)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
+    int world_y = (int)(g_ram[0xE0] | (g_ram[0xE1] << 8)) + (int8_t)g_ram[0x01A4];
     int total_world_width = (int)num_screens * 256;
+
+    extern int g_render_irq_scanline;
+    extern int g_render_irq_fired;
+    int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0) ? (g_render_irq_scanline + 1) : 184;
 
     /* Universal background color */
     uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
@@ -72,8 +77,10 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
 
             /* Out-of-bounds pixels in margins are black (0xFF000000) */
             if (wx_pixel < 0 || wx_pixel >= total_world_width) {
-                for (int sy = 0; sy < 192; sy++) {
-                    out[sy * out_w + fb_x] = 0xFF000000;
+                if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
+                    for (int sy = 0; sy < out_h; sy++) {
+                        out[sy * out_w + fb_x] = 0xFF000000;
+                    }
                 }
                 continue;
             }
@@ -93,39 +100,42 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                 }
             }
             if (!col_valid) {
-                for (int sy = 0; sy < 192; sy++) {
-                    out[sy * out_w + fb_x] = 0xFF000000;
+                if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
+                    for (int sy = 0; sy < out_h; sy++) {
+                        out[sy * out_w + fb_x] = 0xFF000000;
+                    }
                 }
                 continue;
             }
 
-            for (int tr = 0; tr < 24; tr++) {
+            for (int sy = 0; sy < hud_split_y; sy++) {
+                int wy = sy + world_y;
+                if (wy < 0) {
+                    out[sy * out_w + fb_x] = bg_color;
+                    continue;
+                }
+                if (wy >= 192) {
+                    out[sy * out_w + fb_x] = 0xFF000000;
+                    continue;
+                }
+
+                int tr = wy >> 3;
+                int py = wy & 7;
                 uint8_t tile_id = tiles[tr];
                 uint8_t pal_base = palettes[tr] & 3;
                 const uint32_t *colors = cached_pal_colors[pal_base];
 
-                int chr_base_off = chr_base + (int)tile_id * 16;
-                int sy_base = tr * 8;
-
-                for (int py = 0; py < 8; py++) {
-                    int sy = sy_base + py;
-                    int chr_off = chr_base_off + py;
-                    uint8_t lo = chr[chr_off];
-                    uint8_t hi = chr[chr_off + 8];
-                    int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
-                    out[sy * out_w + fb_x] = colors[ci];
-                }
+                int chr_off = chr_base + (int)tile_id * 16 + py;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                out[sy * out_w + fb_x] = colors[ci];
             }
-        }
-    }
 
-    /* Scanlines 192..239 in the margins: pillarbox the HUD with opaque black */
-    for (int sy = 192; sy < 240; sy++) {
-        for (int fb_x = 0; fb_x < native_x0 + clip_over; fb_x++) {
-            out[sy * out_w + fb_x] = 0xFF000000;
-        }
-        for (int fb_x = native_x0 + 256; fb_x < out_w; fb_x++) {
-            out[sy * out_w + fb_x] = 0xFF000000;
+            /* Black out HUD region in outer margins and in the blanked leftmost 8px of HUD */
+            for (int sy = hud_split_y; sy < out_h; sy++) {
+                out[sy * out_w + fb_x] = 0xFF000000;
+            }
         }
     }
 
