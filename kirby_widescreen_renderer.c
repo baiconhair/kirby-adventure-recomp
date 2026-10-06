@@ -1,5 +1,6 @@
 #include "kirby_widescreen_renderer.h"
 #include "kirby_column_oracle.h"
+#include "kirby_sprite_interpolator.h"
 #include "nes_runtime.h"
 #include "nes_video.h"
 #include "mapper.h"
@@ -138,6 +139,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             }
         }
     }
+
+    /* Lingering screen-edge despawn ghost compositing pass */
+    kirby_sprite_interpolator_render_ghosts(out, out_w, out_h, native_x0);
 
     return 1; /* Frame rendered successfully */
 }

@@ -97,6 +97,7 @@ const char *game_get_name(void) {
 
 #include "kirby_column_oracle.h"
 #include "kirby_widescreen_renderer.h"
+#include "kirby_sprite_interpolator.h"
 #include "nes_video.h"
 
 static int s_test_column_oracle = 0;
@@ -146,8 +147,49 @@ static void determinism_summary(void) {
     printf("======================================\n\n");
 }
 
+static int read_config_smooth_sprites(void) {
+    FILE *f = fopen("config.ini", "r");
+    if (!f) return 0;
+    char line[256];
+    int in_enhancements = 0;
+    int smooth = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '#' || *p == ';' || *p == '\0' || *p == '\r' || *p == '\n') continue;
+        if (*p == '[') {
+            in_enhancements = (strstr(p, "Enhancements") != NULL);
+            continue;
+        }
+        if (in_enhancements) {
+            char *eq = strchr(p, '=');
+            if (eq) {
+                *eq = '\0';
+                char *k = p;
+                char *v = eq + 1;
+                while (*v == ' ' || *v == '\t') v++;
+                char *end = k + strlen(k) - 1;
+                while (end > k && (*end == ' ' || *end == '\t')) *end-- = '\0';
+                if (strcmp(k, "SmoothSprites") == 0) {
+                    smooth = atoi(v);
+                }
+            }
+        }
+    }
+    fclose(f);
+    return smooth;
+}
+
+static int s_cli_smooth_sprites_set = 0;
+
 void game_on_init(void) {
     kirby_widescreen_init();
+    kirby_sprite_interpolator_init();
+    if (!s_cli_smooth_sprites_set) {
+        if (read_config_smooth_sprites()) {
+            kirby_sprite_interpolator_set_enabled(1);
+        }
+    }
     const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
     if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
         nes_video_set_aspect_mode(NES_ASPECT_16_9);
@@ -163,10 +205,31 @@ static int s_widescreen_shots = 0;
 
 void game_post_nmi(uint64_t frame_count) {
     determinism_check_frame(frame_count);
+    kirby_sprite_interpolator_update(frame_count);
     if (s_test_column_oracle) {
         kirby_column_oracle_check_frame(frame_count);
     }
     if (s_widescreen_shots) {
+        if (frame_count == 2736 || frame_count == 2766) {
+            char shot_path[256];
+            const char *mode_sfx = (g_render_width > 256) ? "169" : "43";
+            const char *smooth_sfx = kirby_sprite_interpolator_is_enabled() ? "smooth" : "snap";
+            const char *type = (frame_count == 2736) ? "border_left" : "border_right";
+            snprintf(shot_path, sizeof(shot_path),
+                     "docs/kirby_widescreen/screenshots/frame_%04llu_%s_%s_%s.png",
+                     (unsigned long long)frame_count, type, smooth_sfx, mode_sfx);
+            runner_screenshot(shot_path);
+        }
+        if (frame_count == 2590 || frame_count == 2595 || frame_count == 2600) {
+            char shot_path[256];
+            const char *mode_sfx = (g_render_width > 256) ? "169" : "43";
+            const char *smooth_sfx = kirby_sprite_interpolator_is_enabled() ? "smooth" : "snap";
+            snprintf(shot_path, sizeof(shot_path),
+                     "docs/kirby_widescreen/screenshots/frame_%04llu_spawn_%s_%s.png",
+                     (unsigned long long)frame_count, smooth_sfx, mode_sfx);
+            runner_screenshot(shot_path);
+        }
+
         /* Capture frames 700 (level edge), 1500, 2500, 3008 (transition), 3500, 4500, 5600 */
         if (frame_count == 700 || frame_count == 1500 || frame_count == 2500 ||
             frame_count == 3008 || frame_count == 3500 || frame_count == 4500 ||
@@ -269,11 +332,18 @@ int game_handle_arg(const char *key, const char *val) {
         s_widescreen_shots = 1;
         return 1;
     }
+    if (strcmp(key, "--smooth-sprites") == 0) {
+        int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
+        kirby_sprite_interpolator_set_enabled(en);
+        s_cli_smooth_sprites_set = 1;
+        return 1;
+    }
     return 0;
 }
 
 const char *game_arg_usage(void) {
     return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
+           "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
            "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
