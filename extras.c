@@ -225,9 +225,7 @@ void game_on_init(void) {
     kirby_widescreen_init();
     kirby_sprite_interpolator_init();
     if (!s_cli_smooth_sprites_set) {
-        if (read_config_smooth_sprites()) {
-            kirby_sprite_interpolator_set_enabled(1);
-        }
+        kirby_sprite_interpolator_set_enabled(read_config_smooth_sprites());
     }
     if (!s_cli_widescreen_set) {
         const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
