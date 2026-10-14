@@ -4,7 +4,8 @@
 #include <stdio.h>
 #include <stdint.h>
 
-int kirby_decode_world_column(int world_tile_col, uint8_t out_tiles[24], uint8_t out_palettes[24]) {
+int kirby_decode_world_column_row(int world_tile_col, int screen_row, uint8_t out_tiles[24], uint8_t out_palettes[24]) {
+    if (screen_row < 0) return 0;
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
     if (num_screens == 0 || num_screens > 32) return 0;
 
@@ -18,8 +19,11 @@ int kirby_decode_world_column(int world_tile_col, uint8_t out_tiles[24], uint8_t
     int screen_col = wm_col >> 4;
     if (screen_col >= num_screens) return 0;
 
-    uint8_t screen_id = g_sram[0x67F6 - 0x6000 + screen_col];
-    if (screen_id >= 22) return 0;
+    int map_index = screen_row * num_screens + screen_col;
+    if (map_index < 0 || map_index >= (0x68C8 - 0x67F6)) return 0;
+
+    uint8_t screen_id = g_sram[0x67F6 - 0x6000 + map_index];
+    if (screen_id >= 23) return 0;
     int sc = wm_col & 15;
 
     for (int r = 0; r < 24; r++) {
@@ -46,6 +50,10 @@ int kirby_decode_world_column(int world_tile_col, uint8_t out_tiles[24], uint8_t
     return 1;
 }
 
+int kirby_decode_world_column(int world_tile_col, uint8_t out_tiles[24], uint8_t out_palettes[24]) {
+    return kirby_decode_world_column_row(world_tile_col, 0, out_tiles, out_palettes);
+}
+
 static uint64_t s_tested_frames = 0;
 static uint64_t s_tested_tiles = 0;
 static uint64_t s_matched_tiles = 0;
@@ -69,6 +77,8 @@ void kirby_column_oracle_check_frame(uint64_t frame_count) {
 
     uint8_t col_tiles[24];
     uint8_t col_palettes[24];
+    uint8_t col_tiles_base[24];
+    uint8_t col_palettes_base[24];
 
     /* Within the nametable, columns base_wt_col .. base_wt_col + 31 are displayed.
      * When fine_x > 0, the rightmost incoming column (base_wt_col + 32) has already
@@ -76,40 +86,55 @@ void kirby_column_oracle_check_frame(uint64_t frame_count) {
     int world_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8));
     int base_tr = world_y >> 3;
 
+    extern int g_render_irq_scanline;
+    extern int g_render_irq_fired;
+    int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0) ? (g_render_irq_scanline + 1) : 184;
+    int max_r = hud_split_y >> 3;
+
     for (int col = 0; col < 32; col++) {
         int wt_col = base_wt_col + col;
         if (fine_x > 0 && col == 0) {
             wt_col = base_wt_col + 32;
         }
 
-        if (!kirby_decode_world_column(wt_col, col_tiles, col_palettes)) continue;
-
-        uint8_t col_tiles_base[24];
-        uint8_t col_palettes_base[24];
-        int has_base = 0;
-        if (fine_x > 0 && col == 0) {
-            has_base = kirby_decode_world_column(base_wt_col, col_tiles_base, col_palettes_base);
-        }
-
-        extern int g_render_irq_scanline;
-        extern int g_render_irq_fired;
-        int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0) ? (g_render_irq_scanline + 1) : 184;
-        int max_r = hud_split_y >> 3;
-
         int nt_col = wt_col & 31;
-        for (int r = 0; r < 24; r++) {
+        int cur_screen_row = -1;
+        int col_valid = 0;
+        int cur_screen_row_base = -1;
+        int has_base = 0;
+
+        for (int r = 0; r < max_r; r++) {
             int tr = base_tr + r;
-            if (tr < 0 || tr >= 24) continue;
+            if (tr < 0) continue;
+
+            int screen_row = tr / 24;
+            int local_tr = tr % 24;
+
+            if (screen_row != cur_screen_row) {
+                cur_screen_row = screen_row;
+                col_valid = kirby_decode_world_column_row(wt_col, screen_row, col_tiles, col_palettes);
+            }
+            if (!col_valid) continue;
+
+            if (fine_x > 0 && col == 0) {
+                if (screen_row != cur_screen_row_base) {
+                    cur_screen_row_base = screen_row;
+                    has_base = kirby_decode_world_column_row(base_wt_col, screen_row, col_tiles_base, col_palettes_base);
+                }
+            } else {
+                has_base = 0;
+            }
 
             int nt_row = tr % 30;
-            if (nt_row >= max_r) continue;
+            int phys_nt = (tr / 30) & 1;
+            int nt_off = phys_nt * 0x400;
 
-            uint8_t expected_tile = col_tiles[tr];
-            uint8_t actual_tile = g_ppu_nt[nt_row * 32 + nt_col];
+            uint8_t expected_tile = col_tiles[local_tr];
+            uint8_t actual_tile = g_ppu_nt[nt_off + nt_row * 32 + nt_col];
 
             int matched = (expected_tile == actual_tile);
             int matched_base = 0;
-            if (!matched && has_base && col_tiles_base[tr] == actual_tile) {
+            if (!matched && has_base && col_tiles_base[local_tr] == actual_tile) {
                 matched = 1;
                 matched_base = 1;
             }
@@ -131,14 +156,14 @@ void kirby_column_oracle_check_frame(uint64_t frame_count) {
             /* Validate PPU nametable attribute table palette bits */
             int attr_by = nt_row >> 2;
             int attr_bx = nt_col >> 2;
-            uint8_t attr_byte = g_ppu_nt[0x3C0 + attr_by * 8 + attr_bx];
+            uint8_t attr_byte = g_ppu_nt[nt_off + 0x3C0 + attr_by * 8 + attr_bx];
             int sub_x = (nt_col >> 1) & 1;
             int sub_y = (nt_row >> 1) & 1;
             uint8_t actual_pal = (attr_byte >> ((sub_y * 2 + sub_x) * 2)) & 0x03;
-            uint8_t expected_pal = matched_base ? col_palettes_base[tr] : col_palettes[tr];
+            uint8_t expected_pal = matched_base ? col_palettes_base[local_tr] : col_palettes[local_tr];
 
             s_tested_attrs++;
-            if (actual_pal == expected_pal || (has_base && !matched_base && actual_pal == col_palettes_base[tr])) {
+            if (actual_pal == expected_pal || (has_base && !matched_base && actual_pal == col_palettes_base[local_tr])) {
                 s_matched_attrs++;
             } else {
                 s_mismatched_attrs++;
