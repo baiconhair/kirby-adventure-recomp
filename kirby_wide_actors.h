@@ -8,6 +8,7 @@ extern "C" {
 #endif
 
 extern int g_wide_actors_enabled;
+extern int16_t g_ws_shadow_0300_x16[64];
 
 void kirby_wide_actors_init(void);
 void kirby_wide_actors_set_enabled(int enabled);

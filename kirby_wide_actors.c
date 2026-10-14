@@ -5,6 +5,7 @@
 #include <string.h>
 
 int g_wide_actors_enabled = 0;
+int16_t g_ws_shadow_0300_x16[64];
 
 void kirby_wide_actors_init(void) {
 }
