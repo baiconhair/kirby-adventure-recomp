@@ -1,0 +1,28 @@
+#ifndef KIRBY_WIDE_ACTORS_H
+#define KIRBY_WIDE_ACTORS_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+extern int g_wide_actors_enabled;
+
+void kirby_wide_actors_init(void);
+void kirby_wide_actors_set_enabled(int enabled);
+int  kirby_wide_actors_is_enabled(void);
+int  kirby_wide_actors_get_pad_px(void);
+
+/* Called each frame to handle wide actor spawning and slot maintenance */
+void kirby_wide_actors_update(uint64_t frame_count);
+
+/* Hook for actor culling routine (func_D9B9).
+ * Returns 1 if handled (custom culling applied), 0 to run original 6502 code. */
+int  kirby_wide_actors_handle_culling(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* KIRBY_WIDE_ACTORS_H */

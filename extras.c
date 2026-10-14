@@ -98,6 +98,7 @@ const char *game_get_name(void) {
 #include "kirby_column_oracle.h"
 #include "kirby_widescreen_renderer.h"
 #include "kirby_sprite_interpolator.h"
+#include "kirby_wide_actors.h"
 #include "nes_video.h"
 
 static int s_test_column_oracle = 0;
@@ -170,17 +171,19 @@ static void determinism_summary(void) {
     printf("Tested Frames:         %llu\n", (unsigned long long)s_sim_checked_frames);
     printf("Final Frame State CRC: %08X\n", s_last_sim_crc);
     printf("Cumulative State CRC:  %08X\n", s_sim_state_crc);
+    printf("WideActors:            %s\n", kirby_wide_actors_is_enabled() ? "ENABLED" : "DISABLED");
     printf("======================================\n\n");
 }
 
-static int read_config_smooth_sprites(void) {
+static void read_config_enhancements(int *smooth_out, int *wide_actors_out) {
+    if (smooth_out) *smooth_out = 0;
+    if (wide_actors_out) *wide_actors_out = 0;
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
     if (!f) f = fopen("config.ini", "r");
-    if (!f) return 0;
+    if (!f) return;
     char line[256];
     int in_enhancements = 0;
-    int smooth = 0;
     while (fgets(line, sizeof(line), f)) {
         char *p = line;
         while (*p == ' ' || *p == '\t') p++;
@@ -200,33 +203,62 @@ static int read_config_smooth_sprites(void) {
                 while (end > k && (*end == ' ' || *end == '\t')) *end-- = '\0';
                 char *vend = v + strlen(v) - 1;
                 while (vend > v && (*vend == ' ' || *vend == '\t' || *vend == '\r' || *vend == '\n')) *vend-- = '\0';
-                if (strcmp(k, "SmoothSprites") == 0) {
-                    if (strcasecmp(v, "true") == 0 || strcasecmp(v, "yes") == 0 ||
-                        strcasecmp(v, "on") == 0 || strcmp(v, "1") == 0) {
-                        smooth = 1;
-                    } else if (strcasecmp(v, "false") == 0 || strcasecmp(v, "no") == 0 ||
-                               strcasecmp(v, "off") == 0 || strcmp(v, "0") == 0) {
-                        smooth = 0;
-                    } else {
-                        smooth = atoi(v);
-                    }
+                int val = 0;
+                if (strcasecmp(v, "true") == 0 || strcasecmp(v, "yes") == 0 ||
+                    strcasecmp(v, "on") == 0 || strcmp(v, "1") == 0) {
+                    val = 1;
+                } else if (strcasecmp(v, "false") == 0 || strcasecmp(v, "no") == 0 ||
+                           strcasecmp(v, "off") == 0 || strcmp(v, "0") == 0) {
+                    val = 0;
+                } else {
+                    val = atoi(v);
+                }
+                if (strcmp(k, "SmoothSprites") == 0 && smooth_out) {
+                    *smooth_out = val;
+                } else if (strcmp(k, "WideActors") == 0 && wide_actors_out) {
+                    *wide_actors_out = val;
                 }
             }
         }
     }
     fclose(f);
-    return smooth;
 }
 
 static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
+static int s_cli_wide_actors_set = 0;
 
 void game_on_init(void) {
     kirby_widescreen_init();
     kirby_sprite_interpolator_init();
+    kirby_wide_actors_init();
+
+    int cfg_smooth = 0;
+    int cfg_wide_actors = 0;
+    read_config_enhancements(&cfg_smooth, &cfg_wide_actors);
+
     if (!s_cli_smooth_sprites_set) {
-        kirby_sprite_interpolator_set_enabled(read_config_smooth_sprites());
+        const char *smooth_env = getenv("NESRECOMP_SMOOTH_SPRITES");
+        if (smooth_env && *smooth_env) {
+            int env_val = (strcasecmp(smooth_env, "true") == 0 || strcmp(smooth_env, "1") == 0 ||
+                           strcasecmp(smooth_env, "yes") == 0 || strcasecmp(smooth_env, "on") == 0);
+            kirby_sprite_interpolator_set_enabled(env_val);
+        } else {
+            kirby_sprite_interpolator_set_enabled(cfg_smooth);
+        }
     }
+
+    if (!s_cli_wide_actors_set) {
+        const char *wa_env = getenv("NESRECOMP_WIDE_ACTORS");
+        if (wa_env && *wa_env) {
+            int env_val = (strcasecmp(wa_env, "true") == 0 || strcmp(wa_env, "1") == 0 ||
+                           strcasecmp(wa_env, "yes") == 0 || strcasecmp(wa_env, "on") == 0);
+            kirby_wide_actors_set_enabled(env_val);
+        } else {
+            kirby_wide_actors_set_enabled(cfg_wide_actors);
+        }
+    }
+
     if (!s_cli_widescreen_set) {
         const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
         if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
@@ -245,6 +277,7 @@ static int s_widescreen_shots = 0;
 void game_post_nmi(uint64_t frame_count) {
     determinism_check_frame(frame_count);
     kirby_sprite_interpolator_update(frame_count);
+    kirby_wide_actors_update(frame_count);
     if (s_test_column_oracle) {
         kirby_column_oracle_check_frame(frame_count);
     }
@@ -378,12 +411,19 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_smooth_sprites_set = 1;
         return 1;
     }
+    if (strcmp(key, "--wide-actors") == 0) {
+        int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
+        kirby_wide_actors_set_enabled(en);
+        s_cli_wide_actors_set = 1;
+        return 1;
+    }
     return 0;
 }
 
 const char *game_arg_usage(void) {
     return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
+           "  --wide-actors [0|1]       Enable expanded simulation/culling window for actors\n"
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
            "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
