@@ -13,62 +13,7 @@ void kirby_widescreen_init(void) {
     }
 }
 
-static int get_front_sprite_pixel(int sx, int sy, uint8_t ppuctrl, const uint8_t *chr,
-                                  uint32_t *out_spc, float *out_alpha) {
-    if (!(g_ppumask & 0x10)) return 0;
-    if (sx < 8 && !(g_ppumask & 0x04)) return 0;
-    int spr_tall = (ppuctrl & 0x20) != 0;
-    int spr_height = spr_tall ? 16 : 8;
-    int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
 
-    for (int s = 0; s < 64; s++) {
-        uint8_t spr_y = g_ppu_oam[s * 4 + 0];
-        if (spr_y >= 0xEF) continue;
-        int py = spr_y + 1;
-        if (sy < py || sy >= py + spr_height) continue;
-
-        int screen_x = g_ws_oam_sidecar ? (int)g_oam_x16[s] : (int)g_ppu_oam[s * 4 + 3];
-        if (sx < screen_x || sx >= screen_x + 8) continue;
-
-        uint8_t spr_attr = g_ppu_oam[s * 4 + 2];
-        uint8_t spr_tile = g_ppu_oam[s * 4 + 1];
-        int flip_h = (spr_attr >> 6) & 1;
-        int flip_v = (spr_attr >> 7) & 1;
-
-        int row = sy - py;
-        int draw_row = flip_v ? (spr_height - 1 - row) : row;
-        int tile_base, tile_chr_base;
-        if (spr_tall) {
-            tile_chr_base = (spr_tile & 1) ? 0x1000 : 0x0000;
-            tile_base = spr_tile & 0xFE;
-            if (draw_row >= 8) { tile_base++; draw_row -= 8; }
-        } else {
-            tile_chr_base = spr_chr_base;
-            tile_base = spr_tile;
-        }
-
-        int col = sx - screen_x;
-        int bit = flip_h ? col : (7 - col);
-
-        int chr_off = tile_chr_base + tile_base * 16 + draw_row;
-        uint8_t lo = chr[chr_off];
-        uint8_t hi = chr[chr_off + 8];
-        int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
-        if (ci != 0) {
-            if (spr_attr & 0x20) return 0; /* Behind BG */
-            if (out_spc) {
-                int spr_pal = (spr_attr & 0x03) + 4;
-                uint8_t nes_color = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
-                *out_spc = g_nes_palette[nes_color];
-            }
-            if (out_alpha) {
-                *out_alpha = kirby_sprite_interpolator_get_alpha(s, screen_x, py, NULL);
-            }
-            return 1; /* In front of BG */
-        }
-    }
-    return 0;
-}
 
 static uint8_t s_bg_opaque[240][800];
 static uint8_t s_spr_drawn[240][800];
@@ -84,6 +29,8 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
     int spr_tall = (ppuctrl & 0x20) != 0;
     int spr_height = spr_tall ? 16 : 8;
     int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
+
+    int spr_clip_over = (!(g_ppumask & 0x04)) ? 8 : 0;
 
     memset(s_spr_drawn, 0, sizeof(s_spr_drawn));
 
@@ -132,11 +79,11 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
             for (int col = 0; col < 8; col++) {
                 int fx = native_x0 + screen_x + col;
 
-                /* Only render pixels in the lateral widescreen margins:
-                 * Left margin:  0 <= fx < native_x0
+                /* Render pixels in widescreen margins and the leftmost 8px clipped by PPUMASK:
+                 * Left margin:  0 <= fx < native_x0 + spr_clip_over
                  * Right margin: native_x0 + 256 <= fx < out_w
                  */
-                int is_left_margin  = (fx >= 0 && fx < native_x0);
+                int is_left_margin  = (fx >= 0 && fx < native_x0 + spr_clip_over);
                 int is_right_margin = (fx >= native_x0 + 256 && fx < out_w);
                 if (!is_left_margin && !is_right_margin) continue;
 
@@ -310,38 +257,10 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                 }
 
                 if (fb_x >= native_x0 && fb_x < native_x0 + 8) {
-                    /* In the native leftmost 8px area where PPUMASK unclipping occurred:
-                     * If the background tile is transparent (ci == 0), keep whatever was in native.
-                     * If ci != 0, check for front sprite pixel and blend if fading. */
+                    /* In native leftmost 8px clipped by PPUMASK:
+                     * Transparent tile (ci == 0) retains native frame color.
+                     * Sprites are composited afterwards by render_widescreen_margin_sprites. */
                     if (ci == 0) {
-                        continue;
-                    }
-                    uint32_t spc = 0;
-                    float alpha = -1.0f;
-                    if (get_front_sprite_pixel(sx, sy, ppuctrl, chr, &spc, &alpha)) {
-                        if (alpha >= 0.0f && alpha < 1.0f) {
-                            if (alpha <= 0.001f) {
-                                out[sy * out_w + fb_x] = colors[ci];
-                                continue;
-                            }
-                            uint32_t bgc = colors[ci];
-                            uint32_t r_sp = (spc >> 16) & 0xFF;
-                            uint32_t g_sp = (spc >> 8) & 0xFF;
-                            uint32_t b_sp = spc & 0xFF;
-                            uint32_t r_bg = (bgc >> 16) & 0xFF;
-                            uint32_t g_bg = (bgc >> 8) & 0xFF;
-                            uint32_t b_bg = bgc & 0xFF;
-
-                            uint32_t r = (uint32_t)(alpha * r_sp + (1.0f - alpha) * r_bg + 0.5f);
-                            uint32_t g = (uint32_t)(alpha * g_sp + (1.0f - alpha) * g_bg + 0.5f);
-                            uint32_t b = (uint32_t)(alpha * b_sp + (1.0f - alpha) * b_bg + 0.5f);
-                            if (r > 255) r = 255;
-                            if (g > 255) g = 255;
-                            if (b > 255) b = 255;
-                            out[sy * out_w + fb_x] = 0xFF000000u | (r << 16) | (g << 8) | b;
-                            continue;
-                        }
-                        /* Fully opaque sprite: keep native */
                         continue;
                     }
                 }

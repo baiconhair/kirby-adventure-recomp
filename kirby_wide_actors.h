@@ -22,6 +22,9 @@ void kirby_wide_actors_update(uint64_t frame_count);
  * Returns 1 if handled (custom culling applied), 0 to run original 6502 code. */
 int  kirby_wide_actors_handle_culling(void);
 
+/* Hook for room-init actor scanning loop (func_E8D8 / func_E8DC) */
+void kirby_wide_actors_hook_room_init(void);
+
 #ifdef __cplusplus
 }
 #endif

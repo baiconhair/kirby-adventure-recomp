@@ -85,13 +85,22 @@ fi
 echo "4. Verifying WideActors simulation stability & culling..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
 OUTPUT_WA=$(./kirby_recomp --smoke 5950 --widescreen --wide-actors 1 --test-determinism --input "$INPUT_SCRIPT")
+EXPECTED_5600_WA="62bf8ae9"
+EXPECTED_FINAL_WA="4EE29B9C"
+EXPECTED_CUM_WA="50490DF4"
+
 HASH_5600_WA=$(echo "$OUTPUT_WA" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
-if [ "$HASH_5600_WA" != "$EXPECTED_5600_WS" ]; then
-    echo "FAIL: WideActors frame 5600 framebuffer hash mismatch! Expected $EXPECTED_5600_WS, got $HASH_5600_WA"
+if [ "$HASH_5600_WA" != "$EXPECTED_5600_WA" ]; then
+    echo "FAIL: WideActors frame 5600 framebuffer hash mismatch! Expected $EXPECTED_5600_WA, got $HASH_5600_WA"
     exit 1
 fi
 STATE_FINAL_WA=$(echo "$OUTPUT_WA" | grep "Final Frame State CRC:" | awk '{print $5}')
 STATE_CUM_WA=$(echo "$OUTPUT_WA" | grep "Cumulative State CRC:" | awk '{print $4}')
+
+if [ "$STATE_FINAL_WA" != "$EXPECTED_FINAL_WA" ] || [ "$STATE_CUM_WA" != "$EXPECTED_CUM_WA" ]; then
+    echo "FAIL: WideActors state CRC mismatch! Expected Final=$EXPECTED_FINAL_WA Cum=$EXPECTED_CUM_WA, got Final=$STATE_FINAL_WA Cum=$STATE_CUM_WA"
+    exit 1
+fi
 echo "      WideActors Final Frame State CRC: $STATE_FINAL_WA | Cumulative State CRC: $STATE_CUM_WA"
 echo "PASS: WideActors simulation verified successfully over 5,950 frames without desync!"
 
