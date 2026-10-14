@@ -1,0 +1,477 @@
+#include "crc32.h"
+/*
+ * extras.c — Kirby's Adventure (USA) runner hooks
+ * Implements game_extras.h for NESRecomp runner.
+ */
+#include "game_extras.h"
+#include "nes_runtime.h"
+#include "config.h"
+#include "apu.h"
+#include <SDL.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Forward declarations of generated recompiled vectors */
+void func_RESET(void);
+void func_NMI(void);
+
+const char *g_rom_path_for_extras = NULL;
+int         g_watchdog_triggered  = 0;
+uint32_t    g_watchdog_frame      = 0;
+const char *g_watchdog_stack_dump = "";
+
+/* ---- Lag-frame reporter state ---- */
+static int      s_lag_report_enabled = 0;
+static char     s_lag_report_path[512] = "";
+static uint64_t s_lag_total_frames = 0;
+static uint64_t s_lag_frames_total = 0;
+static uint64_t s_lag_isolated_frames = 0;
+static uint64_t s_lag_isolated_runs = 0;
+static uint64_t s_lag_long_run_frames = 0;
+static uint64_t s_lag_long_runs = 0;
+static uint32_t s_current_lag_streak = 0;
+
+#define MAX_TRACKED_ISOLATED 512
+static uint64_t s_isolated_lag_frame_numbers[MAX_TRACKED_ISOLATED];
+static size_t   s_isolated_lag_frame_count = 0;
+
+static void lag_report_finish(void) {
+    if (!s_lag_report_enabled) return;
+    s_lag_report_enabled = 0; /* run only once */
+
+    if (s_current_lag_streak > 0) {
+        if (s_current_lag_streak <= 3) {
+            s_lag_isolated_frames += s_current_lag_streak;
+            s_lag_isolated_runs++;
+            for (uint32_t i = s_current_lag_streak; i > 0; i--) {
+                if (s_isolated_lag_frame_count < MAX_TRACKED_ISOLATED) {
+                    s_isolated_lag_frame_numbers[s_isolated_lag_frame_count++] = s_lag_total_frames - i;
+                }
+            }
+        } else {
+            s_lag_long_run_frames += s_current_lag_streak;
+            s_lag_long_runs++;
+        }
+        s_current_lag_streak = 0;
+    }
+
+    FILE *out = stdout;
+    int is_file = (s_lag_report_path[0] && strcmp(s_lag_report_path, "-") != 0 && strcmp(s_lag_report_path, "stdout") != 0);
+    if (is_file) {
+        out = fopen(s_lag_report_path, "w");
+        if (!out) {
+            fprintf(stderr, "[LagReport] Cannot open %s for writing\n", s_lag_report_path);
+            out = stdout;
+        }
+    }
+
+    fprintf(out, "{\n");
+    fprintf(out, "  \"total_frames\": %llu,\n", (unsigned long long)s_lag_total_frames);
+    fprintf(out, "  \"lag_frames_total\": %llu,\n", (unsigned long long)s_lag_frames_total);
+    fprintf(out, "  \"isolated_lag_frames\": %llu,\n", (unsigned long long)s_lag_isolated_frames);
+    fprintf(out, "  \"isolated_runs\": %llu,\n", (unsigned long long)s_lag_isolated_runs);
+    fprintf(out, "  \"long_run_lag_frames\": %llu,\n", (unsigned long long)s_lag_long_run_frames);
+    fprintf(out, "  \"long_runs\": %llu,\n", (unsigned long long)s_lag_long_runs);
+    fprintf(out, "  \"overclock_used_cycles\": %llu,\n", (unsigned long long)runtime_get_overclock_used());
+    fprintf(out, "  \"overclock_pct\": %d,\n", runtime_get_overclock_pct());
+    fprintf(out, "  \"apu_samples_pushed\": %llu,\n", (unsigned long long)apu_get_samples_pushed());
+    fprintf(out, "  \"isolated_lag_frame_numbers\": [");
+    for (size_t i = 0; i < s_isolated_lag_frame_count; i++) {
+        fprintf(out, "%s%llu", i > 0 ? ", " : "", (unsigned long long)s_isolated_lag_frame_numbers[i]);
+    }
+    fprintf(out, "]\n");
+    fprintf(out, "}\n");
+
+    if (is_file && out != stdout) fclose(out);
+}
+
+uint32_t game_get_expected_crc32(void) {
+    /* CRC32 of PRG + CHR data (16-byte iNES header excluded) */
+    return 0xD7794AFCu;
+}
+
+const char *game_get_name(void) {
+    return "Kirby's Adventure (USA)";
+}
+
+#include "kirby_column_oracle.h"
+#include "kirby_widescreen_renderer.h"
+#include "kirby_sprite_interpolator.h"
+#include "kirby_wide_actors.h"
+#include "nes_video.h"
+
+static int s_test_column_oracle = 0;
+static int s_test_determinism = 0;
+static uint32_t s_sim_state_crc = 0x811C9DC5u;
+static uint32_t s_last_sim_crc = 0;
+static uint64_t s_sim_checked_frames = 0;
+
+#include "mapper.h"
+
+static void determinism_check_frame(uint64_t frame_count) {
+    (void)frame_count;
+    if (!s_test_determinism) return;
+    
+    uint32_t ram_crc = crc32_compute((const uint8_t *)g_ram, sizeof(g_ram));
+    uint32_t sram_crc = crc32_compute((const uint8_t *)g_sram, sizeof(g_sram));
+    uint32_t nt_crc = crc32_compute((const uint8_t *)g_ppu_nt, sizeof(g_ppu_nt));
+    uint32_t pal_crc = crc32_compute((const uint8_t *)g_ppu_pal, sizeof(g_ppu_pal));
+    uint32_t oam_crc = crc32_compute((const uint8_t *)g_ppu_oam, sizeof(g_ppu_oam));
+    
+    extern uint16_t g_ppuaddr;
+    extern uint8_t g_ppuscroll_x, g_ppuscroll_y;
+    uint8_t regs[24];
+    regs[0] = g_ppuctrl;
+    regs[1] = g_ppumask;
+    regs[2] = g_ppustatus;
+    regs[3] = (uint8_t)mapper_get_mirroring();
+    regs[4] = g_cpu.A;
+    regs[5] = g_cpu.X;
+    regs[6] = g_cpu.Y;
+    regs[7] = g_cpu.S;
+    regs[8] = g_cpu.P;
+    regs[9] = g_cpu.C;
+    regs[10] = g_cpu.Z;
+    regs[11] = g_cpu.N;
+    regs[12] = g_cpu.V;
+    regs[13] = g_cpu.D;
+    regs[14] = g_cpu.I;
+    uint16_t ppu_t = runtime_get_ppu_t();
+    regs[15] = (uint8_t)(ppu_t & 0xFF);
+    regs[16] = (uint8_t)(ppu_t >> 8);
+    regs[17] = runtime_get_ppu_fine_x();
+    regs[18] = g_ppuscroll_x;
+    regs[19] = g_ppuscroll_y;
+    regs[20] = (uint8_t)(g_ppuaddr & 0xFF);
+    regs[21] = (uint8_t)(g_ppuaddr >> 8);
+    regs[22] = 0; regs[23] = 0;
+    uint32_t reg_crc = crc32_compute(regs, sizeof(regs));
+
+    MapperState ms;
+    memset(&ms, 0, sizeof(ms));
+    mapper_get_state(&ms);
+    uint32_t mapper_crc = crc32_compute((const uint8_t *)&ms, sizeof(ms));
+
+    uint8_t apu_blob[512];
+    int apu_len = apu_get_state_blob(apu_blob, sizeof(apu_blob));
+    uint32_t apu_crc = (apu_len > 0) ? crc32_compute(apu_blob, (size_t)apu_len) : 0;
+
+    uint32_t frame_state_crc = ram_crc ^ (sram_crc * 3) ^ (nt_crc * 5) ^ (pal_crc * 7) ^
+                               (oam_crc * 11) ^ (reg_crc * 13) ^ (mapper_crc * 17) ^ (apu_crc * 19);
+    s_last_sim_crc = frame_state_crc;
+
+    s_sim_state_crc = (s_sim_state_crc * 31) ^ frame_state_crc;
+    s_sim_checked_frames++;
+}
+
+static void determinism_summary(void) {
+    if (!s_test_determinism || s_sim_checked_frames == 0) return;
+    printf("\n=== SIMULATION DETERMINISM SUMMARY ===\n");
+    printf("Tested Frames:         %llu\n", (unsigned long long)s_sim_checked_frames);
+    printf("Final Frame State CRC: %08X\n", s_last_sim_crc);
+    printf("Cumulative State CRC:  %08X\n", s_sim_state_crc);
+    printf("WideActors:            %s\n", kirby_wide_actors_is_enabled() ? "ENABLED" : "DISABLED");
+    kirby_wide_actors_report_telemetry();
+    printf("======================================\n\n");
+}
+
+static void read_config_enhancements(int *smooth_out, int *wide_actors_out) {
+    if (smooth_out) *smooth_out = 0;
+    if (wide_actors_out) *wide_actors_out = 0;
+    const char *path = config_path();
+    FILE *f = path ? fopen(path, "r") : NULL;
+    if (!f) f = fopen("config.ini", "r");
+    if (!f) return;
+    char line[256];
+    int in_enhancements = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '#' || *p == ';' || *p == '\0' || *p == '\r' || *p == '\n') continue;
+        if (*p == '[') {
+            in_enhancements = (strncmp(p, "[Enhancements]", 14) == 0);
+            continue;
+        }
+        if (in_enhancements) {
+            char *eq = strchr(p, '=');
+            if (eq) {
+                *eq = '\0';
+                char *k = p;
+                char *v = eq + 1;
+                while (*v == ' ' || *v == '\t') v++;
+                char *end = k + strlen(k) - 1;
+                while (end > k && (*end == ' ' || *end == '\t')) *end-- = '\0';
+                char *vend = v + strlen(v) - 1;
+                while (vend > v && (*vend == ' ' || *vend == '\t' || *vend == '\r' || *vend == '\n')) *vend-- = '\0';
+                int val = 0;
+                if (strcasecmp(v, "true") == 0 || strcasecmp(v, "yes") == 0 ||
+                    strcasecmp(v, "on") == 0 || strcmp(v, "1") == 0) {
+                    val = 1;
+                } else if (strcasecmp(v, "false") == 0 || strcasecmp(v, "no") == 0 ||
+                           strcasecmp(v, "off") == 0 || strcmp(v, "0") == 0) {
+                    val = 0;
+                } else {
+                    val = atoi(v);
+                }
+                if (strcmp(k, "SmoothSprites") == 0 && smooth_out) {
+                    *smooth_out = val;
+                } else if (strcmp(k, "WideActors") == 0 && wide_actors_out) {
+                    *wide_actors_out = val;
+                }
+            }
+        }
+    }
+    fclose(f);
+}
+
+static int s_cli_smooth_sprites_set = 0;
+static int s_cli_widescreen_set = 0;
+static int s_cli_wide_actors_set = 0;
+
+void game_on_init(void) {
+    kirby_widescreen_init();
+    kirby_sprite_interpolator_init();
+    kirby_wide_actors_init();
+
+    int cfg_smooth = 0;
+    int cfg_wide_actors = 0;
+    read_config_enhancements(&cfg_smooth, &cfg_wide_actors);
+
+    if (!s_cli_smooth_sprites_set) {
+        const char *smooth_env = getenv("NESRECOMP_SMOOTH_SPRITES");
+        if (smooth_env && *smooth_env) {
+            int env_val = (strcasecmp(smooth_env, "true") == 0 || strcmp(smooth_env, "1") == 0 ||
+                           strcasecmp(smooth_env, "yes") == 0 || strcasecmp(smooth_env, "on") == 0);
+            kirby_sprite_interpolator_set_enabled(env_val);
+        } else {
+            kirby_sprite_interpolator_set_enabled(cfg_smooth);
+        }
+    }
+
+    if (!s_cli_wide_actors_set) {
+        const char *wa_env = getenv("NESRECOMP_WIDE_ACTORS");
+        if (wa_env && *wa_env) {
+            int env_val = (strcasecmp(wa_env, "true") == 0 || strcmp(wa_env, "1") == 0 ||
+                           strcasecmp(wa_env, "yes") == 0 || strcasecmp(wa_env, "on") == 0);
+            kirby_wide_actors_set_enabled(env_val);
+        } else {
+            kirby_wide_actors_set_enabled(cfg_wide_actors);
+        }
+    }
+
+    if (!s_cli_widescreen_set) {
+        const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
+        if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
+            nes_video_set_aspect_mode(NES_ASPECT_16_9);
+        }
+    }
+}
+
+void game_on_frame(uint64_t frame_count) {
+    (void)frame_count;
+}
+
+extern void runner_screenshot(const char *path);
+static int s_widescreen_shots = 0;
+
+void game_post_nmi(uint64_t frame_count) {
+    determinism_check_frame(frame_count);
+    kirby_sprite_interpolator_update(frame_count);
+    kirby_wide_actors_update(frame_count);
+    if (s_test_column_oracle) {
+        kirby_column_oracle_check_frame(frame_count);
+    }
+    if (s_widescreen_shots) {
+        if (frame_count == 2736 || frame_count == 2766) {
+            char shot_path[256];
+            const char *mode_sfx = (g_render_width > 256) ? "169" : "43";
+            const char *smooth_sfx = kirby_sprite_interpolator_is_enabled() ? "smooth" : "snap";
+            const char *type = (frame_count == 2736) ? "border_left" : "border_right";
+            snprintf(shot_path, sizeof(shot_path),
+                     "docs/kirby_widescreen/screenshots/frame_%04llu_%s_%s_%s.png",
+                     (unsigned long long)frame_count, type, smooth_sfx, mode_sfx);
+            runner_screenshot(shot_path);
+        }
+        if (frame_count == 2590 || frame_count == 2595 || frame_count == 2600) {
+            char shot_path[256];
+            const char *mode_sfx = (g_render_width > 256) ? "169" : "43";
+            const char *smooth_sfx = kirby_sprite_interpolator_is_enabled() ? "smooth" : "snap";
+            snprintf(shot_path, sizeof(shot_path),
+                     "docs/kirby_widescreen/screenshots/frame_%04llu_spawn_%s_%s.png",
+                     (unsigned long long)frame_count, smooth_sfx, mode_sfx);
+            runner_screenshot(shot_path);
+        }
+
+        /* Capture frames 700 (level edge), 1500, 2500, 3008 (transition), 3500, 4500, 5600 */
+        if (frame_count == 700 || frame_count == 1500 || frame_count == 2500 ||
+            frame_count == 3008 || frame_count == 3500 || frame_count == 4500 ||
+            frame_count == 5600) {
+            char shot_path[256];
+            const char *mode_sfx = (g_render_width > 256) ? "169" : "43";
+            const char *desc = (frame_count == 700) ? "edge" :
+                               (frame_count == 3008) ? "trans" : "game";
+            snprintf(shot_path, sizeof(shot_path),
+                     "docs/kirby_widescreen/screenshots/frame_%04llu_%s_%s.png",
+                     (unsigned long long)frame_count, desc, mode_sfx);
+            runner_screenshot(shot_path);
+
+            if (g_render_width > 256 && (frame_count == 1500 || frame_count == 2500 ||
+                frame_count == 3500 || frame_count == 4500 || frame_count == 5600)) {
+                char legacy_path[256];
+                snprintf(legacy_path, sizeof(legacy_path),
+                         "docs/kirby_widescreen/screenshots/frame_%04llu.png",
+                         (unsigned long long)frame_count);
+                runner_screenshot(legacy_path);
+            }
+        }
+
+        if (g_render_width > 256 && (frame_count == 2340 || frame_count == 2590 || frame_count == 2736)) {
+            char shot_path[256];
+            snprintf(shot_path, sizeof(shot_path),
+                     "docs/kirby_widescreen/screenshots/frame_%04llu_wa%d_169.png",
+                     (unsigned long long)frame_count, kirby_wide_actors_is_enabled() ? 1 : 0);
+            runner_screenshot(shot_path);
+        }
+    }
+    if (!s_lag_report_enabled) return;
+    s_lag_total_frames = frame_count + 1;
+    /* Kirby frame counter at $39: NMI increments it ($C37C INC $39).
+     * If the main loop completed in time, it wrote 0 to $39 ($C06E),
+     * so post-NMI $39 is 1. If logic lagged, $39 is >= 2. */
+    uint8_t flag39 = g_ram[0x39];
+    if (flag39 >= 2) {
+        s_lag_frames_total++;
+        s_current_lag_streak++;
+    } else {
+        if (s_current_lag_streak > 0) {
+            if (s_current_lag_streak <= 3) {
+                s_lag_isolated_frames += s_current_lag_streak;
+                s_lag_isolated_runs++;
+                for (uint32_t i = s_current_lag_streak; i > 0; i--) {
+                    if (s_isolated_lag_frame_count < MAX_TRACKED_ISOLATED) {
+                        s_isolated_lag_frame_numbers[s_isolated_lag_frame_count++] = frame_count - i;
+                    }
+                }
+            } else {
+                s_lag_long_run_frames += s_current_lag_streak;
+                s_lag_long_runs++;
+            }
+            s_current_lag_streak = 0;
+        }
+    }
+}
+
+int game_handle_arg(const char *key, const char *val) {
+    if (strcmp(key, "--overclock") == 0) {
+        if (!val) return 0;
+        int pct = atoi(val);
+        g_nes_config.no_slowdown = (pct > 0) ? 1 : 0;
+        g_nes_config.overclock_pct = pct;
+        runtime_set_overclock_pct(g_nes_config.no_slowdown ? g_nes_config.overclock_pct : 0);
+        return 1;
+    }
+    if (strcmp(key, "--widescreen") == 0) {
+        NesAspectMode mode = NES_ASPECT_16_9;
+        if (val && nes_video_aspect_from_name(val, &mode)) {
+            nes_video_set_aspect_mode(mode);
+        } else {
+            nes_video_set_aspect_mode(NES_ASPECT_16_9);
+        }
+        s_cli_widescreen_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--lag-report") == 0) {
+        if (!val) return 0;
+        s_lag_report_enabled = 1;
+        snprintf(s_lag_report_path, sizeof(s_lag_report_path), "%s", val);
+        static int registered = 0;
+        if (!registered) {
+            atexit(lag_report_finish);
+            registered = 1;
+        }
+        return 1;
+    }
+    if (strcmp(key, "--test-determinism") == 0) {
+        s_test_determinism = 1;
+        static int det_reg = 0;
+        if (!det_reg) {
+            atexit(determinism_summary);
+            det_reg = 1;
+        }
+        return 1;
+    }
+    if (strcmp(key, "--test-column-oracle") == 0) {
+        s_test_column_oracle = 1;
+        static int oracle_reg = 0;
+        if (!oracle_reg) {
+            atexit(kirby_column_oracle_summary);
+            oracle_reg = 1;
+        }
+        return 1;
+    }
+    if (strcmp(key, "--widescreen-shots") == 0) {
+        s_widescreen_shots = 1;
+        return 1;
+    }
+    if (strcmp(key, "--smooth-sprites") == 0) {
+        int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
+        kirby_sprite_interpolator_set_enabled(en);
+        s_cli_smooth_sprites_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--wide-actors") == 0) {
+        int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
+        kirby_wide_actors_set_enabled(en);
+        s_cli_wide_actors_set = 1;
+        return 1;
+    }
+    return 0;
+}
+
+const char *game_arg_usage(void) {
+    return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
+           "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
+           "  --wide-actors [0|1]       Enable expanded simulation/culling window for actors\n"
+           "  --widescreen-shots        Capture milestone widescreen screenshots\n"
+           "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
+           "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
+           "  --test-determinism        Verify simulation RAM and PPU state determinism\n"
+           "  --test-column-oracle      Run column equivalence oracle against PPU nametables\n";
+}
+
+int game_dispatch_override(uint16_t addr) {
+    (void)addr;
+    return 0;
+}
+
+uint8_t game_ram_read_hook(uint16_t pc, uint16_t addr, uint8_t val) {
+    (void)pc;
+    (void)addr;
+    return val;
+}
+
+void game_run_nmi(void) {
+    func_NMI();
+}
+
+void game_run_main(void) {
+    func_RESET();
+}
+
+void game_post_render(uint32_t *framebuf) {
+    if (g_render_width <= 256 && kirby_sprite_interpolator_is_enabled()) {
+        kirby_sprite_interpolator_render_ghosts(framebuf, 256, 240, 0);
+    }
+}
+
+void game_fill_frame_record(void *record) {
+    (void)record;
+}
+
+int game_handle_debug_cmd(const char *cmd, int id, const char *json) {
+    (void)cmd;
+    (void)id;
+    (void)json;
+    return 0;
+}

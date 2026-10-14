@@ -172,6 +172,7 @@ static void determinism_summary(void) {
     printf("Final Frame State CRC: %08X\n", s_last_sim_crc);
     printf("Cumulative State CRC:  %08X\n", s_sim_state_crc);
     printf("WideActors:            %s\n", kirby_wide_actors_is_enabled() ? "ENABLED" : "DISABLED");
+    kirby_wide_actors_report_telemetry();
     printf("======================================\n\n");
 }
 
@@ -323,6 +324,14 @@ void game_post_nmi(uint64_t frame_count) {
                          (unsigned long long)frame_count);
                 runner_screenshot(legacy_path);
             }
+        }
+
+        if (g_render_width > 256 && (frame_count == 2340 || frame_count == 2590 || frame_count == 2736)) {
+            char shot_path[256];
+            snprintf(shot_path, sizeof(shot_path),
+                     "docs/kirby_widescreen/screenshots/frame_%04llu_wa%d_169.png",
+                     (unsigned long long)frame_count, kirby_wide_actors_is_enabled() ? 1 : 0);
+            runner_screenshot(shot_path);
         }
     }
     if (!s_lag_report_enabled) return;

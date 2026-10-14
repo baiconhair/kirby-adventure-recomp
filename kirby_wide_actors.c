@@ -9,6 +9,7 @@
 
 extern void func_E9BB(void);
 extern void func_D655(void);
+extern uint16_t g_rts_target;
 
 int g_wide_actors_enabled = 0;
 int16_t g_ws_shadow_0300_x16[64];
@@ -83,33 +84,19 @@ static void cull_furthest_offscreen_actor(int world_x) {
     }
 }
 
+static inline int is_boss_or_special_trigger(uint8_t type) {
+    if (type >= 0xB0) return 1; /* bosses, minibosses, special triggers */
+    if (type == 0x17 || type == 0x1A) return 1;
+    if (type >= 0x35 && type <= 0x38) return 1;
+    if (type == 0x49) return 1;
+    if (type >= 0x90 && type <= 0x95) return 1;
+    return 0;
+}
+
 void kirby_wide_actors_hook_room_init(void) {
-    if (!g_wide_actors_enabled) return;
-    int pad_px = kirby_wide_actors_get_pad_px();
-    if (pad_px <= 0) return;
-    int cam_x = (int)(int16_t)(nes_read(0xDD) | (nes_read(0xDE) << 8));
-    int start_x = cam_x - pad_px;
-    if (start_x < 0) start_x = 0;
-    int num_screens = SRAM_BYTE(0x67EE);
-    if (num_screens == 0 || num_screens > 32) return;
-    int max_x = num_screens * 256;
-    int end_x = cam_x + 256 + pad_px;
-    if (end_x > max_x) end_x = max_x;
-    int total_cols = (end_x - start_x + 15) / 16;
-    if (total_cols < 16) total_cols = 16;
-
-    int start_screen = start_x / 256;
-    int start_col = (start_x % 256) >> 4;
-    uint8_t y_row = nes_read(0x4C);
-    uint8_t row_off = nes_read((0x676D + y_row) & 0xFFFF);
-
-    nes_write(0x4B, (uint8_t)start_screen);
-    nes_write(0x10, (uint8_t)(start_screen + row_off));
-    nes_write(0x01, (uint8_t)start_col);
-    nes_write(0x00, (uint8_t)total_cols);
-    g_cpu.A = (uint8_t)total_cols;
-    g_cpu.Z = (g_cpu.A == 0);
-    g_cpu.N = ((g_cpu.A & 0x80) != 0);
+    /* No-op: keep native room-init ($E8D8..$E96E) unmolested so room cursors ($4B, $10, $01, $00),
+     * camera locks, and minibosses initialize cleanly in lockstep.
+     * Margin spawning is handled smoothly by continuous wide edge streaming. */
 }
 
 void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
@@ -151,32 +138,46 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
     }
     if (start_idx >= end_idx) return;
 
+    /* Whole-screen boss/miniboss/trigger protection:
+     * If target_screen contains ANY boss, miniboss, or camera lock/trigger,
+     * abort wide margin spawning for the ENTIRE screen so that the miniboss
+     * and arena camera locks are handled in lockstep by native 4:3 streaming. */
+    for (uint8_t k = start_idx; k < end_idx; k++) {
+        uint8_t enemy_type = nes_read((f1_ptr + k) & 0xFFFF);
+        if (is_boss_or_special_trigger(enemy_type)) {
+            return;
+        }
+    }
+
     for (uint8_t y = start_idx; y < end_idx; y++) {
         uint8_t col = nes_read((ef_ptr + y) & 0xFFFF);
         if (col != target_col) continue;
 
         uint8_t enemy_type = nes_read((f1_ptr + y) & 0xFFFF);
-        /* Boss / trigger filter: skip bosses, sub-bosses, camera locks */
-        if (enemy_type >= 0xB0 || enemy_type == 0x17 || enemy_type == 0x1A ||
-            enemy_type == 0x35 || enemy_type == 0x92) {
+        if (is_boss_or_special_trigger(enemy_type)) {
             continue;
         }
 
         /* Free slots safety guard: ensure at least 2 slots free */
         if (count_free_slots() < 2) continue;
 
-        /* Call func_E9BB with CPU context safely preserved */
+        /* Call func_E9BB with CPU context, ZP ($00..$0F, $16..$17), and g_rts_target safely preserved */
         CPU6502State saved_cpu = g_cpu;
+        uint8_t saved_zp[16];
+        for (int i = 0; i < 16; i++) {
+            saved_zp[i] = nes_read(i);
+        }
+        uint8_t saved_16 = nes_read(0x16);
+        uint8_t saved_17 = nes_read(0x17);
         uint8_t saved_4b = nes_read(0x4B);
-        uint8_t saved_01 = nes_read(0x01);
-        uint8_t saved_10 = nes_read(0x10);
+        uint16_t saved_rts = g_rts_target;
+        uint16_t saved_base = g_code_window_base;
 
         nes_write(0x4B, target_screen);
         nes_write(0x01, target_col);
         nes_write(0x10, screen_idx);
 
         g_cpu.Y = y;
-        uint16_t saved_base = g_code_window_base;
         g_code_window_base = 0xE000;
 
         /* Push dummy return address so func_E9BB RTS does not corrupt stack */
@@ -186,16 +187,51 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
         func_E9BB();
 
         g_code_window_base = saved_base;
+        g_rts_target = saved_rts;
 
+        for (int i = 0; i < 16; i++) {
+            nes_write(i, saved_zp[i]);
+        }
+        nes_write(0x16, saved_16);
+        nes_write(0x17, saved_17);
         nes_write(0x4B, saved_4b);
-        nes_write(0x01, saved_01);
-        nes_write(0x10, saved_10);
         g_cpu = saved_cpu;
     }
 }
 
+static uint64_t s_wa_margin_sprites_left = 0;
+static uint64_t s_wa_margin_sprites_right = 0;
+static uint64_t s_wa_margin_frames = 0;
+
 void kirby_wide_actors_update(uint64_t frame_count) {
     (void)frame_count;
+    if (!g_wide_actors_enabled || g_render_width <= 256) return;
+
+    int has_margin_actor = 0;
+    for (int slot = 4; slot < 64; slot++) {
+        uint8_t spr_y = g_ppu_oam[slot * 4 + 0];
+        if (spr_y >= 184 || spr_y == 0) continue;
+        int16_t x16 = g_oam_x16[slot];
+        if (x16 < -8 && x16 >= -128) {
+            s_wa_margin_sprites_left++;
+            has_margin_actor = 1;
+        } else if (x16 >= 256 && x16 <= 384) {
+            s_wa_margin_sprites_right++;
+            has_margin_actor = 1;
+        }
+    }
+    if (has_margin_actor) {
+        s_wa_margin_frames++;
+    }
+}
+
+void kirby_wide_actors_report_telemetry(void) {
+    if (!g_wide_actors_enabled) return;
+    printf("WideActors Margin Telemetry: %llu margin frames | Sprites: Left=%llu, Right=%llu (Total=%llu)\n",
+           (unsigned long long)s_wa_margin_frames,
+           (unsigned long long)s_wa_margin_sprites_left,
+           (unsigned long long)s_wa_margin_sprites_right,
+           (unsigned long long)(s_wa_margin_sprites_left + s_wa_margin_sprites_right));
 }
 
 int kirby_wide_actors_handle_culling(void) {

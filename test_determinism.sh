@@ -85,9 +85,9 @@ fi
 echo "4. Verifying WideActors simulation stability & culling..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
 OUTPUT_WA=$(./kirby_recomp --smoke 5950 --widescreen --wide-actors 1 --test-determinism --input "$INPUT_SCRIPT")
-EXPECTED_5600_WA="62bf8ae9"
-EXPECTED_FINAL_WA="1EC82732"
-EXPECTED_CUM_WA="B636944C"
+EXPECTED_5600_WA="df53ab4f"
+EXPECTED_FINAL_WA="BBC26445"
+EXPECTED_CUM_WA="D3193290"
 
 HASH_5600_WA=$(echo "$OUTPUT_WA" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
 if [ "$HASH_5600_WA" != "$EXPECTED_5600_WA" ]; then

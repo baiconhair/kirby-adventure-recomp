@@ -28,6 +28,9 @@ void kirby_wide_actors_hook_room_init(void);
 /* Hook for continuous camera streaming 2nd pass (func_E945 / func_E978) */
 void kirby_wide_actors_stream_wide_edge(int scrolling_right);
 
+/* Report telemetry on OAM margin actor sprites and frames */
+void kirby_wide_actors_report_telemetry(void);
+
 #ifdef __cplusplus
 }
 #endif
