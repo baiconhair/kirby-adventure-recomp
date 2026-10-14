@@ -12,6 +12,8 @@ extern void func_D655(void);
 int g_wide_actors_enabled = 0;
 int16_t g_ws_shadow_0300_x16[64];
 
+#define SRAM_BYTE(addr) (g_sram[(addr) - 0x6000])
+
 void kirby_wide_actors_init(void) {
 }
 
@@ -37,12 +39,10 @@ int kirby_wide_actors_get_pad_px(void) {
 
 static int count_free_slots(void) {
     int count = 0;
-    uint8_t curr = g_ram[0x6032];
-    int visited[64] = {0};
-    while (curr < 64 && !visited[curr]) {
-        visited[curr] = 1;
-        count++;
-        curr = g_ram[0x613A + curr];
+    for (int x = 0x09; x <= 0x18; x++) {
+        if (SRAM_BYTE(0x614C + x) == 0) {
+            count++;
+        }
     }
     return count;
 }
@@ -51,8 +51,8 @@ static void cull_furthest_offscreen_actor(int world_x) {
     int worst_dist = -1;
     int worst_slot = -1;
     for (int x = 0x09; x <= 0x18; x++) {
-        if (g_ram[0x614C + x] == 0) continue;
-        int actor_wx = (int)(int16_t)(g_ram[0x6074 + x] | (g_ram[0x6086 + x] << 8));
+        if (SRAM_BYTE(0x614C + x) == 0) continue;
+        int actor_wx = (int)(int16_t)(SRAM_BYTE(0x6074 + x) | (SRAM_BYTE(0x6086 + x) << 8));
         int sx = actor_wx - world_x;
         if (sx < -16 || sx > 271) {
             int dist = abs(sx - 128);
@@ -63,7 +63,7 @@ static void cull_furthest_offscreen_actor(int world_x) {
         }
     }
     if (worst_slot != -1) {
-        g_ram[0x62FC + worst_slot] = 0xFF;
+        SRAM_BYTE(0x62FC + worst_slot) = 0xFF;
         CPU6502State saved_cpu = g_cpu;
         uint16_t saved_base = g_code_window_base;
         g_ram[0x100 + g_cpu.S] = 0xFF; g_cpu.S--;
@@ -84,7 +84,7 @@ void kirby_wide_actors_update(uint64_t frame_count) {
     if (mapper_get_mirroring() != 3) return;
     uint8_t room_id = g_ram[0x055E];
     if (room_id == 0) return;
-    uint8_t num_screens = g_sram[0x67EE - 0x6000];
+    uint8_t num_screens = SRAM_BYTE(0x67EE);
     if (num_screens == 0 || num_screens > 32) return;
 
     int pad_px = kirby_wide_actors_get_pad_px();
@@ -116,7 +116,7 @@ void kirby_wide_actors_update(uint64_t frame_count) {
         if (start_idx > end_idx) continue;
 
         for (uint8_t e = start_idx; e < end_idx; e++) {
-            if (g_ram[0x6320 + e] != 0) continue; /* Already spawned or defeated */
+            if (SRAM_BYTE(0x6320 + e) != 0) continue; /* Already spawned or defeated */
 
             uint8_t pos_byte = nes_read((ef_ptr + e) & 0xFFFF);
             int local_x = ((pos_byte >> 4) << 4) | 0x08;
@@ -133,10 +133,7 @@ void kirby_wide_actors_update(uint64_t frame_count) {
             if (enemy_type == 0x17 || enemy_type == 0x1A || enemy_type == 0x35 || enemy_type == 0x92) continue;
             if (enemy_type >= 0xE0) continue;
 
-            /* Slot exhaustion check and off-screen actor culling */
-            if (count_free_slots() < 2) {
-                cull_furthest_offscreen_actor(world_x);
-            }
+            /* Slot exhaustion check */
             if (count_free_slots() < 2) break;
 
             /* Context-preserving invocation of func_E9BB */
@@ -153,14 +150,13 @@ void kirby_wide_actors_update(uint64_t frame_count) {
 
             g_cpu.Y = e;
             g_ram[0x4B] = (uint8_t)s;
+            g_ram[0x4C] = g_ram[0x05E3];
             g_code_window_base = 0xE000;
             func_E9BB();
 
-            /* Restore MMC3 banking */
+            /* Restore MMC3 register select */
             nes_write(0x8000, prev_8000);
-            nes_write(0x8001, prev_8001);
             g_ram[0x38] = prev_8000;
-            g_ram[0x49] = prev_8001;
 
             /* Restore zero-page scratch, base, and CPU registers */
             memcpy(&g_ram[0], saved_zp, 16);

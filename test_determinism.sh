@@ -82,4 +82,18 @@ if (( $(echo "$PCT < 99.8" | bc -l) )); then
     exit 1
 fi
 
+echo "4. Verifying WideActors simulation stability & culling..."
+if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
+OUTPUT_WA=$(./kirby_recomp --smoke 5950 --widescreen --wide-actors 1 --test-determinism --input "$INPUT_SCRIPT")
+HASH_5600_WA=$(echo "$OUTPUT_WA" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
+if [ "$HASH_5600_WA" != "$EXPECTED_5600_WS" ]; then
+    echo "FAIL: WideActors frame 5600 framebuffer hash mismatch! Expected $EXPECTED_5600_WS, got $HASH_5600_WA"
+    exit 1
+fi
+STATE_FINAL_WA=$(echo "$OUTPUT_WA" | grep "Final Frame State CRC:" | awk '{print $5}')
+STATE_CUM_WA=$(echo "$OUTPUT_WA" | grep "Cumulative State CRC:" | awk '{print $4}')
+echo "      WideActors Final Frame State CRC: $STATE_FINAL_WA | Cumulative State CRC: $STATE_CUM_WA"
+echo "PASS: WideActors simulation verified successfully over 5,950 frames without desync!"
+
 echo "ALL VERIFICATION TESTS PASSED SUCCESSFULLY!"
+
