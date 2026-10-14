@@ -54,7 +54,7 @@ static EnemyGhost     s_ghosts[MAX_GHOSTS];
 static float          s_slot_alpha[64];
 static uint8_t        s_prev_room_id = 0;
 static uint8_t        s_prev_num_screens = 0;
-static int            s_first_room_frame = 1;
+static int            s_first_room_frame = 4;
 
 static int            s_kirby_last_x = 128;
 static int            s_kirby_last_y = 120;
@@ -73,7 +73,7 @@ void kirby_sprite_interpolator_init(void) {
     clear_all_state();
     s_prev_room_id = 0;
     s_prev_num_screens = 0;
-    s_first_room_frame = 1;
+    s_first_room_frame = 4;
     ppu_renderer_set_sprite_alpha_hook(kirby_sprite_interpolator_get_alpha, NULL);
 }
 
@@ -147,7 +147,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         clear_all_state();
         s_prev_room_id = 0;
         s_prev_num_screens = 0;
-        s_first_room_frame = 1;
+        s_first_room_frame = 4;
         return;
     }
 
@@ -157,7 +157,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         clear_all_state();
         s_prev_room_id = room_id;
         s_prev_num_screens = num_screens;
-        s_first_room_frame = 1;
+        s_first_room_frame = 4;
         /* Do not return; proceed to process initial frame so initial enemies are fully opaque */
     }
 
@@ -222,13 +222,15 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
     /* 4. Collect stage enemy/object sprites */
     int stage_slots[64];
     int stage_slot_count = 0;
+    extern int g_render_irq_scanline;
+    int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0) ? (g_render_irq_scanline + 1) : 184;
     for (int s = 0; s < 64; s++) {
         uint8_t spr_y = g_ppu_oam[s * 4 + 0];
         if (spr_y >= 0xEF) continue; /* Inactive / hidden */
         int sy = (int)spr_y + 1;
 
-        /* Exclude HUD region (scanlines >= 184) */
-        if (sy >= 184) continue;
+        /* Exclude HUD region */
+        if (sy >= hud_split_y) continue;
 
         /* Exclude Kirby's body slots 0..3 always */
         if (s < 4) continue;
@@ -325,7 +327,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
                 int max_d_screen = (dsx > dsy) ? dsx : dsy;
                 int d = (max_d_world < max_d_screen) ? max_d_world : max_d_screen;
 
-                int max_dist = (s_tracked[t].missed_frames > 0) ? 48 : 28;
+                int max_dist = (s_tracked[t].missed_frames > 0 && !s_tracked[t].is_player_effect) ? 48 : 28;
                 if (d <= max_dist && d < best_dist) {
                     best_dist = d;
                     best_c = c;
@@ -355,6 +357,13 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
             s_tracked[t].world_y  = tc->world_y;
             s_tracked[t].last_screen_x = tc->center_x;
             s_tracked[t].sprite_count = tc->count;
+
+            /* Reset player effect flag if the cluster has moved away from Kirby */
+            if (s_tracked[t].is_player_effect) {
+                if (abs(tc->center_x - s_kirby_last_x) > 48 || abs(tc->center_y - s_kirby_last_y) > 48) {
+                    s_tracked[t].is_player_effect = 0;
+                }
+            }
 
             /* Cancel any lingering ghost spawned from this cluster due to flicker */
             for (int g = 0; g < MAX_GHOSTS; g++) {
@@ -400,14 +409,15 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
                  * Clusters appearing in the screen interior (flicker recovery, items, effects)
                  * start fully opaque to prevent oscillation or unwanted transparency!
                  */
-                int is_near_kirby = (s_kirby_valid_frames > 0 &&
+                int is_outer_edge = (tc->center_x <= 16 || tc->center_x >= 240);
+                int is_near_kirby = (s_kirby_valid_frames > 0 && !is_outer_edge &&
                                      abs(tc->center_x - s_kirby_last_x) <= 32 &&
                                      abs(tc->center_y - s_kirby_last_y) <= 32);
-                int is_perimeter = (tc->center_x <= 16 || tc->center_x >= 240 ||
-                                    tc->center_y <= 16 || tc->center_y >= 176);
+                int is_perimeter = (tc->center_x <= 32 || tc->center_x >= 224 ||
+                                    tc->center_y <= 24 || tc->center_y >= 168);
 
                 s_tracked[t].is_player_effect = is_near_kirby;
-                s_tracked[t].spawn_age = (s_first_room_frame || is_near_kirby || !is_perimeter)
+                s_tracked[t].spawn_age = (s_first_room_frame > 0 || is_near_kirby || !is_perimeter)
                                          ? SPAWN_FADE_FRAMES : 0;
                 s_tracked[t].missed_frames = 0;
                 s_tracked[t].screen_x = tc->center_x;
@@ -456,7 +466,9 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         }
     }
 
-    s_first_room_frame = 0;
+    if (s_first_room_frame > 0) {
+        s_first_room_frame--;
+    }
 
     /* 8. Handle despawned or missed clusters with flicker persistence */
     for (int t = 0; t < MAX_CLUSTERS; t++) {
@@ -504,6 +516,8 @@ void kirby_sprite_interpolator_render_ghosts(uint32_t *out, int out_w, int out_h
     int spr_height = spr_tall ? 16 : 8;
 
     uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
+    uint8_t num_screens = g_sram[0x67EE - 0x6000];
+    int total_world_width = (int)num_screens * 256;
 
     static uint16_t s_pixel_ghost_tag[240 * 1920];
     static uint16_t s_current_ghost_tag = 1;
@@ -555,6 +569,9 @@ void kirby_sprite_interpolator_render_ghosts(uint32_t *out, int out_w, int out_h
                     int chr_bit = flip_h ? (7 - bit) : bit;
                     int px = fb_x_base + (7 - bit);
                     if (px < 0 || px >= out_w) continue;
+
+                    int wx = s_ghosts[g].world_x + cs->rel_x + (7 - bit);
+                    if (wx < 0 || wx >= total_world_width) continue;
 
                     int color_idx = ((lo >> chr_bit) & 1) | (((hi >> chr_bit) & 1) << 1);
                     if (color_idx == 0) continue; /* transparent */
