@@ -1,4 +1,5 @@
 #include "kirby_sprite_interpolator.h"
+#include "kirby_wide_actors.h"
 #include "nes_runtime.h"
 #include "nes_video.h"
 #include "mapper.h"
@@ -6,6 +7,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+
+static inline int get_oam_screen_x(int slot) {
+    return g_ws_oam_sidecar ? (int)g_oam_x16[slot] : (int)g_ppu_oam[slot * 4 + 3];
+}
 
 #define SPAWN_FADE_FRAMES       18
 #define GHOST_FADE_FRAMES       10
@@ -275,7 +280,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
             if (tc->count < MAX_CLUSTER_SPRITES) {
                 tc->slots[tc->count++] = slot;
             }
-            int sx = (int)g_ppu_oam[slot * 4 + 3];
+            int sx = get_oam_screen_x(slot);
             int sy = (int)g_ppu_oam[slot * 4 + 0] + 1;
             if (sx < tc->min_x) tc->min_x = sx;
             if (sx + 8 > tc->max_x) tc->max_x = sx + 8;
@@ -285,7 +290,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
             for (int j = 0; j < stage_slot_count; j++) {
                 if (visited[j]) continue;
                 int os = stage_slots[j];
-                int osx = (int)g_ppu_oam[os * 4 + 3];
+                int osx = get_oam_screen_x(os);
                 int osy = (int)g_ppu_oam[os * 4 + 0] + 1;
                 if (abs(sx - osx) <= 16 && abs(sy - osy) <= 20) {
                     visited[j] = 1;
@@ -374,7 +379,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
 
             for (int k = 0; k < tc->count && k < MAX_CLUSTER_SPRITES; k++) {
                 int s = tc->slots[k];
-                s_tracked[t].sprites[k].rel_x = (int)g_ppu_oam[s * 4 + 3] - tc->center_x;
+                s_tracked[t].sprites[k].rel_x = get_oam_screen_x(s) - tc->center_x;
                 s_tracked[t].sprites[k].rel_y = ((int)g_ppu_oam[s * 4 + 0] + 1) - tc->center_y;
                 uint8_t tile = g_ppu_oam[s * 4 + 1];
                 s_tracked[t].sprites[k].tile  = tile;
@@ -409,11 +414,14 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
                  * Clusters appearing in the screen interior (flicker recovery, items, effects)
                  * start fully opaque to prevent oscillation or unwanted transparency!
                  */
-                int is_outer_edge = (tc->center_x <= 16 || tc->center_x >= 240);
+                int pad_px = kirby_wide_actors_get_pad_px();
+                int min_edge_x = -pad_px;
+                int max_edge_x = 256 + pad_px;
+                int is_outer_edge = (tc->center_x <= min_edge_x + 16 || tc->center_x >= max_edge_x - 16);
                 int is_near_kirby = (s_kirby_valid_frames > 0 && !is_outer_edge &&
                                      abs(tc->center_x - s_kirby_last_x) <= 32 &&
                                      abs(tc->center_y - s_kirby_last_y) <= 32);
-                int is_perimeter = (tc->center_x <= 32 || tc->center_x >= 224 ||
+                int is_perimeter = (tc->center_x <= min_edge_x + 32 || tc->center_x >= max_edge_x - 32 ||
                                     tc->center_y <= 24 || tc->center_y >= 168);
 
                 s_tracked[t].is_player_effect = is_near_kirby;
@@ -428,7 +436,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
                 s_tracked[t].sprite_count = tc->count;
                 for (int k = 0; k < tc->count && k < MAX_CLUSTER_SPRITES; k++) {
                     int s = tc->slots[k];
-                    s_tracked[t].sprites[k].rel_x = (int)g_ppu_oam[s * 4 + 3] - tc->center_x;
+                    s_tracked[t].sprites[k].rel_x = get_oam_screen_x(s) - tc->center_x;
                     s_tracked[t].sprites[k].rel_y = ((int)g_ppu_oam[s * 4 + 0] + 1) - tc->center_y;
                     uint8_t tile = g_ppu_oam[s * 4 + 1];
                     s_tracked[t].sprites[k].tile  = tile;
@@ -477,7 +485,10 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         s_tracked[t].missed_frames++;
         if (s_tracked[t].missed_frames == 1) {
             int last_sx = s_tracked[t].last_screen_x;
-            if (last_sx <= BORDER_THRESHOLD_PX || last_sx >= 256 - BORDER_THRESHOLD_PX) {
+            int pad_px = kirby_wide_actors_get_pad_px();
+            int min_edge_x = -pad_px;
+            int max_edge_x = 256 + pad_px;
+            if (last_sx <= min_edge_x + BORDER_THRESHOLD_PX || last_sx >= max_edge_x - BORDER_THRESHOLD_PX) {
                 float alpha = cluster_current_alpha(&s_tracked[t]);
                 spawn_ghost_from_cluster(&s_tracked[t], t, alpha);
             }
