@@ -48,7 +48,7 @@ echo "2. Verifying 16:9 widescreen simulation determinism (Constraint 1)..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
 OUTPUT_WS=$(./kirby_recomp --smoke 5950 --widescreen --test-determinism --input "$INPUT_SCRIPT")
 HASH_5600_WS=$(echo "$OUTPUT_WS" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
-EXPECTED_5600_WS="f9576543"
+EXPECTED_5600_WS="78789194"
 
 if [ "$HASH_5600_WS" != "$EXPECTED_5600_WS" ]; then
     echo "FAIL: 16:9 widescreen frame 5600 framebuffer hash mismatch! Expected $EXPECTED_5600_WS, got $HASH_5600_WS"

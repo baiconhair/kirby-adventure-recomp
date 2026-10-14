@@ -13,7 +13,8 @@ void kirby_widescreen_init(void) {
     }
 }
 
-static int is_front_sprite_pixel(int sx, int sy, uint8_t ppuctrl, const uint8_t *chr) {
+static int get_front_sprite_pixel(int sx, int sy, uint8_t ppuctrl, const uint8_t *chr,
+                                  uint32_t *out_spc, float *out_alpha) {
     if (!(g_ppumask & 0x10)) return 0;
     if (sx < 8 && !(g_ppumask & 0x04)) return 0;
     int spr_tall = (ppuctrl & 0x20) != 0;
@@ -54,7 +55,16 @@ static int is_front_sprite_pixel(int sx, int sy, uint8_t ppuctrl, const uint8_t 
         uint8_t hi = chr[chr_off + 8];
         int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
         if (ci != 0) {
-            return !(spr_attr & 0x20); /* 1 if in front of BG, 0 if behind */
+            if (spr_attr & 0x20) return 0; /* Behind BG */
+            if (out_spc) {
+                int spr_pal = (spr_attr & 0x03) + 4;
+                uint8_t nes_color = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
+                *out_spc = g_nes_palette[nes_color];
+            }
+            if (out_alpha) {
+                *out_alpha = kirby_sprite_interpolator_get_alpha(s, screen_x, py, NULL);
+            }
+            return 1; /* In front of BG */
         }
     }
     return 0;
@@ -63,14 +73,20 @@ static int is_front_sprite_pixel(int sx, int sy, uint8_t ppuctrl, const uint8_t 
 static void render_right_edge_sprites(uint32_t *out, int out_w, int out_h,
                                       int native_x0, int hud_split_y,
                                       uint8_t ppuctrl, const uint8_t *chr,
-                                      uint32_t bg_color) {
+                                      uint32_t bg_color,
+                                      int world_x, int total_world_width,
+                                      const uint8_t bg_opaque[240][8]) {
     (void)out_h;
+    (void)bg_color;
     if (!(g_ppumask & 0x10)) return;
     int spr_tall = (ppuctrl & 0x20) != 0;
     int spr_height = spr_tall ? 16 : 8;
     int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
 
-    for (int s = 63; s >= 0; s--) {
+    uint8_t spr_drawn[240][8];
+    memset(spr_drawn, 0, sizeof(spr_drawn));
+
+    for (int s = 0; s < 64; s++) {
         uint8_t spr_y = g_ppu_oam[s * 4 + 0];
         if (spr_y >= 0xEF) continue;
         int screen_x = g_ws_oam_sidecar ? (int)g_oam_x16[s] : (int)g_ppu_oam[s * 4 + 3];
@@ -96,7 +112,7 @@ static void render_right_edge_sprites(uint32_t *out, int out_w, int out_h,
 
         for (int row = 0; row < spr_height; row++) {
             int py = spr_y + 1 + row;
-            if (py < 0 || py >= hud_split_y) continue;
+            if (py < 0 || py >= hud_split_y || py >= 240) continue;
 
             int draw_row = flip_v ? (spr_height - 1 - row) : row;
             int tile_row = draw_row;
@@ -114,13 +130,21 @@ static void render_right_edge_sprites(uint32_t *out, int out_w, int out_h,
                 int fx = native_x0 + screen_x + col;
                 if (fx < native_x0 + 256 || fx >= out_w) continue;
 
+                int wx_pixel = world_x + screen_x + col;
+                if (wx_pixel < 0 || wx_pixel >= total_world_width) continue;
+
+                int rel_fx = fx - (native_x0 + 256);
+                if (rel_fx >= 8) continue;
+
+                if (spr_drawn[py][rel_fx]) continue;
+
                 int bit = flip_h ? col : (7 - col);
                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
                 if (ci == 0) continue;
 
-                size_t off = (size_t)py * out_w + fx;
-                if (priority && out[off] != bg_color) continue;
+                if (priority && bg_opaque[py][rel_fx]) continue;
 
+                size_t off = (size_t)py * out_w + fx;
                 uint8_t nes_color = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
                 uint32_t spc = g_nes_palette[nes_color];
 
@@ -144,6 +168,7 @@ static void render_right_edge_sprites(uint32_t *out, int out_w, int out_h,
                 } else {
                     out[off] = spc;
                 }
+                spr_drawn[py][rel_fx] = 1;
             }
         }
     }
@@ -196,10 +221,14 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
         cached_pal_colors[p][3] = g_nes_palette[g_ppu_pal[(p * 4 + 3) & 0x1F] & 0x3F];
     }
 
+    uint8_t bg_opaque[240][8];
+    memset(bg_opaque, 0, sizeof(bg_opaque));
+
     /* Tile and palette caches for column decoding */
     uint8_t tiles[24];
     uint8_t palettes[24];
     int cached_tile_col = -1;
+    int cached_screen_row = -1;
 
     /* Render margins:
      * Left margin:  [0 .. native_x0 - 1], plus up to native_x0 + 7 if leftmost 8px clipped by PPUMASK.
@@ -228,38 +257,39 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             int pixel_in_tile = wx_pixel & 7;
             int bit = 7 - pixel_in_tile;
 
-            int col_valid = 1;
-            if (tile_x != cached_tile_col) {
-                if (kirby_decode_world_column(tile_x, tiles, palettes)) {
-                    cached_tile_col = tile_x;
-                    col_valid = 1;
-                } else {
-                    cached_tile_col = -1;
-                    col_valid = 0;
-                }
-            }
-            if (!col_valid) {
-                if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
-                    for (int sy = 0; sy < out_h; sy++) {
-                        out[sy * out_w + fb_x] = 0xFF000000;
-                    }
-                }
-                continue;
-            }
-
             for (int sy = 0; sy < hud_split_y; sy++) {
                 int wy = sy + world_y;
                 if (wy < 0) {
-                    out[sy * out_w + fb_x] = bg_color;
-                    continue;
-                }
-                if (wy >= 192) {
-                    out[sy * out_w + fb_x] = bg_color;
+                    if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
+                        out[sy * out_w + fb_x] = bg_color;
+                    }
                     continue;
                 }
 
-                int tr = wy >> 3;
-                int py = wy & 7;
+                int screen_row = wy / 192;
+                int local_wy = wy % 192;
+                int tr = local_wy >> 3;
+                int py = local_wy & 7;
+
+                int col_valid = 1;
+                if (tile_x != cached_tile_col || screen_row != cached_screen_row) {
+                    if (kirby_decode_world_column_row(tile_x, screen_row, tiles, palettes)) {
+                        cached_tile_col = tile_x;
+                        cached_screen_row = screen_row;
+                        col_valid = 1;
+                    } else {
+                        cached_tile_col = -1;
+                        cached_screen_row = -1;
+                        col_valid = 0;
+                    }
+                }
+                if (!col_valid) {
+                    if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
+                        out[sy * out_w + fb_x] = bg_color;
+                    }
+                    continue;
+                }
+
                 uint8_t tile_id = tiles[tr];
                 uint8_t pal_base = palettes[tr] & 3;
                 const uint32_t *colors = cached_pal_colors[pal_base];
@@ -269,14 +299,43 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                 uint8_t hi = chr[chr_off + 8];
                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
 
+                if (fb_x >= native_x0 + 256 && fb_x < native_x0 + 264 && sy < 240) {
+                    bg_opaque[sy][fb_x - (native_x0 + 256)] = (ci != 0);
+                }
+
                 if (fb_x >= native_x0 && fb_x < native_x0 + 8) {
                     /* In the native leftmost 8px area where PPUMASK unclipping occurred:
-                     * If the background tile is transparent (ci == 0), keep whatever was in native
-                     * (which may be a sprite). If ci != 0, only overwrite if there is NO front sprite pixel! */
+                     * If the background tile is transparent (ci == 0), keep whatever was in native.
+                     * If ci != 0, check for front sprite pixel and blend if fading. */
                     if (ci == 0) {
                         continue;
                     }
-                    if (is_front_sprite_pixel(sx, sy, ppuctrl, chr)) {
+                    uint32_t spc = 0;
+                    float alpha = -1.0f;
+                    if (get_front_sprite_pixel(sx, sy, ppuctrl, chr, &spc, &alpha)) {
+                        if (alpha >= 0.0f && alpha < 1.0f) {
+                            if (alpha <= 0.001f) {
+                                out[sy * out_w + fb_x] = colors[ci];
+                                continue;
+                            }
+                            uint32_t bgc = colors[ci];
+                            uint32_t r_sp = (spc >> 16) & 0xFF;
+                            uint32_t g_sp = (spc >> 8) & 0xFF;
+                            uint32_t b_sp = spc & 0xFF;
+                            uint32_t r_bg = (bgc >> 16) & 0xFF;
+                            uint32_t g_bg = (bgc >> 8) & 0xFF;
+                            uint32_t b_bg = bgc & 0xFF;
+
+                            uint32_t r = (uint32_t)(alpha * r_sp + (1.0f - alpha) * r_bg + 0.5f);
+                            uint32_t g = (uint32_t)(alpha * g_sp + (1.0f - alpha) * g_bg + 0.5f);
+                            uint32_t b = (uint32_t)(alpha * b_sp + (1.0f - alpha) * b_bg + 0.5f);
+                            if (r > 255) r = 255;
+                            if (g > 255) g = 255;
+                            if (b > 255) b = 255;
+                            out[sy * out_w + fb_x] = 0xFF000000u | (r << 16) | (g << 8) | b;
+                            continue;
+                        }
+                        /* Fully opaque sprite: keep native */
                         continue;
                     }
                 }
@@ -292,7 +351,8 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     }
 
     /* Render remaining pixels of active sprites crossing the right edge of the native viewport */
-    render_right_edge_sprites(out, out_w, out_h, native_x0, hud_split_y, ppuctrl, chr, bg_color);
+    render_right_edge_sprites(out, out_w, out_h, native_x0, hud_split_y, ppuctrl, chr, bg_color,
+                              world_x, total_world_width, bg_opaque);
 
     /* Lingering screen-edge despawn ghost compositing pass */
     kirby_sprite_interpolator_render_ghosts(out, out_w, out_h, native_x0);
