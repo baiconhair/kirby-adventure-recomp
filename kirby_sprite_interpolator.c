@@ -11,7 +11,7 @@
 #define GHOST_FADE_FRAMES       10
 #define BORDER_THRESHOLD_PX     24
 #define MAX_CLUSTERS            32
-#define MAX_CLUSTER_SPRITES     8
+#define MAX_CLUSTER_SPRITES     16
 #define MAX_GHOSTS              16
 #define DEBUG_SPAWN_FADE        0
 
@@ -20,6 +20,7 @@ typedef struct {
     int     rel_y;
     uint8_t tile;
     uint8_t attr;
+    uint8_t pattern[32]; /* Cached 8x8 (16B) or 8x16 (32B) pattern bitmap */
 } CachedSprite;
 
 typedef struct {
@@ -32,12 +33,15 @@ typedef struct {
     int          world_y;       /* Center world Y */
     int          last_screen_x;
     int          sprite_count;
+    int          is_player_effect;
     CachedSprite sprites[MAX_CLUSTER_SPRITES];
 } TrackedCluster;
 
 typedef struct {
     int          active;
     int          age;           /* 0..GHOST_FADE_FRAMES - 1 */
+    float        initial_alpha; /* Alpha of cluster when ghost was spawned */
+    int          origin_cluster;/* TrackedCluster index that created this ghost */
     int          world_x;
     int          world_y;
     int          sprite_count;
@@ -52,10 +56,21 @@ static uint8_t        s_prev_room_id = 0;
 static uint8_t        s_prev_num_screens = 0;
 static int            s_first_room_frame = 1;
 
-void kirby_sprite_interpolator_init(void) {
+static int            s_kirby_last_x = 128;
+static int            s_kirby_last_y = 120;
+static int            s_kirby_valid_frames = 0;
+
+static void clear_all_state(void) {
     memset(s_tracked, 0, sizeof(s_tracked));
     memset(s_ghosts, 0, sizeof(s_ghosts));
     for (int s = 0; s < 64; s++) s_slot_alpha[s] = -1.0f;
+    s_kirby_last_x = 128;
+    s_kirby_last_y = 120;
+    s_kirby_valid_frames = 0;
+}
+
+void kirby_sprite_interpolator_init(void) {
+    clear_all_state();
     s_prev_room_id = 0;
     s_prev_num_screens = 0;
     s_first_room_frame = 1;
@@ -81,14 +96,18 @@ static int is_in_stage(void) {
     return 1;
 }
 
-static void clear_all_state(void) {
-    memset(s_tracked, 0, sizeof(s_tracked));
-    memset(s_ghosts, 0, sizeof(s_ghosts));
-    for (int s = 0; s < 64; s++) s_slot_alpha[s] = -1.0f;
+static float cluster_current_alpha(const TrackedCluster *tc) {
+    int age = tc->spawn_age;
+    if (age >= SPAWN_FADE_FRAMES) return 1.0f;
+    float u = (float)age / (float)SPAWN_FADE_FRAMES;
+    if (u < 0.0f) u = 0.0f;
+    if (u > 1.0f) u = 1.0f;
+    return u * u * (3.0f - 2.0f * u); /* smoothstep S-curve */
 }
 
-static void spawn_ghost_from_cluster(const TrackedCluster *cluster) {
+static void spawn_ghost_from_cluster(const TrackedCluster *cluster, int origin_cluster, float current_alpha) {
     if (cluster->sprite_count == 0) return;
+    if (cluster->is_player_effect) return;
 
     /* Find an inactive ghost slot or the oldest one */
     int slot = -1;
@@ -112,6 +131,8 @@ static void spawn_ghost_from_cluster(const TrackedCluster *cluster) {
     EnemyGhost *ghost = &s_ghosts[slot];
     ghost->active = 1;
     ghost->age = 0;
+    ghost->initial_alpha = current_alpha;
+    ghost->origin_cluster = origin_cluster;
     ghost->world_x = cluster->world_x;
     ghost->world_y = cluster->world_y;
     ghost->sprite_count = cluster->sprite_count;
@@ -124,6 +145,8 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
 
     if (!is_in_stage()) {
         clear_all_state();
+        s_prev_room_id = 0;
+        s_prev_num_screens = 0;
         s_first_room_frame = 1;
         return;
     }
@@ -135,11 +158,19 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         s_prev_room_id = room_id;
         s_prev_num_screens = num_screens;
         s_first_room_frame = 1;
-        return;
+        /* Do not return; proceed to process initial frame so initial enemies are fully opaque */
     }
 
-    int cam_x = (int)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
-    int cam_y = (int)(g_ram[0xE0] | (g_ram[0xE1] << 8)) + (int8_t)g_ram[0x01A4];
+    int cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
+    int cam_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8)) + (int8_t)g_ram[0x01A4];
+
+    extern uint8_t g_render_irq_ppuctrl_before;
+    extern int g_render_irq_fired;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+    int spr_tall = (ppuctrl & 0x20) != 0;
+    int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
 
     /* 1. Age existing lingering edge ghosts */
     for (int g = 0; g < MAX_GHOSTS; g++) {
@@ -157,10 +188,6 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
     }
 
     /* 3. Determine Kirby's position for player exemption with persistence */
-    static int s_kirby_last_x = 128;
-    static int s_kirby_last_y = 120;
-    static int s_kirby_valid_frames = 0;
-
     int kirby_active = 0;
     int kx_min = 999, kx_max = -999;
     int ky_min = 999, ky_max = -999;
@@ -169,8 +196,13 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         if (y < 0xEF) {
             int sx = (int)g_ppu_oam[s * 4 + 3];
             int sy = (int)y + 1;
-            if (s < 2 || (kirby_active && abs(sx - kx_min) <= 24 && abs(sy - ky_min) <= 24)) {
+            if (!kirby_active) {
                 kirby_active = 1;
+                kx_min = sx;
+                kx_max = sx + 8;
+                ky_min = sy;
+                ky_max = sy + 16;
+            } else if (abs(sx - kx_min) <= 24 && abs(sy - ky_min) <= 24) {
                 if (sx < kx_min) kx_min = sx;
                 if (sx + 8 > kx_max) kx_max = sx + 8;
                 if (sy < ky_min) ky_min = sy;
@@ -194,20 +226,12 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         uint8_t spr_y = g_ppu_oam[s * 4 + 0];
         if (spr_y >= 0xEF) continue; /* Inactive / hidden */
         int sy = (int)spr_y + 1;
-        int sx = (int)g_ppu_oam[s * 4 + 3];
 
         /* Exclude HUD region (scanlines >= 184) */
         if (sy >= 184) continue;
 
         /* Exclude Kirby's body slots 0..3 always */
         if (s < 4) continue;
-
-        /* Exclude Kirby's vicinity (hats, inhale puff, mouth stars, particles, water splashes) */
-        if (s_kirby_valid_frames > 0) {
-            if (abs(sx - s_kirby_last_x) <= 32 && abs(sy - s_kirby_last_y) <= 32) {
-                continue;
-            }
-        }
 
         stage_slots[stage_slot_count++] = s;
     }
@@ -225,12 +249,14 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
     int num_new_clusters = 0;
     int visited[64];
     memset(visited, 0, sizeof(visited));
+    int slot_to_cluster[64];
+    for (int s = 0; s < 64; s++) slot_to_cluster[s] = -1;
 
     for (int i = 0; i < stage_slot_count; i++) {
         if (visited[i]) continue;
         if (num_new_clusters >= MAX_CLUSTERS) break;
 
-        TempCluster *tc = &new_clusters[num_new_clusters++];
+        TempCluster *tc = &new_clusters[num_new_clusters];
         tc->count = 0;
         tc->min_x = 999; tc->max_x = -999;
         tc->min_y = 999; tc->max_y = -999;
@@ -243,6 +269,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         while (qhead < qtail) {
             int cur_idx = queue[qhead++];
             int slot = stage_slots[cur_idx];
+            slot_to_cluster[slot] = num_new_clusters;
             if (tc->count < MAX_CLUSTER_SPRITES) {
                 tc->slots[tc->count++] = slot;
             }
@@ -269,6 +296,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         tc->center_y = (tc->min_y + tc->max_y) / 2;
         tc->world_x  = tc->center_x + cam_x;
         tc->world_y  = tc->center_y + cam_y;
+        num_new_clusters++;
     }
 
     /* 6. Greedy matching of new_clusters to s_tracked clusters using Chebyshev max-norm */
@@ -297,7 +325,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
                 int max_d_screen = (dsx > dsy) ? dsx : dsy;
                 int d = (max_d_world < max_d_screen) ? max_d_world : max_d_screen;
 
-                int max_dist = (s_tracked[t].missed_frames > 0) ? 36 : 24;
+                int max_dist = (s_tracked[t].missed_frames > 0) ? 48 : 28;
                 if (d <= max_dist && d < best_dist) {
                     best_dist = d;
                     best_c = c;
@@ -327,12 +355,33 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
             s_tracked[t].world_y  = tc->world_y;
             s_tracked[t].last_screen_x = tc->center_x;
             s_tracked[t].sprite_count = tc->count;
-            for (int k = 0; k < tc->count; k++) {
+
+            /* Cancel any lingering ghost spawned from this cluster due to flicker */
+            for (int g = 0; g < MAX_GHOSTS; g++) {
+                if (s_ghosts[g].active && s_ghosts[g].origin_cluster == t) {
+                    s_ghosts[g].active = 0;
+                }
+            }
+
+            for (int k = 0; k < tc->count && k < MAX_CLUSTER_SPRITES; k++) {
                 int s = tc->slots[k];
                 s_tracked[t].sprites[k].rel_x = (int)g_ppu_oam[s * 4 + 3] - tc->center_x;
                 s_tracked[t].sprites[k].rel_y = ((int)g_ppu_oam[s * 4 + 0] + 1) - tc->center_y;
-                s_tracked[t].sprites[k].tile  = g_ppu_oam[s * 4 + 1];
+                uint8_t tile = g_ppu_oam[s * 4 + 1];
+                s_tracked[t].sprites[k].tile  = tile;
                 s_tracked[t].sprites[k].attr  = g_ppu_oam[s * 4 + 2];
+
+                int tile_base, tile_chr_base;
+                if (spr_tall) {
+                    tile_chr_base = (tile & 1) ? 0x1000 : 0x0000;
+                    tile_base = tile & 0xFE;
+                    memcpy(&s_tracked[t].sprites[k].pattern[0],  &chr[tile_chr_base + tile_base * 16], 16);
+                    memcpy(&s_tracked[t].sprites[k].pattern[16], &chr[tile_chr_base + (tile_base + 1) * 16], 16);
+                } else {
+                    tile_chr_base = spr_chr_base;
+                    tile_base = tile;
+                    memcpy(&s_tracked[t].sprites[k].pattern[0],  &chr[tile_chr_base + tile_base * 16], 16);
+                }
             }
         } else {
             /* NEW CLUSTER DETECTED! Allocate free slot */
@@ -351,9 +400,14 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
                  * Clusters appearing in the screen interior (flicker recovery, items, effects)
                  * start fully opaque to prevent oscillation or unwanted transparency!
                  */
-                int is_perimeter = (tc->center_x <= 32 || tc->center_x >= 224 ||
-                                    tc->center_y <= 24 || tc->center_y >= 168);
-                s_tracked[t].spawn_age = (s_first_room_frame || !is_perimeter)
+                int is_near_kirby = (s_kirby_valid_frames > 0 &&
+                                     abs(tc->center_x - s_kirby_last_x) <= 32 &&
+                                     abs(tc->center_y - s_kirby_last_y) <= 32);
+                int is_perimeter = (tc->center_x <= 16 || tc->center_x >= 240 ||
+                                    tc->center_y <= 16 || tc->center_y >= 176);
+
+                s_tracked[t].is_player_effect = is_near_kirby;
+                s_tracked[t].spawn_age = (s_first_room_frame || is_near_kirby || !is_perimeter)
                                          ? SPAWN_FADE_FRAMES : 0;
                 s_tracked[t].missed_frames = 0;
                 s_tracked[t].screen_x = tc->center_x;
@@ -362,12 +416,25 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
                 s_tracked[t].world_y  = tc->world_y;
                 s_tracked[t].last_screen_x = tc->center_x;
                 s_tracked[t].sprite_count = tc->count;
-                for (int k = 0; k < tc->count; k++) {
+                for (int k = 0; k < tc->count && k < MAX_CLUSTER_SPRITES; k++) {
                     int s = tc->slots[k];
                     s_tracked[t].sprites[k].rel_x = (int)g_ppu_oam[s * 4 + 3] - tc->center_x;
                     s_tracked[t].sprites[k].rel_y = ((int)g_ppu_oam[s * 4 + 0] + 1) - tc->center_y;
-                    s_tracked[t].sprites[k].tile  = g_ppu_oam[s * 4 + 1];
+                    uint8_t tile = g_ppu_oam[s * 4 + 1];
+                    s_tracked[t].sprites[k].tile  = tile;
                     s_tracked[t].sprites[k].attr  = g_ppu_oam[s * 4 + 2];
+
+                    int tile_base, tile_chr_base;
+                    if (spr_tall) {
+                        tile_chr_base = (tile & 1) ? 0x1000 : 0x0000;
+                        tile_base = tile & 0xFE;
+                        memcpy(&s_tracked[t].sprites[k].pattern[0],  &chr[tile_chr_base + tile_base * 16], 16);
+                        memcpy(&s_tracked[t].sprites[k].pattern[16], &chr[tile_chr_base + (tile_base + 1) * 16], 16);
+                    } else {
+                        tile_chr_base = spr_chr_base;
+                        tile_base = tile;
+                        memcpy(&s_tracked[t].sprites[k].pattern[0],  &chr[tile_chr_base + tile_base * 16], 16);
+                    }
                 }
                 matched_new[c] = t;
 #if DEBUG_SPAWN_FADE
@@ -380,21 +447,12 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         /* Calculate and assign alpha for this cluster */
         float alpha = 1.0f;
         if (t != -1) {
-            int age = s_tracked[t].spawn_age;
-            if (age < SPAWN_FADE_FRAMES) {
-                float u = (float)age / (float)SPAWN_FADE_FRAMES;
-                if (u < 0.0f) u = 0.0f;
-                if (u > 1.0f) u = 1.0f;
-                alpha = u * u * (3.0f - 2.0f * u); /* smoothstep S-curve */
-                if (alpha > 1.0f) alpha = 1.0f;
-#if DEBUG_SPAWN_FADE
-                printf("[SPAWN_FADE] Frame %llu: Cluster %d age=%2d alpha=%.4f pos=(%3d, %3d)\n",
-                       (unsigned long long)frame_count, t, age, alpha, s_tracked[t].screen_x, s_tracked[t].screen_y);
-#endif
-            }
+            alpha = cluster_current_alpha(&s_tracked[t]);
         }
-        for (int k = 0; k < tc->count; k++) {
-            s_slot_alpha[tc->slots[k]] = alpha;
+        for (int s = 0; s < 64; s++) {
+            if (slot_to_cluster[s] == c) {
+                s_slot_alpha[s] = alpha;
+            }
         }
     }
 
@@ -408,7 +466,8 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         if (s_tracked[t].missed_frames == 1) {
             int last_sx = s_tracked[t].last_screen_x;
             if (last_sx <= BORDER_THRESHOLD_PX || last_sx >= 256 - BORDER_THRESHOLD_PX) {
-                spawn_ghost_from_cluster(&s_tracked[t]);
+                float alpha = cluster_current_alpha(&s_tracked[t]);
+                spawn_ghost_from_cluster(&s_tracked[t], t, alpha);
             }
         }
         /* Expire after 6 continuous dropped frames (~100 ms) */
@@ -431,27 +490,37 @@ void kirby_sprite_interpolator_render_ghosts(uint32_t *out, int out_w, int out_h
     if (!s_enabled) return;
     if (!is_in_stage()) return;
 
-    int cam_x = (int)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
-    int cam_y = (int)(g_ram[0xE0] | (g_ram[0xE1] << 8)) + (int8_t)g_ram[0x01A4];
+    int cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
+    int cam_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8)) + (int8_t)g_ram[0x01A4];
 
     extern int g_render_irq_scanline;
     extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
     int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0)
                       ? (g_render_irq_scanline + 1) : 184;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
 
-    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
-    if (!chr) chr = g_chr_ram;
-
-    int spr_tall = (g_ppuctrl & 0x20) != 0;
+    int spr_tall = (ppuctrl & 0x20) != 0;
     int spr_height = spr_tall ? 16 : 8;
-    int spr_chr_base = (g_ppuctrl & 0x08) ? 0x1000 : 0x0000;
+
+    uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
+
+    static uint16_t s_pixel_ghost_tag[240 * 1920];
+    static uint16_t s_current_ghost_tag = 1;
 
     for (int g = 0; g < MAX_GHOSTS; g++) {
         if (!s_ghosts[g].active) continue;
 
-        float alpha = 1.0f - (float)(s_ghosts[g].age + 1) / (float)GHOST_FADE_FRAMES;
+        float alpha = s_ghosts[g].initial_alpha * (1.0f - (float)(s_ghosts[g].age + 1) / (float)GHOST_FADE_FRAMES);
         if (alpha <= 0.001f) continue;
         if (alpha > 1.0f) alpha = 1.0f;
+
+        s_current_ghost_tag++;
+        if (s_current_ghost_tag == 0) {
+            memset(s_pixel_ghost_tag, 0, sizeof(s_pixel_ghost_tag));
+            s_current_ghost_tag = 1;
+        }
+        uint16_t ghost_tag = s_current_ghost_tag;
 
         for (int s = 0; s < s_ghosts[g].sprite_count; s++) {
             const CachedSprite *cs = &s_ghosts[g].sprites[s];
@@ -461,16 +530,10 @@ void kirby_sprite_interpolator_render_ghosts(uint32_t *out, int out_w, int out_h
 
             int flip_h = (cs->attr >> 6) & 1;
             int flip_v = (cs->attr >> 7) & 1;
+            int priority = (cs->attr >> 5) & 1;
             int spr_pal = (cs->attr & 0x03) + 4;
 
-            int tile_base, tile_chr_base;
-            if (spr_tall) {
-                tile_chr_base = (cs->tile & 1) ? 0x1000 : 0x0000;
-                tile_base = cs->tile & 0xFE;
-            } else {
-                tile_chr_base = spr_chr_base;
-                tile_base = cs->tile;
-            }
+            int tile_base = spr_tall ? (cs->tile & 0xFE) : cs->tile;
 
             for (int row = 0; row < spr_height; row++) {
                 int draw_row = flip_v ? (spr_height - 1 - row) : row;
@@ -484,9 +547,9 @@ void kirby_sprite_interpolator_render_ghosts(uint32_t *out, int out_w, int out_h
                     tile_row -= 8;
                 }
 
-                int chr_off = tile_chr_base + tile_num * 16 + tile_row;
-                uint8_t lo = chr[chr_off];
-                uint8_t hi = chr[chr_off + 8];
+                int pat_off = (tile_num - tile_base) * 16 + tile_row;
+                uint8_t lo = cs->pattern[pat_off];
+                uint8_t hi = cs->pattern[pat_off + 8];
 
                 for (int bit = 7; bit >= 0; bit--) {
                     int chr_bit = flip_h ? (7 - bit) : bit;
@@ -496,13 +559,19 @@ void kirby_sprite_interpolator_render_ghosts(uint32_t *out, int out_w, int out_h
                     int color_idx = ((lo >> chr_bit) & 1) | (((hi >> chr_bit) & 1) << 1);
                     if (color_idx == 0) continue; /* transparent */
 
+                    size_t off = (size_t)py * out_w + px;
+                    if (off < sizeof(s_pixel_ghost_tag) / sizeof(s_pixel_ghost_tag[0])) {
+                        if (s_pixel_ghost_tag[off] == ghost_tag) continue;
+                        s_pixel_ghost_tag[off] = ghost_tag;
+                    }
+
+                    uint32_t bgc = out[off];
+                    if (priority && bgc != bg_color) continue; /* Behind BG priority */
+
                     uint8_t nes_color = g_ppu_pal[(spr_pal * 4 + color_idx) & 0x1F] & 0x3F;
                     uint32_t spc = g_nes_palette[nes_color];
 
                     /* Blend ghost sprite pixel into output framebuffer */
-                    size_t off = (size_t)py * out_w + px;
-                    uint32_t bgc = out[off];
-
                     uint32_t r_sp = (spc >> 16) & 0xFF;
                     uint32_t g_sp = (spc >> 8) & 0xFF;
                     uint32_t b_sp = spc & 0xFF;
