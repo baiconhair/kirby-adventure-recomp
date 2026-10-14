@@ -106,6 +106,8 @@ static uint32_t s_sim_state_crc = 0x811C9DC5u;
 static uint32_t s_last_sim_crc = 0;
 static uint64_t s_sim_checked_frames = 0;
 
+#include "mapper.h"
+
 static void determinism_check_frame(uint64_t frame_count) {
     (void)frame_count;
     if (!s_test_determinism) return;
@@ -116,7 +118,9 @@ static void determinism_check_frame(uint64_t frame_count) {
     uint32_t pal_crc = crc32_compute((const uint8_t *)g_ppu_pal, sizeof(g_ppu_pal));
     uint32_t oam_crc = crc32_compute((const uint8_t *)g_ppu_oam, sizeof(g_ppu_oam));
     
-    uint8_t regs[16];
+    extern uint16_t g_ppuaddr;
+    extern uint8_t g_ppuscroll_x, g_ppuscroll_y;
+    uint8_t regs[24];
     regs[0] = g_ppuctrl;
     regs[1] = g_ppumask;
     regs[2] = g_ppustatus;
@@ -128,10 +132,32 @@ static void determinism_check_frame(uint64_t frame_count) {
     regs[8] = g_cpu.P;
     regs[9] = g_cpu.C;
     regs[10] = g_cpu.Z;
-    regs[11] = 0; regs[12] = 0; regs[13] = 0; regs[14] = 0; regs[15] = 0;
+    regs[11] = g_cpu.N;
+    regs[12] = g_cpu.V;
+    regs[13] = g_cpu.D;
+    regs[14] = g_cpu.I;
+    uint16_t ppu_t = runtime_get_ppu_t();
+    regs[15] = (uint8_t)(ppu_t & 0xFF);
+    regs[16] = (uint8_t)(ppu_t >> 8);
+    regs[17] = runtime_get_ppu_fine_x();
+    regs[18] = g_ppuscroll_x;
+    regs[19] = g_ppuscroll_y;
+    regs[20] = (uint8_t)(g_ppuaddr & 0xFF);
+    regs[21] = (uint8_t)(g_ppuaddr >> 8);
+    regs[22] = 0; regs[23] = 0;
     uint32_t reg_crc = crc32_compute(regs, sizeof(regs));
 
-    uint32_t frame_state_crc = ram_crc ^ (sram_crc * 3) ^ (nt_crc * 5) ^ (pal_crc * 7) ^ (oam_crc * 11) ^ (reg_crc * 13);
+    MapperState ms;
+    memset(&ms, 0, sizeof(ms));
+    mapper_get_state(&ms);
+    uint32_t mapper_crc = crc32_compute((const uint8_t *)&ms, sizeof(ms));
+
+    uint8_t apu_blob[512];
+    int apu_len = apu_get_state_blob(apu_blob, sizeof(apu_blob));
+    uint32_t apu_crc = (apu_len > 0) ? crc32_compute(apu_blob, (size_t)apu_len) : 0;
+
+    uint32_t frame_state_crc = ram_crc ^ (sram_crc * 3) ^ (nt_crc * 5) ^ (pal_crc * 7) ^
+                               (oam_crc * 11) ^ (reg_crc * 13) ^ (mapper_crc * 17) ^ (apu_crc * 19);
     s_last_sim_crc = frame_state_crc;
 
     s_sim_state_crc = (s_sim_state_crc * 31) ^ frame_state_crc;
@@ -148,7 +174,9 @@ static void determinism_summary(void) {
 }
 
 static int read_config_smooth_sprites(void) {
-    FILE *f = fopen("config.ini", "r");
+    const char *path = config_path();
+    FILE *f = path ? fopen(path, "r") : NULL;
+    if (!f) f = fopen("config.ini", "r");
     if (!f) return 0;
     char line[256];
     int in_enhancements = 0;
@@ -158,7 +186,7 @@ static int read_config_smooth_sprites(void) {
         while (*p == ' ' || *p == '\t') p++;
         if (*p == '#' || *p == ';' || *p == '\0' || *p == '\r' || *p == '\n') continue;
         if (*p == '[') {
-            in_enhancements = (strstr(p, "Enhancements") != NULL);
+            in_enhancements = (strncmp(p, "[Enhancements]", 14) == 0);
             continue;
         }
         if (in_enhancements) {
@@ -170,8 +198,18 @@ static int read_config_smooth_sprites(void) {
                 while (*v == ' ' || *v == '\t') v++;
                 char *end = k + strlen(k) - 1;
                 while (end > k && (*end == ' ' || *end == '\t')) *end-- = '\0';
+                char *vend = v + strlen(v) - 1;
+                while (vend > v && (*vend == ' ' || *vend == '\t' || *vend == '\r' || *vend == '\n')) *vend-- = '\0';
                 if (strcmp(k, "SmoothSprites") == 0) {
-                    smooth = atoi(v);
+                    if (strcasecmp(v, "true") == 0 || strcasecmp(v, "yes") == 0 ||
+                        strcasecmp(v, "on") == 0 || strcmp(v, "1") == 0) {
+                        smooth = 1;
+                    } else if (strcasecmp(v, "false") == 0 || strcasecmp(v, "no") == 0 ||
+                               strcasecmp(v, "off") == 0 || strcmp(v, "0") == 0) {
+                        smooth = 0;
+                    } else {
+                        smooth = atoi(v);
+                    }
                 }
             }
         }
@@ -181,6 +219,7 @@ static int read_config_smooth_sprites(void) {
 }
 
 static int s_cli_smooth_sprites_set = 0;
+static int s_cli_widescreen_set = 0;
 
 void game_on_init(void) {
     kirby_widescreen_init();
@@ -190,9 +229,11 @@ void game_on_init(void) {
             kirby_sprite_interpolator_set_enabled(1);
         }
     }
-    const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
-    if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
-        nes_video_set_aspect_mode(NES_ASPECT_16_9);
+    if (!s_cli_widescreen_set) {
+        const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
+        if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
+            nes_video_set_aspect_mode(NES_ASPECT_16_9);
+        }
     }
 }
 
@@ -297,6 +338,7 @@ int game_handle_arg(const char *key, const char *val) {
         } else {
             nes_video_set_aspect_mode(NES_ASPECT_16_9);
         }
+        s_cli_widescreen_set = 1;
         return 1;
     }
     if (strcmp(key, "--lag-report") == 0) {
@@ -371,7 +413,9 @@ void game_run_main(void) {
 }
 
 void game_post_render(uint32_t *framebuf) {
-    (void)framebuf;
+    if (g_render_width <= 256 && kirby_sprite_interpolator_is_enabled()) {
+        kirby_sprite_interpolator_render_ghosts(framebuf, 256, 240, 0);
+    }
 }
 
 void game_fill_frame_record(void *record) {
