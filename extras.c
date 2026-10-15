@@ -326,7 +326,7 @@ void game_post_nmi(uint64_t frame_count) {
             }
         }
 
-        if (g_render_width > 256 && (frame_count == 2340 || frame_count == 2590 || frame_count == 2736)) {
+        if (g_render_width > 256 && (frame_count == 1845 || frame_count == 2210 || frame_count == 2340 || frame_count == 2590 || frame_count == 2736)) {
             char shot_path[256];
             snprintf(shot_path, sizeof(shot_path),
                      "docs/kirby_widescreen/screenshots/frame_%04llu_wa%d_169.png",

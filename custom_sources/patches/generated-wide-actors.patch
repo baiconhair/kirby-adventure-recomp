@@ -1,66 +1,210 @@
-diff --git a/generated/kirby_full_bank31_part01.c b/generated/kirby_full_bank31_part01.c
-index 0a5912f..4784b6d 100644
---- a/generated/kirby_full_bank31_part01.c
-+++ b/generated/kirby_full_bank31_part01.c
-@@ -16978,7 +16978,18 @@ label_DBDB:;
- label_DBDD:;
-     /* $DBDD: 65 */ nes_instruction_boundary(0xDBDD, 3); { uint8_t m=nes_read(0x6B); uint16_t r=g_cpu.A+m+g_cpu.C; FLAG_NZC_ADD(r,g_cpu.A,m); g_cpu.A=r&0xFF; }
- label_DBDF:;
--    /* $DBDF: D0 */ nes_instruction_boundary(0xDBDF, 2); if (!g_cpu.Z) { maybe_trigger_vblank(2); goto label_DC1A; }
-+    if (g_wide_actors_enabled) {
-+        nes_instruction_boundary(0xDBDF, 2);
-+        int pad_px = kirby_wide_actors_get_pad_px();
-+        int16_t sx16 = (int16_t)(((uint16_t)(uint8_t)g_cpu.A << 8) | g_ram[(0x0303 + g_cpu.X) & 0xFFFF]);
-+        if (sx16 < -pad_px || sx16 >= 256 + pad_px) {
-+            maybe_trigger_vblank(2);
-+            goto label_DC1A;
-+        }
-+        g_ws_shadow_0300_x16[(g_cpu.X >> 2) & 0x3F] = sx16;
-+    } else {
-+        /* $DBDF: D0 */ nes_instruction_boundary(0xDBDF, 2); if (!g_cpu.Z) { maybe_trigger_vblank(2); goto label_DC1A; }
+diff --git a/generated/kirby_full_bank31_part02.c b/generated/kirby_full_bank31_part02.c
+index 26e5a4d..3144485 100644
+--- a/generated/kirby_full_bank31_part02.c
++++ b/generated/kirby_full_bank31_part02.c
+@@ -382,7 +382,15 @@ void func_E9BB_body(int _entry) {
+         case 53: goto label_E9D9;
+     }
+ label_E9BB:;
+-    /* $E9BB: 84 */ nes_instruction_boundary(0xE9BB, 3); nes_write(0x03, g_cpu.Y);
++    if (g_wide_actors_enabled && !kirby_wide_actors_allow_native_spawn()) {
++        nes_instruction_boundary(0xEA86, 6);
++        { g_cpu.S++; uint8_t _rts_lo = g_ram[0x100 + g_cpu.S]; g_cpu.S++; uint8_t _rts_hi = g_ram[0x100 + g_cpu.S]; g_rts_target = (uint16_t)(((uint16_t)_rts_hi << 8) | _rts_lo); }
++#ifdef RECOMP_STACK_TRACKING
++        recomp_stack_pop();
++#endif
++        return;
 +    }
- label_DBE1:;
-     /* $DBE1: A9 */ nes_instruction_boundary(0xDBE1, 2); g_cpu.A = 0x00; FLAG_NZ(g_cpu.A);
- label_DBE3:;
-@@ -17040,7 +17051,7 @@ label_DC15:;
- label_DC16:;
-     /* $DC16: E8 */ nes_instruction_boundary(0xDC16, 2); g_cpu.X = (g_cpu.X+1)&0xFF; FLAG_NZ(g_cpu.X);
- label_DC17:;
--    /* $DC17: 4C */ nes_instruction_boundary(0xDC17, 3); nes_cpu_instruction_boundary(0xDC22, 2); call_by_address_tail(0xDC22, -1); return;
-+    /* $DC17: 4C */ nes_instruction_boundary(0xDC17, 3); nes_cpu_instruction_boundary(0xDC22, 2); goto label_DC22;
- label_DC1A:;
-     /* $DC1A: C8 */ nes_instruction_boundary(0xDC1A, 2); g_cpu.Y = (g_cpu.Y+1)&0xFF; FLAG_NZ(g_cpu.Y);
- label_DC1B:;
-diff --git a/generated/kirby_full_bank31_part08.c b/generated/kirby_full_bank31_part08.c
-index f1c1a76..5427013 100644
---- a/generated/kirby_full_bank31_part08.c
-+++ b/generated/kirby_full_bank31_part08.c
-@@ -10032,7 +10032,18 @@ label_DB71:;
- label_DB73:;
-     /* $DB73: 65 */ nes_instruction_boundary(0xDB73, 3); { uint8_t m=nes_read(0x6B); uint16_t r=g_cpu.A+m+g_cpu.C; FLAG_NZC_ADD(r,g_cpu.A,m); g_cpu.A=r&0xFF; }
- label_DB75:;
--    /* $DB75: D0 */ nes_instruction_boundary(0xDB75, 2); if (!g_cpu.Z) { maybe_trigger_vblank(1); goto label_DBB0; }
-+    if (g_wide_actors_enabled) {
-+        nes_instruction_boundary(0xDB75, 2);
-+        int pad_px = kirby_wide_actors_get_pad_px();
-+        int16_t sx16 = (int16_t)(((uint16_t)(uint8_t)g_cpu.A << 8) | g_ram[(0x0203 + g_cpu.X) & 0xFFFF]);
-+        if (sx16 < -pad_px || sx16 >= 256 + pad_px) {
-+            maybe_trigger_vblank(1);
-+            goto label_DBB0;
-+        }
-+        g_ws_shadow_x16[(g_cpu.X >> 2) & 0x3F] = sx16;
-+    } else {
-+        /* $DB75: D0 */ nes_instruction_boundary(0xDB75, 2); if (!g_cpu.Z) { maybe_trigger_vblank(1); goto label_DBB0; }
++        /* $E9BB: 84 */ nes_instruction_boundary(0xE9BB, 3); nes_write(0x03, g_cpu.Y);
+ label_E9BD:;
+     /* $E9BD: A0 */ nes_instruction_boundary(0xE9BD, 2); g_cpu.Y = 0x08; FLAG_NZ(g_cpu.Y);
+ label_E9BF:;
+diff --git a/generated/kirby_full_bank31_part03.c b/generated/kirby_full_bank31_part03.c
+index 6bbbb27..e7d7eb2 100644
+--- a/generated/kirby_full_bank31_part03.c
++++ b/generated/kirby_full_bank31_part03.c
+@@ -20092,7 +20092,15 @@ void func_E9B9(void) {
+ label_E9B9:;
+     /* $E9B9: 61 */ nes_instruction_boundary(0xE9B9, 6); { uint8_t m=nes_read(nes_read16zp((0xF0 + g_cpu.X) & 0xFF)); uint16_t r=g_cpu.A+m+g_cpu.C; FLAG_NZC_ADD(r,g_cpu.A,m); g_cpu.A=r&0xFF; }
+ label_E9BB:;
+-    /* $E9BB: 84 */ nes_instruction_boundary(0xE9BB, 3); nes_write(0x03, g_cpu.Y);
++    if (g_wide_actors_enabled && !kirby_wide_actors_allow_native_spawn()) {
++        nes_instruction_boundary(0xEA86, 6);
++        { g_cpu.S++; uint8_t _rts_lo = g_ram[0x100 + g_cpu.S]; g_cpu.S++; uint8_t _rts_hi = g_ram[0x100 + g_cpu.S]; g_rts_target = (uint16_t)(((uint16_t)_rts_hi << 8) | _rts_lo); }
++#ifdef RECOMP_STACK_TRACKING
++        recomp_stack_pop();
++#endif
++        return;
 +    }
- label_DB77:;
-     /* $DB77: A9 */ nes_instruction_boundary(0xDB77, 2); g_cpu.A = 0x00; FLAG_NZ(g_cpu.A);
- label_DB79:;
-@@ -10094,7 +10105,7 @@ label_DBAB:;
- label_DBAC:;
-     /* $DBAC: E8 */ nes_instruction_boundary(0xDBAC, 2); g_cpu.X = (g_cpu.X+1)&0xFF; FLAG_NZ(g_cpu.X);
- label_DBAD:;
--    /* $DBAD: 4C */ nes_instruction_boundary(0xDBAD, 3); nes_cpu_instruction_boundary(0xDBB8, 2); call_by_address_tail(0xDBB8, -1); return;
-+    /* $DBAD: 4C */ nes_instruction_boundary(0xDBAD, 3); nes_cpu_instruction_boundary(0xDBB8, 2); goto label_DBB8;
- label_DBB0:;
-     /* $DBB0: C8 */ nes_instruction_boundary(0xDBB0, 2); g_cpu.Y = (g_cpu.Y+1)&0xFF; FLAG_NZ(g_cpu.Y);
- label_DBB1:;
++        /* $E9BB: 84 */ nes_instruction_boundary(0xE9BB, 3); nes_write(0x03, g_cpu.Y);
+ label_E9BD:;
+     /* $E9BD: A0 */ nes_instruction_boundary(0xE9BD, 2); g_cpu.Y = 0x08; FLAG_NZ(g_cpu.Y);
+ label_E9BF:;
+diff --git a/generated/kirby_full_bank31_part05.c b/generated/kirby_full_bank31_part05.c
+index de0d2e3..b3ac78c 100644
+--- a/generated/kirby_full_bank31_part05.c
++++ b/generated/kirby_full_bank31_part05.c
+@@ -4485,6 +4485,9 @@ label_E900:;
+     /* $E900: A9 */ nes_instruction_boundary(0xE900, 2); g_cpu.A = 0x10; FLAG_NZ(g_cpu.A);
+ label_E902:;
+     /* $E902: 85 */ nes_instruction_boundary(0xE902, 3); nes_write(0x00, g_cpu.A);
++    if (g_wide_actors_enabled) {
++        kirby_wide_actors_hook_room_init();
++    }
+ label_E904:;
+     /* $E904: A5 */ nes_instruction_boundary(0xE904, 3); g_cpu.A = nes_read(0x4B); FLAG_NZ(g_cpu.A);
+ label_E906:;
+diff --git a/generated/kirby_full_bank31_part10.c b/generated/kirby_full_bank31_part10.c
+index 6b044ad..bbc2468 100644
+--- a/generated/kirby_full_bank31_part10.c
++++ b/generated/kirby_full_bank31_part10.c
+@@ -13743,7 +13743,7 @@ label_D9C8:;
+     if (g_wide_actors_enabled) {
+         int pad_px = kirby_wide_actors_get_pad_px();
+         int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));
+-        if (sx16 < -16 - pad_px || sx16 > 271 + pad_px) {
++        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {
+             maybe_trigger_vblank(2);
+             goto label_DA01;
+         } else {
+diff --git a/generated/kirby_full_bank31_part12.c b/generated/kirby_full_bank31_part12.c
+index 6a75293..be7fb26 100644
+--- a/generated/kirby_full_bank31_part12.c
++++ b/generated/kirby_full_bank31_part12.c
+@@ -17156,6 +17156,9 @@ label_E900:;
+     /* $E900: A9 */ nes_instruction_boundary(0xE900, 2); g_cpu.A = 0x10; FLAG_NZ(g_cpu.A);
+ label_E902:;
+     /* $E902: 85 */ nes_instruction_boundary(0xE902, 3); nes_write(0x00, g_cpu.A);
++    if (g_wide_actors_enabled) {
++        kirby_wide_actors_hook_room_init();
++    }
+ label_E904:;
+     /* $E904: A5 */ nes_instruction_boundary(0xE904, 3); g_cpu.A = nes_read(0x4B); FLAG_NZ(g_cpu.A);
+ label_E906:;
+diff --git a/generated/kirby_full_bank31_part13.c b/generated/kirby_full_bank31_part13.c
+index 735b678..1e44391 100644
+--- a/generated/kirby_full_bank31_part13.c
++++ b/generated/kirby_full_bank31_part13.c
+@@ -17298,7 +17298,7 @@ label_D9C8:;
+     if (g_wide_actors_enabled) {
+         int pad_px = kirby_wide_actors_get_pad_px();
+         int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));
+-        if (sx16 < -16 - pad_px || sx16 > 271 + pad_px) {
++        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {
+             maybe_trigger_vblank(2);
+             goto label_DA01;
+         } else {
+diff --git a/generated/kirby_full_bank31_part14.c b/generated/kirby_full_bank31_part14.c
+index 417f153..c8bd507 100644
+--- a/generated/kirby_full_bank31_part14.c
++++ b/generated/kirby_full_bank31_part14.c
+@@ -2499,6 +2499,9 @@ label_E900:;
+     /* $E900: A9 */ nes_instruction_boundary(0xE900, 2); g_cpu.A = 0x10; FLAG_NZ(g_cpu.A);
+ label_E902:;
+     /* $E902: 85 */ nes_instruction_boundary(0xE902, 3); nes_write(0x00, g_cpu.A);
++    if (g_wide_actors_enabled) {
++        kirby_wide_actors_hook_room_init();
++    }
+ label_E904:;
+     /* $E904: A5 */ nes_instruction_boundary(0xE904, 3); g_cpu.A = nes_read(0x4B); FLAG_NZ(g_cpu.A);
+ label_E906:;
+diff --git a/generated/kirby_full_bank31_part15.c b/generated/kirby_full_bank31_part15.c
+index 7d76388..3e0f0d8 100644
+--- a/generated/kirby_full_bank31_part15.c
++++ b/generated/kirby_full_bank31_part15.c
+@@ -18858,6 +18858,9 @@ label_E900:;
+     /* $E900: A9 */ nes_instruction_boundary(0xE900, 2); g_cpu.A = 0x10; FLAG_NZ(g_cpu.A);
+ label_E902:;
+     /* $E902: 85 */ nes_instruction_boundary(0xE902, 3); nes_write(0x00, g_cpu.A);
++    if (g_wide_actors_enabled) {
++        kirby_wide_actors_hook_room_init();
++    }
+ label_E904:;
+     /* $E904: A5 */ nes_instruction_boundary(0xE904, 3); g_cpu.A = nes_read(0x4B); FLAG_NZ(g_cpu.A);
+ label_E906:;
+diff --git a/generated/kirby_full_bank31_part16.c b/generated/kirby_full_bank31_part16.c
+index 4818a00..b3ca50d 100644
+--- a/generated/kirby_full_bank31_part16.c
++++ b/generated/kirby_full_bank31_part16.c
+@@ -8375,7 +8375,7 @@ label_D9C8:;
+     if (g_wide_actors_enabled) {
+         int pad_px = kirby_wide_actors_get_pad_px();
+         int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));
+-        if (sx16 < -16 - pad_px || sx16 > 271 + pad_px) {
++        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {
+             maybe_trigger_vblank(2);
+             goto label_DA01;
+         } else {
+diff --git a/generated/kirby_full_bank31_part17.c b/generated/kirby_full_bank31_part17.c
+index fb09f29..ade7057 100644
+--- a/generated/kirby_full_bank31_part17.c
++++ b/generated/kirby_full_bank31_part17.c
+@@ -7758,6 +7758,9 @@ label_E900:;
+     /* $E900: A9 */ nes_instruction_boundary(0xE900, 2); g_cpu.A = 0x10; FLAG_NZ(g_cpu.A);
+ label_E902:;
+     /* $E902: 85 */ nes_instruction_boundary(0xE902, 3); nes_write(0x00, g_cpu.A);
++    if (g_wide_actors_enabled) {
++        kirby_wide_actors_hook_room_init();
++    }
+ label_E904:;
+     /* $E904: A5 */ nes_instruction_boundary(0xE904, 3); g_cpu.A = nes_read(0x4B); FLAG_NZ(g_cpu.A);
+ label_E906:;
+@@ -13878,6 +13881,9 @@ label_E900:;
+     /* $E900: A9 */ nes_instruction_boundary(0xE900, 2); g_cpu.A = 0x10; FLAG_NZ(g_cpu.A);
+ label_E902:;
+     /* $E902: 85 */ nes_instruction_boundary(0xE902, 3); nes_write(0x00, g_cpu.A);
++    if (g_wide_actors_enabled) {
++        kirby_wide_actors_hook_room_init();
++    }
+ label_E904:;
+     /* $E904: A5 */ nes_instruction_boundary(0xE904, 3); g_cpu.A = nes_read(0x4B); FLAG_NZ(g_cpu.A);
+ label_E906:;
+diff --git a/generated/kirby_full_bank31_part19.c b/generated/kirby_full_bank31_part19.c
+index e28bbe5..485dbd1 100644
+--- a/generated/kirby_full_bank31_part19.c
++++ b/generated/kirby_full_bank31_part19.c
+@@ -13032,7 +13032,7 @@ label_D9C8:;
+     if (g_wide_actors_enabled) {
+         int pad_px = kirby_wide_actors_get_pad_px();
+         int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));
+-        if (sx16 < -16 - pad_px || sx16 > 271 + pad_px) {
++        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {
+             maybe_trigger_vblank(2);
+             goto label_DA01;
+         } else {
+@@ -16157,6 +16157,9 @@ label_E900:;
+     /* $E900: A9 */ nes_instruction_boundary(0xE900, 2); g_cpu.A = 0x10; FLAG_NZ(g_cpu.A);
+ label_E902:;
+     /* $E902: 85 */ nes_instruction_boundary(0xE902, 3); nes_write(0x00, g_cpu.A);
++    if (g_wide_actors_enabled) {
++        kirby_wide_actors_hook_room_init();
++    }
+ label_E904:;
+     /* $E904: A5 */ nes_instruction_boundary(0xE904, 3); g_cpu.A = nes_read(0x4B); FLAG_NZ(g_cpu.A);
+ label_E906:;
+diff --git a/generated/kirby_full_bank31_part20.c b/generated/kirby_full_bank31_part20.c
+index 632ca94..f5bd46f 100644
+--- a/generated/kirby_full_bank31_part20.c
++++ b/generated/kirby_full_bank31_part20.c
+@@ -1459,7 +1459,7 @@ label_D9C8:;
+     if (g_wide_actors_enabled) {
+         int pad_px = kirby_wide_actors_get_pad_px();
+         int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));
+-        if (sx16 < -16 - pad_px || sx16 > 271 + pad_px) {
++        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {
+             maybe_trigger_vblank(2);
+             goto label_DA01;
+         } else {
+diff --git a/generated/kirby_full_bank31_part22.c b/generated/kirby_full_bank31_part22.c
+index 9187f03..bc570e7 100644
+--- a/generated/kirby_full_bank31_part22.c
++++ b/generated/kirby_full_bank31_part22.c
+@@ -3345,7 +3345,7 @@ label_D9C8:;
+     if (g_wide_actors_enabled) {
+         int pad_px = kirby_wide_actors_get_pad_px();
+         int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));
+-        if (sx16 < -16 - pad_px || sx16 > 271 + pad_px) {
++        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {
+             maybe_trigger_vblank(2);
+             goto label_DA01;
+         } else {
