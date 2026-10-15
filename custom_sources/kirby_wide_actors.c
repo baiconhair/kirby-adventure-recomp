@@ -48,7 +48,7 @@ int kirby_wide_actors_get_pad_px(void) {
 static int count_free_slots(void) {
     int count = 0;
     for (int x = 0x09; x <= 0x18; x++) {
-        if (SRAM_BYTE(0x614C + x) == 0) {
+        if ((nes_read(0x6128 + x) & 0x80) != 0) {
             count++;
         }
     }
@@ -99,24 +99,12 @@ void kirby_wide_actors_hook_room_init(void) {
      * Margin spawning is handled smoothly by continuous wide edge streaming. */
 }
 
-void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
+static void spawn_column(int wide_x) {
     if (!g_wide_actors_enabled) return;
-    int pad_px = kirby_wide_actors_get_pad_px();
-    if (pad_px <= 0) return;
-
     int num_screens = SRAM_BYTE(0x67EE);
     if (num_screens <= 0 || num_screens > 32) return;
     int max_world_x = num_screens * 256;
-
-    int cam_x = (int)(int16_t)(nes_read(0xDD) | (nes_read(0xDE) << 8));
-    int wide_x;
-    if (scrolling_right) {
-        wide_x = cam_x + 256 + pad_px;
-        if (wide_x >= max_world_x) return;
-    } else {
-        wide_x = cam_x - pad_px;
-        if (wide_x < 0) return;
-    }
+    if (wide_x < 0 || wide_x >= max_world_x) return;
 
     uint8_t target_screen = (uint8_t)(wide_x / 256);
     uint8_t target_col = (uint8_t)((wide_x % 256) >> 4);
@@ -150,7 +138,8 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
     }
 
     for (uint8_t y = start_idx; y < end_idx; y++) {
-        uint8_t col = nes_read((ef_ptr + y) & 0xFFFF);
+        uint8_t col_byte = nes_read((ef_ptr + y) & 0xFFFF);
+        uint8_t col = (col_byte >> 4);
         if (col != target_col) continue;
 
         uint8_t enemy_type = nes_read((f1_ptr + y) & 0xFFFF);
@@ -158,8 +147,9 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
             continue;
         }
 
-        /* Free slots safety guard: ensure at least 2 slots free */
-        if (count_free_slots() < 2) continue;
+        if (count_free_slots() < 1) {
+            continue;
+        }
 
         /* Call func_E9BB with CPU context, ZP ($00..$0F, $16..$17), and g_rts_target safely preserved */
         CPU6502State saved_cpu = g_cpu;
@@ -174,7 +164,7 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
         uint16_t saved_base = g_code_window_base;
 
         nes_write(0x4B, target_screen);
-        nes_write(0x01, target_col);
+        nes_write(0x01, (uint8_t)(target_col << 4));
         nes_write(0x10, screen_idx);
 
         g_cpu.Y = y;
@@ -185,6 +175,8 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
         g_ram[0x100 + g_cpu.S] = 0xFE; g_cpu.S--;
 
         func_E9BB();
+        printf("[WideSpawn SUCCESS] spawned type=0x%02X at screen=%d, col=%d, wide_x=%d\n",
+               enemy_type, target_screen, target_col, wide_x);
 
         g_code_window_base = saved_base;
         g_rts_target = saved_rts;
@@ -199,6 +191,16 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
     }
 }
 
+void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
+    if (!g_wide_actors_enabled) return;
+    int pad_px = kirby_wide_actors_get_pad_px();
+    if (pad_px <= 0) return;
+
+    int cam_x = (int)(int16_t)(nes_read(0xDD) | (nes_read(0xDE) << 8));
+    int wide_x = scrolling_right ? (cam_x + 256 + pad_px) : (cam_x - pad_px);
+    spawn_column(wide_x);
+}
+
 static uint64_t s_wa_margin_sprites_left = 0;
 static uint64_t s_wa_margin_sprites_right = 0;
 static uint64_t s_wa_margin_frames = 0;
@@ -206,6 +208,22 @@ static uint64_t s_wa_margin_frames = 0;
 void kirby_wide_actors_update(uint64_t frame_count) {
     (void)frame_count;
     if (!g_wide_actors_enabled || g_render_width <= 256) return;
+
+    int pad_px = kirby_wide_actors_get_pad_px();
+    uint8_t room_id = nes_read(0x055E);
+    int cam_x = (int)(int16_t)(nes_read(0xDD) | (nes_read(0xDE) << 8));
+    if (pad_px > 0 && room_id != 0) {
+        static uint8_t s_last_room = 0xFF;
+        if (room_id != s_last_room) {
+            s_last_room = room_id;
+            for (int x = cam_x + 256; x <= cam_x + 256 + pad_px; x += 16) {
+                spawn_column(x);
+            }
+            for (int x = cam_x - 16; x >= cam_x - pad_px; x -= 16) {
+                spawn_column(x);
+            }
+        }
+    }
 
     int has_margin_actor = 0;
     for (int slot = 4; slot < 64; slot++) {

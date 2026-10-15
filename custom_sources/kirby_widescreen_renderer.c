@@ -25,7 +25,6 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
                                             int world_x, int total_world_width) {
     (void)out_h;
     (void)bg_color;
-    if (!(g_ppumask & 0x10)) return;
     int spr_tall = (ppuctrl & 0x20) != 0;
     int spr_height = spr_tall ? 16 : 8;
     int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
@@ -39,8 +38,8 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
         if (spr_y >= 0xEF) continue;
         int screen_x = g_ws_oam_sidecar ? (int)g_oam_x16[s] : (int)g_ppu_oam[s * 4 + 3];
 
-        /* If entirely within vanilla viewport interior [8, 248], native 4:3 frame already contains it */
-        if (screen_x >= 8 && screen_x <= 248) continue;
+        /* If entirely within vanilla viewport interior, native 4:3 frame already contains it */
+        if (screen_x >= spr_clip_over && screen_x <= 248) continue;
 
         uint8_t spr_tile = g_ppu_oam[s * 4 + 1];
         uint8_t spr_attr = g_ppu_oam[s * 4 + 2];

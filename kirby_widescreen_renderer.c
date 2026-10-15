@@ -25,7 +25,6 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
                                             int world_x, int total_world_width) {
     (void)out_h;
     (void)bg_color;
-    if (!(g_ppumask & 0x10)) return;
     int spr_tall = (ppuctrl & 0x20) != 0;
     int spr_height = spr_tall ? 16 : 8;
     int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
