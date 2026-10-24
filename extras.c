@@ -190,7 +190,7 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out) {
         while (*p == ' ' || *p == '\t') p++;
         if (*p == '#' || *p == ';' || *p == '\0' || *p == '\r' || *p == '\n') continue;
         if (*p == '[') {
-            in_enhancements = (strncmp(p, "[Enhancements]", 14) == 0);
+            in_enhancements = (strncmp(p, "[Enhancements]", 14) == 0 || strncmp(p, "[Audio]", 7) == 0);
             continue;
         }
         if (in_enhancements) {
@@ -218,6 +218,8 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out) {
                     *smooth_out = val;
                 } else if (strcmp(k, "WideActors") == 0 && wide_actors_out) {
                     *wide_actors_out = val;
+                } else if (strcmp(k, "FastApu") == 0) {
+                    apu_set_fast_mode(val != 0);
                 }
             }
         }
@@ -426,6 +428,11 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_wide_actors_set = 1;
         return 1;
     }
+    if (strcmp(key, "--fast-apu") == 0) {
+        int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
+        apu_set_fast_mode(en != 0);
+        return 1;
+    }
     return 0;
 }
 
@@ -433,6 +440,7 @@ const char *game_arg_usage(void) {
     return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --wide-actors [0|1]       Enable expanded simulation/culling window for actors\n"
+           "  --fast-apu [0|1]          Enable sample-rate batching for APU audio synthesis\n"
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
            "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
