@@ -15,8 +15,9 @@ Modo de Medição: `--benchmark 1000 --input scratch/vv_gameplay.inp` (Warmup: 3
 | **Pós Etapa 2 (Sub 2.1, 2.2, 2.3)** | **360.1 FPS** | **2.777 ms** | **+25.9%** | `828ea97`, `8df567e`, `c5baead`, `15be8b9` |
 | **Pós Etapa 3 (Sub 3.1, 3.2, 3.3)** | **720.3 FPS** | **1.388 ms** | **+151.9%** | `72e0ed6`, `289b3e6`, `2f865cd` |
 | **Pós Etapa 4 (Sub 4.1, 4.2, 4.3, 4.4)** | **1213.1 FPS** | **0.824 ms** | **+324.2% (4.24x)** | `8e4f7ac`, `86e751d`, `f79886d`, `4fbc9fc` |
+| **Pós Etapa 5 (Sub 5.1, 5.2, 5.3)** | **1376.3 FPS** (Headless) / **1139.1 FPS** (SDL) | **0.727 ms** / **0.878 ms** | **+381.2% (4.81x)** | `0472b49`, `9d5b168`, `0d57e35` |
 
-### Detalhes das Otimizações Aplicadas (Etapas 1 a 4)
+### Detalhes das Otimizações Aplicadas (Etapas 1 a 5)
 - **Etapa 1 (`b9e059e`):** Correção da poluição de `s_open_bus` em `kirby_wide_actors.c` (acesso direto a `g_ram`/`g_sram`), remoção do I/O incondicional de `"C:/temp/ppu_trace.csv"` e *early return* em `mod_audio.c`.
 - **Sub-etapa 2.1 (`828ea97`):** Fast-path `static inline` em `nes_runtime.h` para `nes_read16zp`, `nes_read` e `nes_write` em RAM interna (`addr < 0x2000`), e macros `FLAG_NZ` branchless em `kirby_full_decls.h`.
 - **Sub-etapa 2.2 (`8df567e`):** Eliminação de 32 KB de `memcpy` por troca de banco PRG via janelas de ponteiros $O(1)$ (`s_mmc3_prg_win[4]`) e atualização seletiva/dirty-check de CHR (`s_mmc3_chr_epoch`).
@@ -28,6 +29,9 @@ Modo de Medição: `--benchmark 1000 --input scratch/vv_gameplay.inp` (Warmup: 3
 - **Sub-etapa 4.2 (`86e751d` / `8c729aa`):** Renderização strided direta de `render_frame_native` na janela centralizada do widescreen, eliminando buffer temporário `s_native_scratch` (245 KB) e 240 `memcpy`s/frame.
 - **Sub-etapa 4.3 (`f79886d` / `b23f3b6`):** Eliminação das divisões `wy / 192` e `wy % 192` por contadores incrementais no loop de colunas widescreen; substituição de 384 KB de `memset`s/frame por *epoch tagging* (`s_ws_epoch`); LUT de borda IEEE-754 para `smoothstep(d / 24.0f)`.
 - **Sub-etapa 4.4 (`4fbc9fc`):** Simulação PPU mínima (`ppu_simulate_frame_minimal`) para `--benchmark`, rollback replay e frames intermediários de `--smoke` sem capturas/dumps.
+- **Sub-etapa 5.1 (`0472b49`):** Tabela de despacho particionada por banco (`dispatch_bank_00` .. `dispatch_bank_31`) indexada pelo vetor $O(1)$ `s_bank_dispatchers[32]`, substituindo o `switch` monolítico de 14.167 cases (redução de >1,1 MB em código-fonte de dispatch e eliminação de overflow de I-Cache).
+- **Sub-etapa 5.2 (`9d5b168`):** Suporte de compilação com LTO seletivo (`-flto=auto` nos objetos runner e game sem blowup nos 102 arquivos de banco), target automatizado `make pgo` em 2 fases, e target `make headless` gerando binário autônomo sem dependência em tempo de execução de `libSDL2`.
+- **Sub-etapa 5.3 (`0d57e35`):** Implementação das flags opcionais de codegen no recompilador: `--opt-coalesce-cycles` (fusão de ciclos em blocos básicos) e `--opt-dead-flags` (omissão de `FLAG_NZ` quando sobrescrito incondicionalmente no mesmo bloco básico).
 
 ---
 

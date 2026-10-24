@@ -1,5 +1,6 @@
 # Build artifacts and binaries
 kirby_recomp
+kirby_recomp_headless
 build/
 *.o
 *.a

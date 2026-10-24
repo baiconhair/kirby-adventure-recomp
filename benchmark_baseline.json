@@ -33,6 +33,15 @@
       "fps": 1213.124,
       "ms_per_frame": 0.824,
       "speedup_vs_baseline_pct": 324.2
+    },
+    "post_etapa_5": {
+      "commit": "0d57e35",
+      "description": "Etapa 5 (bank-partitioned O(1) dispatch table, selective LTO, make headless, make pgo, codegen flags --opt-coalesce-cycles / --opt-dead-flags)",
+      "fps_headless": 1376.285,
+      "ms_per_frame_headless": 0.727,
+      "fps_sdl": 1139.105,
+      "ms_per_frame_sdl": 0.878,
+      "speedup_vs_baseline_pct": 381.2
     }
   },
   "determinism_signatures_5950_frames": {
