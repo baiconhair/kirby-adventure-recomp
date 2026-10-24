@@ -15,8 +15,8 @@ void kirby_widescreen_init(void) {
 
 
 
-static uint16_t s_bg_opaque[240][800];
-static uint16_t s_spr_drawn[240][800];
+static uint16_t s_bg_opaque[240][NES_MAX_RENDER_WIDTH];
+static uint16_t s_spr_drawn[240][NES_MAX_RENDER_WIDTH];
 static uint16_t s_ws_epoch = 0;
 
 static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h,
@@ -88,7 +88,7 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
                 int wx_pixel = world_x + screen_x + col;
                 if (wx_pixel < 0 || wx_pixel >= total_world_width) continue;
 
-                if (fx >= 800 || s_spr_drawn[py][fx] == s_ws_epoch) continue;
+                if (fx >= NES_MAX_RENDER_WIDTH || s_spr_drawn[py][fx] == s_ws_epoch) continue;
 
                 int bit = flip_h ? col : (7 - col);
                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
@@ -254,7 +254,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                     uint8_t hi = chr[chr_off + 8];
                     int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
 
-                    if (sy < 240 && fb_x < 800 && ci != 0) {
+                    if (sy < 240 && fb_x < NES_MAX_RENDER_WIDTH && ci != 0) {
                         s_bg_opaque[sy][fb_x] = s_ws_epoch;
                     }
 

@@ -1,0 +1,375 @@
+#include "kirby_android_bridge.h"
+#include "config.h"
+#include <jni.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <SDL.h>
+
+/* Forward declarations of runner and enhancement hooks */
+#if defined(__ANDROID__)
+#include <android/log.h>
+#include <pthread.h>
+#include <unistd.h>
+
+static int s_log_pipe[2];
+static pthread_t s_log_thread;
+
+static void *logcat_worker(void *arg) {
+    (void)arg;
+    ssize_t r;
+    char buf[1024];
+    while ((r = read(s_log_pipe[0], buf, sizeof(buf) - 1)) > 0) {
+        buf[r] = '\0';
+        __android_log_print(ANDROID_LOG_INFO, "KirbyRecomp", "%s", buf);
+    }
+    return NULL;
+}
+
+static void redirect_stdio_to_logcat(void) {
+    setvbuf(stdout, 0, _IONBF, 0);
+    setvbuf(stderr, 0, _IONBF, 0);
+    if (pipe(s_log_pipe) == 0) {
+        dup2(s_log_pipe[1], fileno(stdout));
+        dup2(s_log_pipe[1], fileno(stderr));
+        pthread_create(&s_log_thread, NULL, logcat_worker, NULL);
+        pthread_detach(s_log_thread);
+    }
+}
+
+#undef main
+extern int main(int argc, char *argv[]);
+
+__attribute__((visibility("default")))
+int SDL_main(int argc, char *argv[]) {
+    redirect_stdio_to_logcat();
+    __android_log_print(ANDROID_LOG_INFO, "KirbyRecomp", "SDL_main entering main(argc=%d)", argc);
+    for (int i = 0; i < argc; i++) {
+        __android_log_print(ANDROID_LOG_INFO, "KirbyRecomp", "  argv[%d] = %s", i, argv[i]);
+    }
+    int res = main(argc, argv);
+    __android_log_print(ANDROID_LOG_INFO, "KirbyRecomp", "main returned %d", res);
+    return res;
+}
+#endif
+
+extern void runner_set_linear_filter(int linear);
+extern void runner_set_aspect_mode(int mode);
+extern int  runner_get_aspect_mode(void);
+extern void runner_pause_audio(int pause_on);
+extern void runner_savestate_slot_path(int slot, char *out, size_t out_len);
+extern int  runner_savestate_save_slot(int slot);
+extern int  runner_savestate_load_slot(int slot);
+extern void runner_import_srm_and_reset(const char *temp_path);
+extern void runner_flush_sram(void);
+extern const char *save_ram_path(void);
+extern uint32_t crc32_compute(const uint8_t *buf, size_t len);
+
+extern void kirby_wide_actors_set_enabled(int enabled);
+extern int  kirby_wide_actors_is_enabled(void);
+extern void kirby_sprite_interpolator_set_enabled(int enabled);
+extern int  kirby_sprite_interpolator_is_enabled(void);
+
+/* ---- Atomics for Lock-Free Button & Pause Sync ---- */
+static atomic_uint_least8_t g_android_touch_mask = 0;
+static atomic_int           g_android_start_pulse_frames = 0;
+static atomic_int           g_android_menu_paused = 0;
+static atomic_int           g_android_should_quit = 0;
+
+void kirby_android_request_quit(void) {
+    atomic_store(&g_android_should_quit, 1);
+}
+
+int kirby_android_should_quit(void) {
+    return atomic_load(&g_android_should_quit);
+}
+
+/* ---- Command Queue for UI -> SDLThread Operations ---- */
+enum AndroidCmdType {
+    CMD_NONE = 0,
+    CMD_SET_ASPECT,
+    CMD_SET_OVERCLOCK,
+    CMD_SET_WIDE_ACTORS,
+    CMD_SET_SMOOTH_SPRITES,
+    CMD_SET_LINEAR_FILTER,
+    CMD_SAVESTATE_SAVE,
+    CMD_SAVESTATE_LOAD,
+    CMD_IMPORT_SRM,
+    CMD_FLUSH_SRAM
+};
+
+typedef struct {
+    int type;
+    int arg1;
+    char str_arg[512];
+} AndroidCmd;
+
+#define MAX_CMDS 16
+static AndroidCmd g_cmd_queue[MAX_CMDS];
+static int g_cmd_head = 0;
+static int g_cmd_tail = 0;
+static SDL_mutex *g_cmd_mutex = NULL;
+
+static void queue_cmd(int type, int arg1, const char *str_arg) {
+    if (!g_cmd_mutex) {
+        g_cmd_mutex = SDL_CreateMutex();
+    }
+    if (g_cmd_mutex) SDL_LockMutex(g_cmd_mutex);
+
+    int next = (g_cmd_tail + 1) % MAX_CMDS;
+    if (next != g_cmd_head) {
+        g_cmd_queue[g_cmd_tail].type = type;
+        g_cmd_queue[g_cmd_tail].arg1 = arg1;
+        if (str_arg) {
+            strncpy(g_cmd_queue[g_cmd_tail].str_arg, str_arg, sizeof(g_cmd_queue[g_cmd_tail].str_arg) - 1);
+            g_cmd_queue[g_cmd_tail].str_arg[sizeof(g_cmd_queue[g_cmd_tail].str_arg) - 1] = '\0';
+        } else {
+            g_cmd_queue[g_cmd_tail].str_arg[0] = '\0';
+        }
+        g_cmd_tail = next;
+    }
+
+    if (g_cmd_mutex) SDL_UnlockMutex(g_cmd_mutex);
+}
+
+static void kirby_android_drain_commands(void) {
+    if (!g_cmd_mutex) return;
+    SDL_LockMutex(g_cmd_mutex);
+
+    while (g_cmd_head != g_cmd_tail) {
+        AndroidCmd cmd = g_cmd_queue[g_cmd_head];
+        g_cmd_head = (g_cmd_head + 1) % MAX_CMDS;
+        SDL_UnlockMutex(g_cmd_mutex);
+
+        switch (cmd.type) {
+            case CMD_SET_ASPECT:
+                runner_set_aspect_mode(cmd.arg1);
+                break;
+            case CMD_SET_OVERCLOCK:
+                g_nes_config.no_slowdown = cmd.arg1 ? 1 : 0;
+                g_nes_config.overclock_pct = cmd.arg1 ? 100 : 0;
+                break;
+            case CMD_SET_WIDE_ACTORS:
+                kirby_wide_actors_set_enabled(cmd.arg1);
+                g_nes_config.wide_actors = cmd.arg1 ? 1 : 0;
+                break;
+            case CMD_SET_SMOOTH_SPRITES:
+                kirby_sprite_interpolator_set_enabled(cmd.arg1);
+                g_nes_config.smooth_sprites = cmd.arg1 ? 1 : 0;
+                break;
+            case CMD_SET_LINEAR_FILTER:
+                runner_set_linear_filter(cmd.arg1);
+                break;
+            case CMD_SAVESTATE_SAVE:
+                runner_savestate_save_slot(cmd.arg1);
+                break;
+            case CMD_SAVESTATE_LOAD:
+                runner_savestate_load_slot(cmd.arg1);
+                break;
+            case CMD_IMPORT_SRM:
+                runner_import_srm_and_reset(cmd.str_arg);
+                break;
+            case CMD_FLUSH_SRAM:
+                runner_flush_sram();
+                break;
+            default:
+                break;
+        }
+
+        SDL_LockMutex(g_cmd_mutex);
+    }
+
+    SDL_UnlockMutex(g_cmd_mutex);
+}
+
+/* ---- Called from SDLThread in nes_vblank_callback() ---- */
+void kirby_android_frame_sync(void) {
+    if (atomic_load(&g_android_menu_paused)) {
+        runner_pause_audio(1);
+        while (atomic_load(&g_android_menu_paused)) {
+            kirby_android_drain_commands();
+            SDL_Delay(10);
+        }
+        runner_pause_audio(0);
+    }
+    kirby_android_drain_commands();
+}
+
+/* ---- Called from SDLThread in nes_vblank_callback() for Player 1 input ---- */
+uint8_t kirby_android_read_buttons(void) {
+    uint8_t mask = (uint8_t)atomic_load(&g_android_touch_mask);
+    int pulse = atomic_load(&g_android_start_pulse_frames);
+    if (pulse > 0) {
+        mask |= 0x10; /* START bit */
+        atomic_store(&g_android_start_pulse_frames, pulse - 1);
+    }
+    return mask;
+}
+
+/* ========================================================================= */
+/*                           JNI EXPORTED METHODS                            */
+/* ========================================================================= */
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetTouchButtons(JNIEnv *env, jclass clazz, jint mask) {
+    (void)env; (void)clazz;
+    atomic_store(&g_android_touch_mask, (uint8_t)(mask & 0xFF));
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeTriggerStartTap(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    atomic_store(&g_android_start_pulse_frames, 3);
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetMenuPaused(JNIEnv *env, jclass clazz, jboolean paused) {
+    (void)env; (void)clazz;
+    atomic_store(&g_android_menu_paused, paused ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetAspectMode(JNIEnv *env, jclass clazz, jint mode) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_ASPECT, (int)mode, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetAspectMode(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)runner_get_aspect_mode();
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetOverclock(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_OVERCLOCK, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetOverclock(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (g_nes_config.no_slowdown || g_nes_config.overclock_pct > 0) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetWideActors(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_WIDE_ACTORS, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetWideActors(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return kirby_wide_actors_is_enabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetSmoothSprites(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_SMOOTH_SPRITES, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetSmoothSprites(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return kirby_sprite_interpolator_is_enabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetLinearFilter(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_LINEAR_FILTER, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetLinearFilter(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return g_nes_config.linear_filter ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSavestate(JNIEnv *env, jclass clazz, jint slot, jboolean isSave) {
+    (void)env; (void)clazz;
+    if (slot < 1 || slot > 4) return JNI_FALSE;
+    queue_cmd(isSave ? CMD_SAVESTATE_SAVE : CMD_SAVESTATE_LOAD, (int)slot, NULL);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeImportSrm(JNIEnv *env, jclass clazz, jstring srmPath) {
+    (void)clazz;
+    if (!srmPath) return JNI_FALSE;
+    const char *path = (*env)->GetStringUTFChars(env, srmPath, NULL);
+    if (!path) return JNI_FALSE;
+    queue_cmd(CMD_IMPORT_SRM, 0, path);
+    (*env)->ReleaseStringUTFChars(env, srmPath, path);
+    return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeFlushSram(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    runner_flush_sram();
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetSramPath(JNIEnv *env, jclass clazz) {
+    (void)clazz;
+    const char *p = save_ram_path();
+    if (!p) return NULL;
+    return (*env)->NewStringUTF(env, p);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeVerifyRomCrc32(JNIEnv *env, jclass clazz, jstring romPath) {
+    (void)clazz;
+    if (!romPath) return JNI_FALSE;
+    const char *path = (*env)->GetStringUTFChars(env, romPath, NULL);
+    if (!path) return JNI_FALSE;
+
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        (*env)->ReleaseStringUTFChars(env, romPath, path);
+        return JNI_FALSE;
+    }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    rewind(f);
+
+    if (sz <= 16) {
+        fclose(f);
+        (*env)->ReleaseStringUTFChars(env, romPath, path);
+        return JNI_FALSE;
+    }
+
+    uint8_t *data = (uint8_t *)malloc((size_t)sz);
+    if (!data) {
+        fclose(f);
+        (*env)->ReleaseStringUTFChars(env, romPath, path);
+        return JNI_FALSE;
+    }
+
+    size_t rd = fread(data, 1, (size_t)sz, f);
+    fclose(f);
+
+    uint32_t crc = 0;
+    if (rd > 16) {
+        crc = crc32_compute(data + 16, rd - 16);
+    }
+    free(data);
+    (*env)->ReleaseStringUTFChars(env, romPath, path);
+
+    /* PRG0 / PRG1 USA Kirby's Adventure CRC32: 0xD7794AFC */
+    return (crc == 0xD7794AFCu) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeRequestQuit(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    kirby_android_request_quit();
+}
+

@@ -89,9 +89,12 @@ HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(FULL
 CFLAGS_HEADLESS := $(CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
 HEADLESS_LIBS := -lm -lpthread
 
-.PHONY: all clean headless pgo
+.PHONY: all clean headless pgo android
 
 all: $(TARGET)
+
+android:
+	@. ./android_env.sh && ./android/gradlew -p android assembleDebug
 
 $(TARGET): $(ALL_OBJS)
 	@echo "Linking $@ (Selective LTO: $(LTO_FLAGS))..."

@@ -238,8 +238,8 @@ void game_on_init(void) {
     kirby_sprite_interpolator_init();
     kirby_wide_actors_init();
 
-    int cfg_smooth = 0;
-    int cfg_wide_actors = 0;
+    int cfg_smooth = g_nes_config.smooth_sprites;
+    int cfg_wide_actors = g_nes_config.wide_actors;
     read_config_enhancements(&cfg_smooth, &cfg_wide_actors);
 
     if (!s_cli_smooth_sprites_set) {
@@ -268,6 +268,12 @@ void game_on_init(void) {
         const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
         if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
             nes_video_set_aspect_mode(NES_ASPECT_16_9);
+        } else if (g_nes_config.widescreen) {
+#ifdef __ANDROID__
+            nes_video_set_aspect_mode(NES_ASPECT_FIT);
+#else
+            nes_video_set_aspect_mode(NES_ASPECT_16_9);
+#endif
         }
     }
 }
