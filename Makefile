@@ -6,13 +6,13 @@ CFLAGS ?= -O2 -std=c11 -D_GNU_SOURCE \
           -Wno-implicit-function-declaration \
           -Wno-implicit-int
 
-# Selective LTO: applied only to RUNNER_SRCS and GAME_SRCS
-# to prevent linker RAM exhaustion on the 102 bank object files.
+# Selective LTO and PGO: applied only to RUNNER_SRCS and GAME_SRCS
+# to prevent linker RAM exhaustion and compilation blowup on the 102 bank object files.
 LTO_FLAGS ?= -flto=auto
 PGO_FLAGS ?=
 
 CFLAGS_LTO   := $(CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
-CFLAGS_NOLTO := $(CFLAGS) $(PGO_FLAGS)
+CFLAGS_NOLTO := $(CFLAGS)
 
 INCLUDES := -I. \
             -Igenerated \
@@ -137,14 +137,16 @@ $(OBJ_DIR)/%.o: %.c
 
 pgo:
 	@echo "=== PGO Stage 1: Compiling with profile generation ==="
-	@find $(OBJ_DIR) \( -name "*.o" -o -name "*.gcda" \) -delete 2>/dev/null || true
+	@rm -f $(RUNNER_OBJS) $(GAME_OBJS) $(TARGET)
+	@find $(OBJ_DIR) -name "*.gcda" -delete 2>/dev/null || true
+	@rm -f *.gcda
 	@$(MAKE) $(TARGET) PGO_FLAGS="-fprofile-generate"
 	@echo "=== PGO Stage 1: Running profile training (5,950 frames) ==="
 	./$(TARGET) --smoke 5950 --input scratch/vv_gameplay.inp
 	@echo "=== PGO Stage 2: Recompiling with profile data ==="
-	@find $(OBJ_DIR) -name "*.o" -delete
+	@rm -f $(RUNNER_OBJS) $(GAME_OBJS) $(TARGET)
 	@$(MAKE) $(TARGET) PGO_FLAGS="-fprofile-use -fprofile-correction"
 	@echo "=== PGO build complete: $(TARGET) ==="
 
 clean:
-	rm -rf build $(TARGET) $(HEADLESS_TARGET)
+	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
