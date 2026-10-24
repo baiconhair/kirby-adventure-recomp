@@ -141,10 +141,8 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     uint8_t room_id = g_ram[0x055E];
     if (room_id == 0) return 0; /* Title, intro, menus are room 0 */
 
-    /* 1. Copy stock 256x240 frame centered at native_x0 */
-    for (int y = 0; y < 240; y++) {
-        memcpy(&out[y * out_w + native_x0], &native[y * 256], 256 * sizeof(uint32_t));
-    }
+    /* 1. Stock 256x240 frame is already rendered directly into out at native_x0 */
+    (void)native;
 
     /* 2. World camera position and room bounds */
     int world_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
