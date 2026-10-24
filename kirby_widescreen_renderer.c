@@ -15,8 +15,9 @@ void kirby_widescreen_init(void) {
 
 
 
-static uint8_t s_bg_opaque[240][800];
-static uint8_t s_spr_drawn[240][800];
+static uint16_t s_bg_opaque[240][800];
+static uint16_t s_spr_drawn[240][800];
+static uint16_t s_ws_epoch = 0;
 
 static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h,
                                             int native_x0, int hud_split_y,
@@ -30,8 +31,6 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
     int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
 
     int spr_clip_over = (!(g_ppumask & 0x04)) ? 8 : 0;
-
-    memset(s_spr_drawn, 0, sizeof(s_spr_drawn));
 
     for (int s = 0; s < 64; s++) {
         uint8_t spr_y = g_ppu_oam[s * 4 + 0];
@@ -89,13 +88,13 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
                 int wx_pixel = world_x + screen_x + col;
                 if (wx_pixel < 0 || wx_pixel >= total_world_width) continue;
 
-                if (fx >= 800 || s_spr_drawn[py][fx]) continue;
+                if (fx >= 800 || s_spr_drawn[py][fx] == s_ws_epoch) continue;
 
                 int bit = flip_h ? col : (7 - col);
                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
                 if (ci == 0) continue;
 
-                if (priority && s_bg_opaque[py][fx]) continue;
+                if (priority && s_bg_opaque[py][fx] == s_ws_epoch) continue;
 
                 size_t off = (size_t)py * out_w + fx;
                 uint8_t nes_color = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
@@ -121,7 +120,7 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
                 } else {
                     out[off] = spc;
                 }
-                s_spr_drawn[py][fx] = 1;
+                s_spr_drawn[py][fx] = s_ws_epoch;
             }
         }
     }
@@ -172,7 +171,12 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
         cached_pal_colors[p][3] = g_nes_palette[g_ppu_pal[(p * 4 + 3) & 0x1F] & 0x3F];
     }
 
-    memset(s_bg_opaque, 0, sizeof(s_bg_opaque));
+    s_ws_epoch++;
+    if (s_ws_epoch == 0) {
+        memset(s_bg_opaque, 0, sizeof(s_bg_opaque));
+        memset(s_spr_drawn, 0, sizeof(s_spr_drawn));
+        s_ws_epoch = 1;
+    }
 
     /* Tile and palette caches for column decoding */
     uint8_t tiles[24];
@@ -207,17 +211,20 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             int pixel_in_tile = wx_pixel & 7;
             int bit = 7 - pixel_in_tile;
 
-            for (int sy = 0; sy < hud_split_y; sy++) {
-                int wy = sy + world_y;
-                if (wy < 0) {
-                    if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
-                        out[sy * out_w + fb_x] = bg_color;
-                    }
-                    continue;
+            int sy = 0;
+            int wy = world_y;
+            while (sy < hud_split_y && wy < 0) {
+                if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
+                    out[sy * out_w + fb_x] = bg_color;
                 }
+                sy++;
+                wy++;
+            }
 
-                int screen_row = wy / 192;
-                int local_wy = wy % 192;
+            int screen_row = wy / 192;
+            int local_wy = wy % 192;
+
+            for (; sy < hud_split_y; sy++) {
                 int tr = local_wy >> 3;
                 int py = local_wy & 7;
 
@@ -237,32 +244,30 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                     if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
                         out[sy * out_w + fb_x] = bg_color;
                     }
-                    continue;
-                }
+                } else {
+                    uint8_t tile_id = tiles[tr];
+                    uint8_t pal_base = palettes[tr] & 3;
+                    const uint32_t *colors = cached_pal_colors[pal_base];
 
-                uint8_t tile_id = tiles[tr];
-                uint8_t pal_base = palettes[tr] & 3;
-                const uint32_t *colors = cached_pal_colors[pal_base];
+                    int chr_off = chr_base + (int)tile_id * 16 + py;
+                    uint8_t lo = chr[chr_off];
+                    uint8_t hi = chr[chr_off + 8];
+                    int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
 
-                int chr_off = chr_base + (int)tile_id * 16 + py;
-                uint8_t lo = chr[chr_off];
-                uint8_t hi = chr[chr_off + 8];
-                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                    if (sy < 240 && fb_x < 800 && ci != 0) {
+                        s_bg_opaque[sy][fb_x] = s_ws_epoch;
+                    }
 
-                if (sy < 240 && fb_x < 800) {
-                    s_bg_opaque[sy][fb_x] = (ci != 0);
-                }
-
-                if (fb_x >= native_x0 && fb_x < native_x0 + 8) {
-                    /* In native leftmost 8px clipped by PPUMASK:
-                     * Transparent tile (ci == 0) retains native frame color.
-                     * Sprites are composited afterwards by render_widescreen_margin_sprites. */
-                    if (ci == 0) {
-                        continue;
+                    if (!(fb_x >= native_x0 && fb_x < native_x0 + 8 && ci == 0)) {
+                        out[sy * out_w + fb_x] = colors[ci];
                     }
                 }
 
-                out[sy * out_w + fb_x] = colors[ci];
+                local_wy++;
+                if (local_wy == 192) {
+                    local_wy = 0;
+                    screen_row++;
+                }
             }
 
             /* Black out HUD region in outer margins and in the blanked leftmost 8px of HUD */
