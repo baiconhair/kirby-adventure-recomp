@@ -48,7 +48,7 @@ int kirby_wide_actors_get_pad_px(void) {
 static int count_free_slots(int max_slot) {
     int count = 0;
     for (int x = 0x09; x <= max_slot; x++) {
-        if ((nes_read(0x6128 + x) & 0x80) != 0) {
+        if ((g_sram[(0x6128 + x) - 0x6000] & 0x80) != 0) {
             count++;
         }
     }
@@ -62,10 +62,10 @@ static inline int is_boss_or_special_trigger(uint8_t type) {
 
 static int is_actor_already_active(int wx, int wy) {
     for (int x = 0x09; x <= 0x18; x++) {
-        if (nes_read(0x614C + x) == 0) continue;
-        if ((nes_read(0x6128 + x) & 0x80) != 0) continue;
-        int ax = (int)(int16_t)(nes_read(0x6074 + x) | (nes_read(0x6086 + x) << 8));
-        int ay = (int)(int16_t)(nes_read(0x6098 + x) | (nes_read(0x60AA + x) << 8));
+        if (g_sram[(0x614C + x) - 0x6000] == 0) continue;
+        if ((g_sram[(0x6128 + x) - 0x6000] & 0x80) != 0) continue;
+        int ax = (int)(int16_t)(g_sram[(0x6074 + x) - 0x6000] | (g_sram[(0x6086 + x) - 0x6000] << 8));
+        int ay = (int)(int16_t)(g_sram[(0x6098 + x) - 0x6000] | (g_sram[(0x60AA + x) - 0x6000] << 8));
         if (abs(ax - wx) < 16 && abs(ay - wy) < 16) {
             return 1;
         }
@@ -89,7 +89,7 @@ static void reset_wide_spawn_locks(void) {
 static int is_entity_locked_or_active(uint8_t e, int wx, int wy) {
     /* 1. Verifica todos os slots 0x09..0x12 pelo índice da entidade em $0576 + x */
     for (int x = 0x09; x <= 0x12; x++) {
-        if ((nes_read(0x6128 + x) & 0x80) == 0 && nes_read(0x0576 + x) == e) {
+        if ((g_sram[(0x6128 + x) - 0x6000] & 0x80) == 0 && g_ram[0x0576 + x] == e) {
             return 1;
         }
     }
@@ -115,10 +115,10 @@ int kirby_wide_actors_allow_native_spawn(void) {
         return 1; /* Chamada vinda do próprio spawn_column_internal ou modo 4:3 */
     }
     uint8_t e = g_cpu.Y;
-    uint16_t ef_ptr = nes_read16zp(0xEF);
-    uint8_t coord_byte = nes_read((ef_ptr + e) & 0xFFFF);
-    int wx = ((int)nes_read(0x4B) * 256) + ((int)(coord_byte >> 4) * 16) + 8;
-    int wy = ((int)nes_read(0x4C) * 256) + ((int)(coord_byte & 0x0F) * 16) + 8;
+    uint16_t ef_ptr = (uint16_t)g_ram[0xEF] | ((uint16_t)g_ram[0xF0] << 8);
+    uint8_t coord_byte = mapper_peek_prg((ef_ptr + e) & 0xFFFF);
+    int wx = ((int)g_ram[0x4B] * 256) + ((int)(coord_byte >> 4) * 16) + 8;
+    int wy = ((int)g_ram[0x4C] * 256) + ((int)(coord_byte & 0x0F) * 16) + 8;
 
     if (is_entity_locked_or_active(e, wx, wy)) {
         return 0; /* Já nasceu na margem widescreen (e seu tile não saiu da tela) ou ainda está vivo! */
@@ -139,12 +139,12 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
     uint8_t target_screen = (uint8_t)(wide_x / 256);
     uint8_t target_col = (uint8_t)((wide_x % 256) >> 4);
 
-    uint8_t total_v_screens = nes_read(0x67EF);
+    uint8_t total_v_screens = g_sram[0x67EF - 0x6000];
     if (total_v_screens == 0) total_v_screens = 1;
 
     int num_rows = filter_single_row ? 1 : 12;
-    uint8_t start_y_screen = filter_single_row ? single_y_screen : nes_read(0xE1);
-    uint8_t start_y_sub = filter_single_row ? (uint8_t)(single_y_row << 4) : nes_read(0xE0);
+    uint8_t start_y_screen = filter_single_row ? single_y_screen : g_ram[0xE1];
+    uint8_t start_y_sub = filter_single_row ? (uint8_t)(single_y_row << 4) : g_ram[0xE0];
     uint8_t start_row = (start_y_sub >> 4);
 
     for (int r = 0; r < num_rows; r++) {
@@ -154,25 +154,25 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
 
         if (cur_y_screen >= total_v_screens) continue;
 
-        uint8_t row_off = nes_read((0x676D + cur_y_screen) & 0xFFFF);
+        uint8_t row_off = g_sram[(0x676D + cur_y_screen - 0x6000) & 0x1FFF];
         uint8_t screen_idx = target_screen + row_off;
-        if (screen_idx >= nes_read(0x057E)) continue;
+        if (screen_idx >= g_ram[0x057E]) continue;
 
-        uint16_t ed_ptr = nes_read16zp(0xED);
-        uint16_t ef_ptr = nes_read16zp(0xEF);
-        uint16_t f1_ptr = nes_read16zp(0xF1);
+        uint16_t ed_ptr = (uint16_t)g_ram[0xED] | ((uint16_t)g_ram[0xEE] << 8);
+        uint16_t ef_ptr = (uint16_t)g_ram[0xEF] | ((uint16_t)g_ram[0xF0] << 8);
+        uint16_t f1_ptr = (uint16_t)g_ram[0xF1] | ((uint16_t)g_ram[0xF2] << 8);
 
-        uint8_t end_idx = nes_read((ed_ptr + screen_idx) & 0xFFFF);
-        uint8_t start_idx = (screen_idx > 0) ? nes_read((ed_ptr + screen_idx - 1) & 0xFFFF) : 0;
+        uint8_t end_idx = mapper_peek_prg((ed_ptr + screen_idx) & 0xFFFF);
+        uint8_t start_idx = (screen_idx > 0) ? mapper_peek_prg((ed_ptr + screen_idx - 1) & 0xFFFF) : 0;
         if (start_idx >= end_idx) continue;
 
         for (uint8_t y = start_idx; y < end_idx; y++) {
-            uint8_t coord_byte = nes_read((ef_ptr + y) & 0xFFFF);
+            uint8_t coord_byte = mapper_peek_prg((ef_ptr + y) & 0xFFFF);
             uint8_t col = (coord_byte >> 4);
             uint8_t row = (coord_byte & 0x0F);
             if (col != target_col || row != cur_y_row) continue;
 
-            uint8_t enemy_type = nes_read((f1_ptr + y) & 0xFFFF);
+            uint8_t enemy_type = mapper_peek_prg((f1_ptr + y) & 0xFFFF);
             if (is_boss_or_special_trigger(enemy_type)) {
                 continue;
             }
@@ -196,12 +196,12 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
             CPU6502State saved_cpu = g_cpu;
             uint8_t saved_zp[16];
             for (int i = 0; i < 16; i++) {
-                saved_zp[i] = nes_read(i);
+                saved_zp[i] = g_ram[i];
             }
-            uint8_t saved_16 = nes_read(0x16);
-            uint8_t saved_17 = nes_read(0x17);
-            uint8_t saved_4b = nes_read(0x4B);
-            uint8_t saved_4c = nes_read(0x4C);
+            uint8_t saved_16 = g_ram[0x16];
+            uint8_t saved_17 = g_ram[0x17];
+            uint8_t saved_4b = g_ram[0x4B];
+            uint8_t saved_4c = g_ram[0x4C];
             uint16_t saved_rts = g_rts_target;
             uint16_t saved_base = g_code_window_base;
 
@@ -247,9 +247,9 @@ void kirby_wide_actors_hook_room_init(void) {
     if (pad_px <= 0) return;
 
     /* Current row info from func_E8DC at label_E902 */
-    uint8_t cur_y_screen = nes_read(0x4C);
-    uint8_t cur_y_row = nes_read(0x01) & 0x0F;
-    int screen_base_x = (int)nes_read(0x4B) * 256 + (int)(nes_read(0x01) & 0xF0);
+    uint8_t cur_y_screen = g_ram[0x4C];
+    uint8_t cur_y_row = g_ram[0x01] & 0x0F;
+    int screen_base_x = (int)g_ram[0x4B] * 256 + (int)(g_ram[0x01] & 0xF0);
 
     /* Scan right margin */
     for (int x = screen_base_x + 256; x <= screen_base_x + 256 + pad_px - 16; x += 16) {
@@ -266,7 +266,7 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
     int pad_px = kirby_wide_actors_get_pad_px();
     if (pad_px <= 0) return;
 
-    int cam_x = (int)(int16_t)(nes_read(0xDD) | (nes_read(0xDE) << 8));
+    int cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
     int wide_x = scrolling_right ? (cam_x + 248 + pad_px) : (cam_x + 8 - pad_px);
     spawn_column_internal(wide_x, 0, 0, 0);
 }
@@ -282,7 +282,7 @@ void kirby_wide_actors_update(uint64_t frame_count) {
         return;
     }
 
-    uint8_t room_id = nes_read(0x055E);
+    uint8_t room_id = g_ram[0x055E];
     if (room_id == 0 || !(g_ppumask & 0x08) || mapper_get_mirroring() != 3) {
         /* Tela em transição de porta, morte ou fora de fase: limpa travas de spawn */
         reset_wide_spawn_locks();
@@ -295,8 +295,8 @@ void kirby_wide_actors_update(uint64_t frame_count) {
     }
 
     int pad_px = kirby_wide_actors_get_pad_px();
-    int cam_x = (int)(int16_t)(nes_read(0xDD) | (nes_read(0xDE) << 8));
-    int cam_y = (int)(int16_t)(nes_read(0xE0) | (nes_read(0xE1) << 8));
+    int cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
+    int cam_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8));
 
     int min_wx = cam_x - pad_px - 16;
     int max_wx = cam_x + 256 + pad_px + 16;
