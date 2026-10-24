@@ -405,6 +405,7 @@ int game_handle_arg(const char *key, const char *val) {
     }
     if (strcmp(key, "--test-column-oracle") == 0) {
         s_test_column_oracle = 1;
+        g_force_full_render = 1;
         static int oracle_reg = 0;
         if (!oracle_reg) {
             atexit(kirby_column_oracle_summary);
@@ -414,6 +415,7 @@ int game_handle_arg(const char *key, const char *val) {
     }
     if (strcmp(key, "--widescreen-shots") == 0) {
         s_widescreen_shots = 1;
+        g_force_full_render = 1;
         return 1;
     }
     if (strcmp(key, "--smooth-sprites") == 0) {

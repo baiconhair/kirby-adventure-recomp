@@ -1,0 +1,52 @@
+{
+  "timestamp": "2026-10-24T11:20:00-03:00",
+  "workload": {
+    "script": "scratch/vv_gameplay.inp",
+    "commands_count": 1023,
+    "warmup_frames": 300,
+    "measured_frames": 1000
+  },
+  "benchmarks": {
+    "baseline_etapa_1": {
+      "commit": "b9e059e",
+      "description": "Etapa 1 sanitization (open_bus fix, trace I/O disabled, audio mix early-return)",
+      "fps": 286.0,
+      "ms_per_frame": 3.496
+    },
+    "post_etapa_2": {
+      "commit": "15be8b9",
+      "description": "Etapa 2 (ZP/RAM inline fast-path, MMC3 zero-copy PRG pointer windows, boundary call deduplication)",
+      "fps": 360.064,
+      "ms_per_frame": 2.777,
+      "speedup_vs_baseline_pct": 25.9
+    },
+    "post_etapa_3": {
+      "commit": "2f865cd",
+      "description": "Etapa 3 (APU IEEE-754 LUTs, sweep_mute cache, O(1) frame sequencer, headless PCM bypass, --fast-apu)",
+      "fps": 720.3,
+      "ms_per_frame": 1.388,
+      "speedup_vs_baseline_pct": 151.9
+    },
+    "post_etapa_4": {
+      "commit": "4fbc9fc",
+      "description": "Etapa 4 (MMC3 CHR epoch O(1), widescreen direct strided render, inner loop idiv elimination, s_ws_epoch, smoothstep LUT, ppu_simulate_frame_minimal)",
+      "fps": 1213.124,
+      "ms_per_frame": 0.824,
+      "speedup_vs_baseline_pct": 324.2
+    }
+  },
+  "determinism_signatures_5950_frames": {
+    "frame_5600_framebuffer_crc32": {
+      "4_3": "09e481be",
+      "16_9": "78789194",
+      "wide_actors": "fa4d5431"
+    },
+    "simulation_state_crc": {
+      "final_frame_state_crc_4_3_and_16_9": "F5269A40",
+      "cumulative_state_crc_4_3_and_16_9": "182C58D8",
+      "wide_actors_final_state_crc": "07B09429",
+      "wide_actors_cumulative_state_crc": "E5DB50B4"
+    },
+    "column_oracle_match_pct": 99.8999
+  }
+}
