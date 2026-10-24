@@ -6,6 +6,14 @@ CFLAGS ?= -O2 -std=c11 -D_GNU_SOURCE \
           -Wno-implicit-function-declaration \
           -Wno-implicit-int
 
+# Selective LTO: applied only to RUNNER_SRCS and GAME_SRCS
+# to prevent linker RAM exhaustion on the 102 bank object files.
+LTO_FLAGS ?= -flto=auto
+PGO_FLAGS ?=
+
+CFLAGS_LTO   := $(CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
+CFLAGS_NOLTO := $(CFLAGS) $(PGO_FLAGS)
+
 INCLUDES := -I. \
             -Igenerated \
             -Inesrecomp/runner/include \
@@ -73,30 +81,70 @@ FULL_OBJ    := $(OBJ_DIR)/generated/kirby_full.o
 ALL_OBJS    := $(RUNNER_OBJS) $(GAME_OBJS) $(FULL_OBJ) $(BANK_OBJS)
 
 TARGET := kirby_recomp
+HEADLESS_TARGET := kirby_recomp_headless
 
-.PHONY: all clean
+# Headless build definitions (stubs only, no libSDL2 dependency)
+HEADLESS_SRCS := $(RUNNER_SRCS) $(GAME_SRCS) kirby_headless_stubs.c
+HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(FULL_OBJ) $(BANK_OBJS)
+CFLAGS_HEADLESS := $(CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
+HEADLESS_LIBS := -lm -lpthread
+
+.PHONY: all clean headless pgo
 
 all: $(TARGET)
 
 $(TARGET): $(ALL_OBJS)
-	@echo "Linking $@..."
-	@$(CC) $(ALL_OBJS) $(LIBS) -o $@
+	@echo "Linking $@ (Selective LTO: $(LTO_FLAGS))..."
+	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(ALL_OBJS) $(LIBS) -o $@
+	@echo "Build successful: $@"
+
+headless: $(HEADLESS_TARGET)
+
+$(HEADLESS_TARGET): $(HEADLESS_OBJS)
+	@echo "Linking $@ (Headless, no libSDL2)..."
+	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(HEADLESS_OBJS) $(HEADLESS_LIBS) -o $@
 	@echo "Build successful: $@"
 
 $(FULL_OBJ): generated/kirby_full.c
 	@mkdir -p $(dir $@)
 	@echo "Compiling $< (split-parts master)..."
-	@$(CC) $(CFLAGS) -DNESRECOMP_SPLIT_PARTS_EXTERNAL $(INCLUDES) -c $< -o $@
+	@$(CC) $(CFLAGS_NOLTO) -DNESRECOMP_SPLIT_PARTS_EXTERNAL $(INCLUDES) -c $< -o $@
 
-$(OBJ_DIR)/generated/%.o: generated/%.c
+$(OBJ_DIR)/generated/kirby_dispatch.o: generated/kirby_dispatch.c
+	@mkdir -p $(dir $@)
+	@echo "Compiling $< (with selective LTO)..."
+	@$(CC) $(CFLAGS_LTO) $(INCLUDES) -c $< -o $@
+
+$(OBJ_DIR)/generated/kirby_full_bank%.o: generated/kirby_full_bank%.c
 	@mkdir -p $(dir $@)
 	@echo "Compiling $<..."
-	@$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
+	@$(CC) $(CFLAGS_NOLTO) $(INCLUDES) -c $< -o $@
+
+$(OBJ_DIR)/headless/generated/kirby_dispatch.o: generated/kirby_dispatch.c
+	@mkdir -p $(dir $@)
+	@echo "Compiling $< (headless)..."
+	@$(CC) $(CFLAGS_HEADLESS) $(INCLUDES) -c $< -o $@
+
+$(OBJ_DIR)/headless/%.o: %.c
+	@mkdir -p $(dir $@)
+	@echo "Compiling $< (headless)..."
+	@$(CC) $(CFLAGS_HEADLESS) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
-	@echo "Compiling $<..."
-	@$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
+	@echo "Compiling $< (with selective LTO)..."
+	@$(CC) $(CFLAGS_LTO) $(INCLUDES) -c $< -o $@
+
+pgo:
+	@echo "=== PGO Stage 1: Compiling with profile generation ==="
+	@find $(OBJ_DIR) \( -name "*.o" -o -name "*.gcda" \) -delete 2>/dev/null || true
+	@$(MAKE) $(TARGET) PGO_FLAGS="-fprofile-generate"
+	@echo "=== PGO Stage 1: Running profile training (5,950 frames) ==="
+	./$(TARGET) --smoke 5950 --input scratch/vv_gameplay.inp
+	@echo "=== PGO Stage 2: Recompiling with profile data ==="
+	@find $(OBJ_DIR) -name "*.o" -delete
+	@$(MAKE) $(TARGET) PGO_FLAGS="-fprofile-use -fprofile-correction"
+	@echo "=== PGO build complete: $(TARGET) ==="
 
 clean:
-	rm -rf build $(TARGET)
+	rm -rf build $(TARGET) $(HEADLESS_TARGET)

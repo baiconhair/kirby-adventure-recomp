@@ -15,6 +15,8 @@
 /* Forward declarations of generated recompiled vectors */
 void func_RESET(void);
 void func_NMI(void);
+uint8_t runtime_get_ppu_fine_x(void);
+uint16_t runtime_get_ppu_t(void);
 
 const char *g_rom_path_for_extras = NULL;
 int         g_watchdog_triggered  = 0;
