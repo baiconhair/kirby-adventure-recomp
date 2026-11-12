@@ -14,7 +14,7 @@ Modo de Medição: `--benchmark 1000 --input scratch/vv_gameplay.inp` (Warmup: 3
 | **Baseline (Etapa 1)** | **286.0 FPS** | **3.496 ms** | *Baseline inicial* | `b9e059e` |
 | **Pós Etapa 2 (Sub 2.1, 2.2, 2.3)** | **360.1 FPS** | **2.777 ms** | **+25.9%** | `828ea97`, `8df567e`, `c5baead`, `15be8b9` |
 | **Pós Etapa 3 (Sub 3.1, 3.2, 3.3)** | **720.3 FPS** | **1.388 ms** | **+151.9%** | `72e0ed6`, `289b3e6`, `2f865cd` |
-| **Pós Etapa 4 (Sub 4.1, 4.2, 4.3, 4.4)** | **1213.1 FPS** | **0.824 ms** | **+324.2% (4.24x)** | `8e4f7ac`, `86e751d`, `f79886d`, `4fbc9fc` |
+| **Pós Etapa 4 (Sub 4.1, 4.2, 4.3, 4.4)** | **1213.1 FPS** (Headless) | **0.824 ms** | **+324.2% (4.24x)** | `8e4f7ac`, `86e751d`, `f79886d`, `4fbc9fc` |
 | **Pós Etapa 5 (Sub 5.1, 5.2, 5.3)** | **1376.3 FPS** (Headless) / **1139.1 FPS** (SDL) | **0.727 ms** / **0.878 ms** | **+381.2% (4.81x)** | `0472b49`, `9d5b168`, `0d57e35` |
 
 ### Detalhes das Otimizações Aplicadas (Etapas 1 a 5)

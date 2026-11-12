@@ -59,6 +59,9 @@ int SDL_main(int argc, char *argv[]) {
 extern void runner_set_linear_filter(int linear);
 extern void runner_set_aspect_mode(int mode);
 extern int  runner_get_aspect_mode(void);
+extern void runner_set_zoom_mode(int mode);
+extern int  runner_get_zoom_mode(void);
+extern void runtime_set_overclock_pct(int pct);
 extern void runner_pause_audio(int pause_on);
 extern void runner_savestate_slot_path(int slot, char *out, size_t out_len);
 extern int  runner_savestate_save_slot(int slot);
@@ -91,6 +94,7 @@ int kirby_android_should_quit(void) {
 enum AndroidCmdType {
     CMD_NONE = 0,
     CMD_SET_ASPECT,
+    CMD_SET_ZOOM,
     CMD_SET_OVERCLOCK,
     CMD_SET_WIDE_ACTORS,
     CMD_SET_SMOOTH_SPRITES,
@@ -147,21 +151,35 @@ static void kirby_android_drain_commands(void) {
         switch (cmd.type) {
             case CMD_SET_ASPECT:
                 runner_set_aspect_mode(cmd.arg1);
+                g_nes_config.aspect_mode = cmd.arg1;
+                g_nes_config.widescreen = (cmd.arg1 != 0) ? 1 : 0;
+                config_save(config_path());
+                break;
+            case CMD_SET_ZOOM:
+                runner_set_zoom_mode(cmd.arg1);
+                g_nes_config.zoom_mode = cmd.arg1;
+                config_save(config_path());
                 break;
             case CMD_SET_OVERCLOCK:
                 g_nes_config.no_slowdown = cmd.arg1 ? 1 : 0;
                 g_nes_config.overclock_pct = cmd.arg1 ? 100 : 0;
+                runtime_set_overclock_pct(cmd.arg1 ? 100 : 0);
+                config_save(config_path());
                 break;
             case CMD_SET_WIDE_ACTORS:
                 kirby_wide_actors_set_enabled(cmd.arg1);
                 g_nes_config.wide_actors = cmd.arg1 ? 1 : 0;
+                config_save(config_path());
                 break;
             case CMD_SET_SMOOTH_SPRITES:
                 kirby_sprite_interpolator_set_enabled(cmd.arg1);
                 g_nes_config.smooth_sprites = cmd.arg1 ? 1 : 0;
+                config_save(config_path());
                 break;
             case CMD_SET_LINEAR_FILTER:
                 runner_set_linear_filter(cmd.arg1);
+                g_nes_config.linear_filter = cmd.arg1 ? 1 : 0;
+                config_save(config_path());
                 break;
             case CMD_SAVESTATE_SAVE:
                 runner_savestate_save_slot(cmd.arg1);
@@ -241,6 +259,18 @@ JNIEXPORT jint JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetAspectMode(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return (jint)runner_get_aspect_mode();
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetZoomMode(JNIEnv *env, jclass clazz, jint mode) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_ZOOM, (int)mode, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetZoomMode(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)runner_get_zoom_mode();
 }
 
 JNIEXPORT void JNICALL

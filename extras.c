@@ -5,6 +5,8 @@
  */
 #include "game_extras.h"
 #include "nes_runtime.h"
+#include "nes_video.h"
+#include "mapper.h"
 #include "config.h"
 #include "apu.h"
 #include <SDL.h>
@@ -179,8 +181,6 @@ static void determinism_summary(void) {
 }
 
 static void read_config_enhancements(int *smooth_out, int *wide_actors_out) {
-    if (smooth_out) *smooth_out = 0;
-    if (wide_actors_out) *wide_actors_out = 0;
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
     if (!f) f = fopen("config.ini", "r");
@@ -264,18 +264,95 @@ void game_on_init(void) {
         }
     }
 
+    nes_video_set_zoom_mode((NesZoomMode)g_nes_config.zoom_mode);
+
     if (!s_cli_widescreen_set) {
         const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
         if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
             nes_video_set_aspect_mode(NES_ASPECT_16_9);
-        } else if (g_nes_config.widescreen) {
-#ifdef __ANDROID__
-            nes_video_set_aspect_mode(NES_ASPECT_FIT);
-#else
-            nes_video_set_aspect_mode(NES_ASPECT_16_9);
-#endif
+        } else {
+            nes_video_set_aspect_mode((NesAspectMode)g_nes_config.aspect_mode);
         }
     }
+}
+
+int game_compose_zoom_frame(const uint32_t *src, uint32_t *dst, int width, int *out_present_h) {
+    if (!src || !dst || !out_present_h) return 0;
+    int vis_h = nes_video_visible_height();
+    static float s_smooth_crop_y = 0.0f;
+    static int s_in_zoom_stage = 0;
+    static uint8_t s_last_room_id = 0;
+
+    if (vis_h >= 240) {
+        s_in_zoom_stage = 0;
+        return 0;
+    }
+
+    /* Gating conditions: strictly in-stage gameplay */
+    if (mapper_get_mirroring() != 3) { s_in_zoom_stage = 0; return 0; }
+    if (!(g_ppumask & 0x08)) { s_in_zoom_stage = 0; return 0; }
+    uint8_t num_screens = g_sram[0x67EE - 0x6000];
+    if (num_screens == 0 || num_screens > 32) { s_in_zoom_stage = 0; return 0; }
+    uint8_t room_id = g_ram[0x055E];
+    if (room_id == 0) { s_in_zoom_stage = 0; return 0; }
+
+    /* Determine Kirby's screen Y position from OAM slots 0..3 */
+    int kirby_active = 0;
+    int ky_min = 999, ky_max = -999;
+    for (int s = 0; s < 4; s++) {
+        uint8_t y = g_ppu_oam[s * 4 + 0];
+        if (y < 0xEF) {
+            int sy = (int)y + 1;
+            if (!kirby_active) {
+                kirby_active = 1;
+                ky_min = sy;
+                ky_max = sy + 16;
+            } else if (abs(sy - ky_min) <= 32) {
+                if (sy < ky_min) ky_min = sy;
+                if (sy + 16 > ky_max) ky_max = sy + 16;
+            }
+        }
+    }
+    int kirby_y = kirby_active ? (ky_min + ky_max) / 2 : 120;
+
+    extern int g_render_irq_scanline;
+    extern int g_render_irq_fired;
+    int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0) ? (g_render_irq_scanline + 1) : 184;
+    if (hud_split_y < 160 || hud_split_y > 192) hud_split_y = 184;
+
+    int play_vis_h = vis_h - 48;
+    int max_crop = hud_split_y - play_vis_h;
+    if (max_crop < 0) max_crop = 0;
+
+    int target_crop_y = max_crop;
+    if (kirby_active) {
+        if (kirby_y - target_crop_y < 44) {
+            target_crop_y = kirby_y - 44;
+            if (target_crop_y < 0) target_crop_y = 0;
+            if (target_crop_y > max_crop) target_crop_y = max_crop;
+        }
+    }
+
+    if (!s_in_zoom_stage || room_id != s_last_room_id) {
+        s_smooth_crop_y = (float)target_crop_y;
+        s_in_zoom_stage = 1;
+        s_last_room_id = room_id;
+    } else {
+        s_smooth_crop_y += ((float)target_crop_y - s_smooth_crop_y) * 0.25f;
+    }
+
+    int crop_y = (int)(s_smooth_crop_y + 0.5f);
+    if (crop_y < 0) crop_y = 0;
+    if (crop_y > max_crop) crop_y = max_crop;
+
+    /* Copy cropped playfield to top (vis_h - 48 rows) */
+    memcpy(dst, src + (size_t)crop_y * width, (size_t)width * play_vis_h * sizeof(uint32_t));
+
+    /* Copy HUD (48 rows: hud_split_y .. hud_split_y + 47) to bottom */
+    memcpy(dst + (size_t)play_vis_h * width, src + (size_t)hud_split_y * width, (size_t)width * 48 * sizeof(uint32_t));
+
+    *out_present_h = vis_h;
+    return 1;
 }
 
 void game_on_frame(uint64_t frame_count) {

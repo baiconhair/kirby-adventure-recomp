@@ -32,11 +32,10 @@ class TouchOverlayView @JvmOverloads constructor(
     var baseOpacity: Float = 0.85f
         set(value) {
             field = value.coerceIn(0.15f, 1.0f)
-            if (activePointers.isNotEmpty() || !isIdle) {
-                currentAlpha = field
-                targetAlpha = field
-                invalidate()
-            }
+            val a = if (isIdle && !isGamepadActive) (field / 2f) else field
+            currentAlpha = a
+            targetAlpha = a
+            invalidate()
         }
 
     private var currentAlpha: Float = baseOpacity

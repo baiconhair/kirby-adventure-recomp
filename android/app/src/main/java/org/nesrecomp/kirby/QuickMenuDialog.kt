@@ -22,6 +22,7 @@ class QuickMenuDialog(
 ) : Dialog(context) {
 
     private var aspectMode = KirbyBridge.nativeGetAspectMode()
+    private var zoomMode = KirbyBridge.nativeGetZoomMode()
     private var isOverclock = KirbyBridge.nativeGetOverclock()
     private var isWideActors = KirbyBridge.nativeGetWideActors()
     private var isSmoothSprites = KirbyBridge.nativeGetSmoothSprites()
@@ -33,6 +34,8 @@ class QuickMenuDialog(
 
     // UI References
     private lateinit var lblAspect: TextView
+    private lateinit var btnZoom: LinearLayout
+    private lateinit var lblZoom: TextView
     private lateinit var lblOverclock: TextView
     private lateinit var btnWideActors: LinearLayout
     private lateinit var lblWideActors: TextView
@@ -141,10 +144,10 @@ class QuickMenuDialog(
         val grid = GridLayout(context).apply {
             columnCount = 2
             rowCount = 3
-            setPadding(0, (8f * dp).toInt(), 0, (8f * dp).toInt())
+            setPadding(0, (6f * dp).toInt(), 0, (6f * dp).toInt())
         }
 
-        // 1. Formato de Tela
+        // 1. (0, 0) Formato de Tela
         val btnAspect = createOptionCard("Formato de Tela") {
             cycleAspect()
         }
@@ -156,7 +159,21 @@ class QuickMenuDialog(
         btnAspect.addView(lblAspect)
         grid.addView(btnAspect, createGridParam(0, 0))
 
-        // 2. Modo No-Slowdown
+        // 2. (0, 1) Zoom da Câmera
+        btnZoom = createOptionCard("Zoom da Câmera") {
+            if (aspectMode != KirbyBridge.ASPECT_STOCK) {
+                cycleZoom()
+            }
+        }
+        lblZoom = TextView(context).apply {
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        updateZoomLabel()
+        btnZoom.addView(lblZoom)
+        grid.addView(btnZoom, createGridParam(0, 1))
+
+        // 3. (1, 0) Modo No-Slowdown
         val btnOverclock = createOptionCard("Modo No-Slowdown") {
             isOverclock = !isOverclock
             KirbyBridge.nativeSetOverclock(isOverclock)
@@ -168,9 +185,9 @@ class QuickMenuDialog(
         }
         updateOverclockLabel()
         btnOverclock.addView(lblOverclock)
-        grid.addView(btnOverclock, createGridParam(0, 1))
+        grid.addView(btnOverclock, createGridParam(1, 0))
 
-        // 3. Wide Actors
+        // 4. (1, 1) Wide Actors
         btnWideActors = createOptionCard("Wide Actors") {
             if (aspectMode != KirbyBridge.ASPECT_STOCK) {
                 isWideActors = !isWideActors
@@ -184,9 +201,9 @@ class QuickMenuDialog(
         }
         updateWideActorsLabel()
         btnWideActors.addView(lblWideActors)
-        grid.addView(btnWideActors, createGridParam(1, 0))
+        grid.addView(btnWideActors, createGridParam(1, 1))
 
-        // 4. Smooth Sprites
+        // 5. (2, 0) Smooth Sprites
         val btnSmooth = createOptionCard("Smooth Sprites") {
             isSmoothSprites = !isSmoothSprites
             KirbyBridge.nativeSetSmoothSprites(isSmoothSprites)
@@ -198,9 +215,9 @@ class QuickMenuDialog(
         }
         updateSmoothSpritesLabel()
         btnSmooth.addView(lblSmoothSprites)
-        grid.addView(btnSmooth, createGridParam(1, 1))
+        grid.addView(btnSmooth, createGridParam(2, 0))
 
-        // 5. Filtro de Textura
+        // 6. (2, 1) Filtro de Textura
         val btnFilter = createOptionCard("Filtro de Textura") {
             isLinearFilter = !isLinearFilter
             KirbyBridge.nativeSetLinearFilter(isLinearFilter)
@@ -212,55 +229,70 @@ class QuickMenuDialog(
         }
         updateFilterLabel()
         btnFilter.addView(lblLinearFilter)
-        grid.addView(btnFilter, createGridParam(2, 0))
+        grid.addView(btnFilter, createGridParam(2, 1))
 
-        // 6. Opacidade Base Touch Slider
+        root.addView(grid)
+
+        // ==================== HORIZONTAL TOUCH OPACITY BAR ====================
         val opacityCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (8f * dp).toInt()
-            setPadding(pad, pad, pad, pad)
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val padH = (10f * dp).toInt()
+            val padV = (6f * dp).toInt()
+            setPadding(padH, padV, padH, padV)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#14FFFFFF"))
                 cornerRadius = 12f * dp
                 setStroke((1f * dp).toInt(), Color.parseColor("#1FFFFFFF"))
             }
-        }
-        val opacityTopRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                val m = (3f * dp).toInt()
+                setMargins(m, (2f * dp).toInt(), m, (6f * dp).toInt())
+            }
         }
         val lblOpTitle = TextView(context).apply {
-            text = "Opacidade Touch"
+            text = "Opacidade Touch:"
             textSize = 10f
             setTextColor(Color.parseColor("#9CA3AF"))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        opacityCard.addView(lblOpTitle)
+
         lblOpacityVal = TextView(context).apply {
             text = "${(overlayView.baseOpacity * 100).roundToInt()}%"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
+            minWidth = (36f * dp).toInt()
+            gravity = Gravity.END
         }
-        opacityTopRow.addView(lblOpTitle)
-        opacityTopRow.addView(lblOpacityVal)
-        opacityCard.addView(opacityTopRow)
 
         val seekBar = SeekBar(context).apply {
             max = 85 // 15% to 100%
             progress = ((overlayView.baseOpacity * 100).roundToInt() - 15).coerceIn(0, 85)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     val percent = progress + 15
                     lblOpacityVal.text = "$percent%"
                     overlayView.baseOpacity = percent / 100f
+                    if (fromUser) {
+                        val prefs = context.getSharedPreferences("kirby_prefs", Context.MODE_PRIVATE)
+                        prefs.edit().putFloat("touch_base_opacity", overlayView.baseOpacity).apply()
+                    }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    val prefs = context.getSharedPreferences("kirby_prefs", Context.MODE_PRIVATE)
+                    prefs.edit().putFloat("touch_base_opacity", overlayView.baseOpacity).apply()
+                }
             })
         }
         opacityCard.addView(seekBar)
-        grid.addView(opacityCard, createGridParam(2, 1))
-
-        root.addView(grid)
+        opacityCard.addView(lblOpacityVal)
+        root.addView(opacityCard)
 
         // Divider
         root.addView(createDivider())
@@ -443,7 +475,42 @@ class QuickMenuDialog(
             KirbyBridge.nativeSetWideActors(false)
         }
         updateAspectLabel()
+        updateZoomLabel()
         updateWideActorsLabel()
+    }
+
+    private fun cycleZoom() {
+        zoomMode = when (zoomMode) {
+            KirbyBridge.ZOOM_115 -> KirbyBridge.ZOOM_125
+            KirbyBridge.ZOOM_125 -> KirbyBridge.ZOOM_100
+            else -> KirbyBridge.ZOOM_115
+        }
+        KirbyBridge.nativeSetZoomMode(zoomMode)
+        updateZoomLabel()
+    }
+
+    private fun updateZoomLabel() {
+        if (aspectMode == KirbyBridge.ASPECT_STOCK) {
+            lblZoom.text = "Inativo (Requer Widescreen)"
+            lblZoom.setTextColor(Color.parseColor("#6B7280"))
+            btnZoom.alpha = 0.5f
+        } else {
+            btnZoom.alpha = 1.0f
+            when (zoomMode) {
+                KirbyBridge.ZOOM_115 -> {
+                    lblZoom.text = "Moderado (115%)"
+                    lblZoom.setTextColor(Color.parseColor("#34D399")) // Emerald
+                }
+                KirbyBridge.ZOOM_125 -> {
+                    lblZoom.text = "Próximo (125%)"
+                    lblZoom.setTextColor(Color.parseColor("#F472B6")) // Pink
+                }
+                else -> {
+                    lblZoom.text = "Original (100%)"
+                    lblZoom.setTextColor(Color.parseColor("#9CA3AF")) // Gray
+                }
+            }
+        }
     }
 
     private fun updateAspectLabel() {
@@ -492,20 +559,20 @@ class QuickMenuDialog(
 
     private fun updateSmoothSpritesLabel() {
         if (isSmoothSprites) {
-            lblSmoothSprites.text = "Ativo (Fade Suave)"
+            lblSmoothSprites.text = "Ativo (Fade Bordas)"
             lblSmoothSprites.setTextColor(Color.parseColor("#22D3EE")) // Cyan
         } else {
-            lblSmoothSprites.text = "Desativado (Padrão)"
+            lblSmoothSprites.text = "Desativado (Corte Seco)"
             lblSmoothSprites.setTextColor(Color.parseColor("#9CA3AF"))
         }
     }
 
     private fun updateFilterLabel() {
         if (isLinearFilter) {
-            lblLinearFilter.text = "Filtro Linear (Bilinear)"
+            lblLinearFilter.text = "Suave (Linear)"
             lblLinearFilter.setTextColor(Color.parseColor("#FBBF24"))
         } else {
-            lblLinearFilter.text = "Pixel Art (Nearest)"
+            lblLinearFilter.text = "Pixel Perfect (Nearest)"
             lblLinearFilter.setTextColor(Color.parseColor("#F472B6"))
         }
     }

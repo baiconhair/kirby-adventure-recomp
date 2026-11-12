@@ -14,11 +14,17 @@ object KirbyBridge {
     const val ASPECT_16_9: Int = 1  // 16:9 (426x240)
     const val ASPECT_FIT: Int = 4   // Fit (device full screen)
 
+    const val ZOOM_100: Int = 0 // 100% (240p)
+    const val ZOOM_115: Int = 1 // 115% (208p)
+    const val ZOOM_125: Int = 2 // 125% (192p)
+
     @JvmStatic external fun nativeSetTouchButtons(mask: Int)
     @JvmStatic external fun nativeTriggerStartTap()
     @JvmStatic external fun nativeSetMenuPaused(paused: Boolean)
     @JvmStatic external fun nativeSetAspectMode(mode: Int)
     @JvmStatic external fun nativeGetAspectMode(): Int
+    @JvmStatic external fun nativeSetZoomMode(mode: Int)
+    @JvmStatic external fun nativeGetZoomMode(): Int
     @JvmStatic external fun nativeSetOverclock(enabled: Boolean)
     @JvmStatic external fun nativeGetOverclock(): Boolean
     @JvmStatic external fun nativeSetWideActors(enabled: Boolean)

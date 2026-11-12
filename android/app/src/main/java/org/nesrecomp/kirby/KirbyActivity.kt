@@ -62,12 +62,16 @@ class KirbyActivity : SDLActivity() {
         }
         inputDeviceListener?.let { inputManager?.registerInputDeviceListener(it, null) }
 
+        val prefs = getSharedPreferences("kirby_prefs", Context.MODE_PRIVATE)
+        val savedOpacity = prefs.getFloat("touch_base_opacity", 0.55f)
+
         // Setup Touch Overlay
         touchOverlay = TouchOverlayView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            baseOpacity = savedOpacity
             onOpenQuickMenu = { showQuickMenu() }
         }
         mLayout.addView(touchOverlay)
