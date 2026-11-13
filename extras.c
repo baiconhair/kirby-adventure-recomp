@@ -180,7 +180,7 @@ static void determinism_summary(void) {
     printf("======================================\n\n");
 }
 
-static void read_config_enhancements(int *smooth_out, int *wide_actors_out) {
+static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
     if (!f) f = fopen("config.ini", "r");
@@ -220,6 +220,8 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out) {
                     *smooth_out = val;
                 } else if (strcmp(k, "WideActors") == 0 && wide_actors_out) {
                     *wide_actors_out = val;
+                } else if (strcmp(k, "CleanScrolling") == 0 && clean_scrolling_out) {
+                    *clean_scrolling_out = val;
                 } else if (strcmp(k, "FastApu") == 0) {
                     apu_set_fast_mode(val != 0);
                 }
@@ -232,6 +234,7 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out) {
 static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
 static int s_cli_wide_actors_set = 0;
+static int s_cli_clean_scrolling_set = 0;
 
 void game_on_init(void) {
     kirby_widescreen_init();
@@ -240,7 +243,8 @@ void game_on_init(void) {
 
     int cfg_smooth = g_nes_config.smooth_sprites;
     int cfg_wide_actors = g_nes_config.wide_actors;
-    read_config_enhancements(&cfg_smooth, &cfg_wide_actors);
+    int cfg_clean_scrolling = g_nes_config.clean_scrolling;
+    read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling);
 
     if (!s_cli_smooth_sprites_set) {
         const char *smooth_env = getenv("NESRECOMP_SMOOTH_SPRITES");
@@ -261,6 +265,17 @@ void game_on_init(void) {
             kirby_wide_actors_set_enabled(env_val);
         } else {
             kirby_wide_actors_set_enabled(cfg_wide_actors);
+        }
+    }
+
+    if (!s_cli_clean_scrolling_set) {
+        const char *cs_env = getenv("NESRECOMP_CLEAN_SCROLLING");
+        if (cs_env && *cs_env) {
+            int env_val = (strcasecmp(cs_env, "true") == 0 || strcmp(cs_env, "1") == 0 ||
+                           strcasecmp(cs_env, "yes") == 0 || strcasecmp(cs_env, "on") == 0);
+            kirby_clean_scrolling_set_enabled(env_val);
+        } else {
+            kirby_clean_scrolling_set_enabled(cfg_clean_scrolling);
         }
     }
 
@@ -515,6 +530,13 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_wide_actors_set = 1;
         return 1;
     }
+    if (strcmp(key, "--clean-scrolling") == 0) {
+        int en = (val && (strcmp(val, "0") == 0 || strcasecmp(val, "false") == 0 ||
+                          strcasecmp(val, "off") == 0 || strcasecmp(val, "no") == 0)) ? 0 : 1;
+        kirby_clean_scrolling_set_enabled(en);
+        s_cli_clean_scrolling_set = 1;
+        return 1;
+    }
     if (strcmp(key, "--fast-apu") == 0) {
         int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
         apu_set_fast_mode(en != 0);
@@ -527,6 +549,7 @@ const char *game_arg_usage(void) {
     return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --wide-actors [0|1]       Enable expanded simulation/culling window for actors\n"
+           "  --clean-scrolling [0|1]   Mitigate horizontal scrolling seam artifacts (default 1)\n"
            "  --fast-apu [0|1]          Enable sample-rate batching for APU audio synthesis\n"
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
