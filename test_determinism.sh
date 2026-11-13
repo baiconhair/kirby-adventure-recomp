@@ -30,7 +30,7 @@ fi
 
 echo "1. Verifying 4:3 baseline & capturing simulation state (5,950 frames)..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
-OUTPUT_43=$(./kirby_recomp --smoke 5950 --test-determinism --input "$INPUT_SCRIPT")
+OUTPUT_43=$(./kirby_recomp --smoke 5950 --clean-scrolling 0 --test-determinism --input "$INPUT_SCRIPT")
 HASH_5600_43=$(echo "$OUTPUT_43" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
 EXPECTED_5600_43="09e481be"
 
@@ -46,7 +46,7 @@ echo "      4:3 Final Frame State CRC: $STATE_FINAL_43 | Cumulative State CRC: $
 
 echo "2. Verifying 16:9 widescreen simulation determinism (Constraint 1)..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
-OUTPUT_WS=$(./kirby_recomp --smoke 5950 --widescreen --test-determinism --input "$INPUT_SCRIPT")
+OUTPUT_WS=$(./kirby_recomp --smoke 5950 --widescreen --clean-scrolling 0 --test-determinism --input "$INPUT_SCRIPT")
 HASH_5600_WS=$(echo "$OUTPUT_WS" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
 EXPECTED_5600_WS="78789194"
 
@@ -84,7 +84,7 @@ fi
 
 echo "4. Verifying WideActors simulation stability & culling..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
-OUTPUT_WA=$(./kirby_recomp --smoke 5950 --widescreen --wide-actors 1 --test-determinism --input "$INPUT_SCRIPT")
+OUTPUT_WA=$(./kirby_recomp --smoke 5950 --widescreen --clean-scrolling 0 --wide-actors 1 --test-determinism --input "$INPUT_SCRIPT")
 EXPECTED_5600_WA="fa4d5431"
 EXPECTED_FINAL_WA="07B09429"
 EXPECTED_CUM_WA="E5DB50B4"
@@ -103,6 +103,38 @@ if [ "$STATE_FINAL_WA" != "$EXPECTED_FINAL_WA" ] || [ "$STATE_CUM_WA" != "$EXPEC
 fi
 echo "      WideActors Final Frame State CRC: $STATE_FINAL_WA | Cumulative State CRC: $STATE_CUM_WA"
 echo "PASS: WideActors simulation verified successfully over 5,950 frames without desync!"
+
+echo "5. Verifying CleanScrolling (4:3 + 16:9) determinism..."
+if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
+OUTPUT_CS43=$(./kirby_recomp --smoke 5950 --clean-scrolling 1 --test-determinism --input "$INPUT_SCRIPT")
+HASH_5600_CS43=$(echo "$OUTPUT_CS43" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
+EXPECTED_5600_CS43="57992d45"
+if [ "$HASH_5600_CS43" != "$EXPECTED_5600_CS43" ]; then
+    echo "FAIL: CleanScrolling 4:3 frame 5600 hash mismatch! Expected $EXPECTED_5600_CS43, got $HASH_5600_CS43"
+    exit 1
+fi
+STATE_FINAL_CS43=$(echo "$OUTPUT_CS43" | grep "Final Frame State CRC:" | awk '{print $5}')
+STATE_CUM_CS43=$(echo "$OUTPUT_CS43" | grep "Cumulative State CRC:" | awk '{print $4}')
+if [ "$STATE_FINAL_CS43" != "$STATE_FINAL_43" ] || [ "$STATE_CUM_CS43" != "$STATE_CUM_43" ]; then
+    echo "FAIL: CleanScrolling 4:3 state CRC divergence! (Expected Final=$STATE_FINAL_43 Cum=$STATE_CUM_43, got Final=$STATE_FINAL_CS43 Cum=$STATE_CUM_CS43)"
+    exit 1
+fi
+
+if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
+OUTPUT_CS169=$(./kirby_recomp --smoke 5950 --widescreen --clean-scrolling 1 --test-determinism --input "$INPUT_SCRIPT")
+HASH_5600_CS169=$(echo "$OUTPUT_CS169" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
+EXPECTED_5600_CS169="78789194"
+if [ "$HASH_5600_CS169" != "$EXPECTED_5600_CS169" ]; then
+    echo "FAIL: CleanScrolling 16:9 frame 5600 hash mismatch! Expected $EXPECTED_5600_CS169, got $HASH_5600_CS169"
+    exit 1
+fi
+STATE_FINAL_CS169=$(echo "$OUTPUT_CS169" | grep "Final Frame State CRC:" | awk '{print $5}')
+STATE_CUM_CS169=$(echo "$OUTPUT_CS169" | grep "Cumulative State CRC:" | awk '{print $4}')
+if [ "$STATE_FINAL_CS169" != "$STATE_FINAL_43" ] || [ "$STATE_CUM_CS169" != "$STATE_CUM_43" ]; then
+    echo "FAIL: CleanScrolling 16:9 state CRC divergence! (Expected Final=$STATE_FINAL_43 Cum=$STATE_CUM_43, got Final=$STATE_FINAL_CS169 Cum=$STATE_CUM_CS169)"
+    exit 1
+fi
+echo "PASS: CleanScrolling (4:3 + 16:9) verified with 100% bit-exact simulation determinism!"
 
 echo "ALL VERIFICATION TESTS PASSED SUCCESSFULLY!"
 
