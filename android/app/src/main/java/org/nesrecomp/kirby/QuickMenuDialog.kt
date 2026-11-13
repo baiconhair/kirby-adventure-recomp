@@ -6,11 +6,14 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.*
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class QuickMenuDialog(
@@ -26,6 +29,8 @@ class QuickMenuDialog(
     private var isOverclock = KirbyBridge.nativeGetOverclock()
     private var isWideActors = KirbyBridge.nativeGetWideActors()
     private var isSmoothSprites = KirbyBridge.nativeGetSmoothSprites()
+    private var isCleanScrolling = KirbyBridge.nativeGetCleanScrolling()
+    private var spritesCarouselPage = 0 // 0 = Smooth Sprites, 1 = Clean Scrolling
     private var isLinearFilter = KirbyBridge.nativeGetLinearFilter()
     private var currentSlot = 1
     private var shouldUnpauseOnDismiss = true
@@ -39,7 +44,9 @@ class QuickMenuDialog(
     private lateinit var lblOverclock: TextView
     private lateinit var btnWideActors: LinearLayout
     private lateinit var lblWideActors: TextView
-    private lateinit var lblSmoothSprites: TextView
+    private lateinit var lblCarouselSubtitle: TextView
+    private lateinit var lblCarouselDots: TextView
+    private lateinit var lblCarouselValue: TextView
     private lateinit var lblLinearFilter: TextView
     private lateinit var lblOpacityVal: TextView
     private val slotButtons = mutableListOf<Button>()
@@ -203,19 +210,9 @@ class QuickMenuDialog(
         btnWideActors.addView(lblWideActors)
         grid.addView(btnWideActors, createGridParam(1, 1))
 
-        // 5. (2, 0) Smooth Sprites
-        val btnSmooth = createOptionCard("Smooth Sprites") {
-            isSmoothSprites = !isSmoothSprites
-            KirbyBridge.nativeSetSmoothSprites(isSmoothSprites)
-            updateSmoothSpritesLabel()
-        }
-        lblSmoothSprites = TextView(context).apply {
-            textSize = 11.5f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        updateSmoothSpritesLabel()
-        btnSmooth.addView(lblSmoothSprites)
-        grid.addView(btnSmooth, createGridParam(2, 0))
+        // 5. (2, 0) Smooth Sprites / Clean Scrolling Card Carousel
+        val btnCarousel = createEnhancementCarouselCard()
+        grid.addView(btnCarousel, createGridParam(2, 0))
 
         // 6. (2, 1) Filtro de Textura
         val btnFilter = createOptionCard("Filtro de Textura") {
@@ -420,6 +417,96 @@ class QuickMenuDialog(
         }
     }
 
+    private fun createEnhancementCarouselCard(): LinearLayout {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (8f * dp).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#14FFFFFF"))
+                cornerRadius = 12f * dp
+                setStroke((1f * dp).toInt(), Color.parseColor("#1FFFFFFF"))
+            }
+            isClickable = true
+            isFocusable = true
+        }
+
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        lblCarouselSubtitle = TextView(context).apply {
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#9CA3AF"))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        topRow.addView(lblCarouselSubtitle)
+
+        lblCarouselDots = TextView(context).apply {
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#9CA3AF"))
+            setPadding((6f * dp).toInt(), 0, (2f * dp).toInt(), 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { switchCarouselPage() }
+        }
+        topRow.addView(lblCarouselDots)
+        card.addView(topRow)
+
+        lblCarouselValue = TextView(context).apply {
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        card.addView(lblCarouselValue)
+
+        val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                toggleActiveCarouselOption()
+                return true
+            }
+
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                if (e1 == null) return false
+                val dx = e2.x - e1.x
+                val dy = e2.y - e1.y
+                if (abs(dx) > abs(dy) && abs(dx) > 16f * dp) {
+                    switchCarouselPage()
+                    return true
+                }
+                return false
+            }
+        })
+
+        card.setOnTouchListener { _, ev -> gestureDetector.onTouchEvent(ev) }
+        card.setOnClickListener { toggleActiveCarouselOption() }
+        updateCarouselCard()
+        return card
+    }
+
+    private fun switchCarouselPage() {
+        spritesCarouselPage = (spritesCarouselPage + 1) % 2
+        updateCarouselCard()
+    }
+
+    private fun toggleActiveCarouselOption() {
+        if (spritesCarouselPage == 0) {
+            isSmoothSprites = !isSmoothSprites
+            KirbyBridge.nativeSetSmoothSprites(isSmoothSprites)
+        } else {
+            isCleanScrolling = !isCleanScrolling
+            KirbyBridge.nativeSetCleanScrolling(isCleanScrolling)
+        }
+        updateCarouselCard()
+    }
+
     private fun createActionButton(textStr: String, textColorInt: Int, bgTintColor: Int, onClick: () -> Unit): Button {
         return Button(context).apply {
             text = textStr
@@ -557,13 +644,27 @@ class QuickMenuDialog(
         }
     }
 
-    private fun updateSmoothSpritesLabel() {
-        if (isSmoothSprites) {
-            lblSmoothSprites.text = "Ativo (Fade Bordas)"
-            lblSmoothSprites.setTextColor(Color.parseColor("#22D3EE")) // Cyan
+    private fun updateCarouselCard() {
+        if (spritesCarouselPage == 0) {
+            lblCarouselSubtitle.text = "Smooth Sprites"
+            lblCarouselDots.text = "‹ ●○ ›"
+            if (isSmoothSprites) {
+                lblCarouselValue.text = "Ativo (Fade Bordas)"
+                lblCarouselValue.setTextColor(Color.parseColor("#22D3EE")) // Cyan
+            } else {
+                lblCarouselValue.text = "Desativado (Corte Seco)"
+                lblCarouselValue.setTextColor(Color.parseColor("#9CA3AF"))
+            }
         } else {
-            lblSmoothSprites.text = "Desativado (Corte Seco)"
-            lblSmoothSprites.setTextColor(Color.parseColor("#9CA3AF"))
+            lblCarouselSubtitle.text = "Clean Scrolling"
+            lblCarouselDots.text = "‹ ○● ›"
+            if (isCleanScrolling) {
+                lblCarouselValue.text = "Ativo (Sem Artefatos)"
+                lblCarouselValue.setTextColor(Color.parseColor("#38BDF8")) // Sky Blue
+            } else {
+                lblCarouselValue.text = "Desativado (NES Stock)"
+                lblCarouselValue.setTextColor(Color.parseColor("#9CA3AF"))
+            }
         }
     }
 

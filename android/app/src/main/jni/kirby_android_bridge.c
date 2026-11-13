@@ -75,6 +75,8 @@ extern void kirby_wide_actors_set_enabled(int enabled);
 extern int  kirby_wide_actors_is_enabled(void);
 extern void kirby_sprite_interpolator_set_enabled(int enabled);
 extern int  kirby_sprite_interpolator_is_enabled(void);
+extern void kirby_clean_scrolling_set_enabled(int enabled);
+extern int  kirby_clean_scrolling_is_enabled(void);
 
 /* ---- Atomics for Lock-Free Button & Pause Sync ---- */
 static atomic_uint_least8_t g_android_touch_mask = 0;
@@ -98,6 +100,7 @@ enum AndroidCmdType {
     CMD_SET_OVERCLOCK,
     CMD_SET_WIDE_ACTORS,
     CMD_SET_SMOOTH_SPRITES,
+    CMD_SET_CLEAN_SCROLLING,
     CMD_SET_LINEAR_FILTER,
     CMD_SAVESTATE_SAVE,
     CMD_SAVESTATE_LOAD,
@@ -174,6 +177,11 @@ static void kirby_android_drain_commands(void) {
             case CMD_SET_SMOOTH_SPRITES:
                 kirby_sprite_interpolator_set_enabled(cmd.arg1);
                 g_nes_config.smooth_sprites = cmd.arg1 ? 1 : 0;
+                config_save(config_path());
+                break;
+            case CMD_SET_CLEAN_SCROLLING:
+                kirby_clean_scrolling_set_enabled(cmd.arg1);
+                g_nes_config.clean_scrolling = cmd.arg1 ? 1 : 0;
                 config_save(config_path());
                 break;
             case CMD_SET_LINEAR_FILTER:
@@ -307,6 +315,18 @@ JNIEXPORT jboolean JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetSmoothSprites(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return kirby_sprite_interpolator_is_enabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetCleanScrolling(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_CLEAN_SCROLLING, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetCleanScrolling(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return kirby_clean_scrolling_is_enabled() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL

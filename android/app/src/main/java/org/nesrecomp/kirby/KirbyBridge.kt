@@ -31,6 +31,8 @@ object KirbyBridge {
     @JvmStatic external fun nativeGetWideActors(): Boolean
     @JvmStatic external fun nativeSetSmoothSprites(enabled: Boolean)
     @JvmStatic external fun nativeGetSmoothSprites(): Boolean
+    @JvmStatic external fun nativeSetCleanScrolling(enabled: Boolean)
+    @JvmStatic external fun nativeGetCleanScrolling(): Boolean
     @JvmStatic external fun nativeSetLinearFilter(enabled: Boolean)
     @JvmStatic external fun nativeGetLinearFilter(): Boolean
     @JvmStatic external fun nativeSavestate(slot: Int, isSave: Boolean): Boolean
