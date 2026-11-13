@@ -343,7 +343,7 @@ Java_org_nesrecomp_kirby_KirbyBridge_nativeImportSrm(JNIEnv *env, jclass clazz, 
 JNIEXPORT void JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeFlushSram(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
-    runner_flush_sram();
+    queue_cmd(CMD_FLUSH_SRAM, 0, NULL);
 }
 
 JNIEXPORT jstring JNICALL

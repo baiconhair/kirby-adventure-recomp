@@ -155,7 +155,7 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
         if (cur_y_screen >= total_v_screens) continue;
 
         uint8_t row_off = g_sram[(0x676D + cur_y_screen - 0x6000) & 0x1FFF];
-        uint8_t screen_idx = target_screen + row_off;
+        int screen_idx = (int)target_screen + (int)row_off;
         if (screen_idx >= g_ram[0x057E]) continue;
 
         uint16_t ed_ptr = (uint16_t)g_ram[0xED] | ((uint16_t)g_ram[0xEE] << 8);

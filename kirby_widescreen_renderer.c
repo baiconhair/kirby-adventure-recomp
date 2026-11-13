@@ -152,6 +152,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     extern int g_render_irq_fired;
     extern uint8_t g_render_irq_ppuctrl_before;
     int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0) ? (g_render_irq_scanline + 1) : 184;
+    if (hud_split_y > out_h) hud_split_y = out_h;
     uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
 
     /* Universal background color */

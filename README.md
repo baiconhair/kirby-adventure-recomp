@@ -11,10 +11,14 @@ This project executes the game's actual 6502 code directly on the host CPU witho
 - **No CPU Emulation**: All 6502 instructions are statically recompiled to native C translation units.
 - **Accurate MMC3 Support**: Custom `$D805` trampoline (`TRAMP_MMC3_REGION`) with inline arguments, runtime bank switching, and indirect vector continuations.
 - **Modern Hardware Integration**:
-  - Full SDL2 rendering and audio.
+  - Full SDL2 rendering and audio (plus a headless build target with zero SDL2 dependency and an Android port).
   - Automatic gamepad support (Xbox, PlayStation, Nintendo Switch, generic USB controllers).
   - Battery-backed SRAM saving (`saves/kirbys_adventure_usa.srm`).
-- **High Performance**: Over 550 FPS uncapped execution on standard desktop CPUs with zero dispatch misses.
+- **Widescreen & Visual Enhancements**:
+  - **16:9 / 21:9 / Fit Widescreen** (`kirby_widescreen_renderer.c`) with bit-exact 4:3 simulation determinism and zoom modes (`100%` 240p, `115%` 208p, `125%` 192p).
+  - **WideActors** (`kirby_wide_actors.c`): Expanded actor spawning and culling window for widescreen lateral margins.
+  - **Smooth Sprites** (`kirby_sprite_interpolator.c`): Smooth fade-in/fade-out dissolve interpolation for sprite spawns and edge despawns.
+- **High Performance**: Over 550 FPS uncapped execution on standard desktop CPUs with zero dispatch misses, plus optional Fast APU audio batching and PGO builds.
 
 ---
 
@@ -39,6 +43,11 @@ This project executes the game's actual 6502 code directly on the host CPU witho
    ```bash
    make -j$(nproc)
    ```
+
+   Additional build targets:
+   - `make headless -j$(nproc)`: Builds `kirby_recomp_headless` without SDL2 dependencies.
+   - `make pgo`: Builds `kirby_recomp` with Profile-Guided Optimization.
+   - `make android`: Builds the Android debug APK (requires Android SDK/NDK configured via `android_env.sh`).
 
 ---
 
@@ -70,6 +79,11 @@ Keybindings can be customized in `keybinds.ini`.
 
 ## Verification & Benchmarks
 
+Run the full determinism & widescreen verification suite (4:3 baseline, 16:9 simulation determinism, column oracle, and WideActors):
+```bash
+./test_determinism.sh
+```
+
 Run a headless smoke test (600 frames):
 ```bash
 ./kirby_recomp "Kirby's Adventure (USA).nes" --smoke 600 --smoke-interval 60
@@ -83,6 +97,14 @@ Run an uncapped performance benchmark (1200 frames):
 ---
 
 ## Enhancements
+
+### Widescreen, WideActors & Smooth Sprites
+
+- **Widescreen**: `--widescreen [16:9|21:9|fit]` (default `16:9`) or `NESRECOMP_WIDESCREEN=1`.
+- **WideActors**: `--wide-actors [0|1]`, `NESRECOMP_WIDE_ACTORS=1`, or `WideActors = 1` under `[Enhancements]` in `config.ini`.
+- **Smooth Sprites**: `--smooth-sprites [0|1]`, `NESRECOMP_SMOOTH_SPRITES=1`, or `SmoothSprites = 1` under `[Enhancements]` in `config.ini`.
+- **Fast APU**: `--fast-apu [0|1]` or `FastApu = 1` under `[Audio]`/`[Enhancements]` in `config.ini` for sample-rate batched audio synthesis.
+- **Verification Flags**: `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.
 
 ### No-Slowdown Mode (CPU Overclock)
 
