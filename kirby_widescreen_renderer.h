@@ -13,4 +13,8 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
 /* Initializes the widescreen subsystem and registers the custom render hook. */
 void kirby_widescreen_init(void);
 
+/* Enable/disable mitigation for 16px horizontal scrolling seam artifacts. */
+void kirby_clean_scrolling_set_enabled(int enabled);
+int  kirby_clean_scrolling_is_enabled(void);
+
 #endif /* KIRBY_WIDESCREEN_RENDERER_H */

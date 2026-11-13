@@ -7,6 +7,16 @@
 #include <string.h>
 #include <stdio.h>
 
+static int s_clean_scrolling_enabled = 1;
+
+void kirby_clean_scrolling_set_enabled(int enabled) {
+    s_clean_scrolling_enabled = enabled ? 1 : 0;
+}
+
+int kirby_clean_scrolling_is_enabled(void) {
+    return s_clean_scrolling_enabled;
+}
+
 void kirby_widescreen_init(void) {
     if (!ppu_renderer_set_custom_render(kirby_widescreen_render, NULL)) {
         fprintf(stderr, "[KirbyWS] Custom renderer could not be installed (dot-PPU active)\n");
@@ -23,22 +33,21 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
                                             int native_x0, int hud_split_y,
                                             uint8_t ppuctrl, const uint8_t *chr,
                                             uint32_t bg_color,
-                                            int world_x, int total_world_width) {
+                                            int world_x, int total_world_width,
+                                            int left_over, int right_start_sx) {
     (void)out_h;
     (void)bg_color;
     int spr_tall = (ppuctrl & 0x20) != 0;
     int spr_height = spr_tall ? 16 : 8;
     int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
 
-    int spr_clip_over = (!(g_ppumask & 0x04)) ? 8 : 0;
-
     for (int s = 0; s < 64; s++) {
         uint8_t spr_y = g_ppu_oam[s * 4 + 0];
         if (spr_y >= 0xEF) continue;
         int screen_x = g_ws_oam_sidecar ? (int)g_oam_x16[s] : (int)g_ppu_oam[s * 4 + 3];
 
-        /* If entirely within vanilla viewport interior, native 4:3 frame already contains it */
-        if (screen_x >= spr_clip_over && screen_x <= 248) continue;
+        /* If entirely within native playfield interior, native pass already contains it */
+        if (screen_x >= left_over && screen_x + 7 < right_start_sx) continue;
 
         uint8_t spr_tile = g_ppu_oam[s * 4 + 1];
         uint8_t spr_attr = g_ppu_oam[s * 4 + 2];
@@ -77,12 +86,12 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
             for (int col = 0; col < 8; col++) {
                 int fx = native_x0 + screen_x + col;
 
-                /* Render pixels in widescreen margins and the leftmost 8px clipped by PPUMASK:
-                 * Left margin:  0 <= fx < native_x0 + spr_clip_over
-                 * Right margin: native_x0 + 256 <= fx < out_w
+                /* Render pixels in widescreen margins and reconstructed seam bands:
+                 * Left band:  0 <= fx < native_x0 + left_over
+                 * Right band: native_x0 + right_start_sx <= fx < out_w
                  */
-                int is_left_margin  = (fx >= 0 && fx < native_x0 + spr_clip_over);
-                int is_right_margin = (fx >= native_x0 + 256 && fx < out_w);
+                int is_left_margin  = (fx >= 0 && fx < native_x0 + left_over);
+                int is_right_margin = (fx >= native_x0 + right_start_sx && fx < out_w);
                 if (!is_left_margin && !is_right_margin) continue;
 
                 int wx_pixel = world_x + screen_x + col;
@@ -130,7 +139,8 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             int native_x0, const uint32_t *native,
                             void *user) {
     (void)user;
-    if (out_w <= 256 || out_h != 240) return 0;
+    if (out_h != 240) return 0;
+    if (out_w <= 256 && !s_clean_scrolling_enabled) return 0;
 
     /* Gating conditions: strictly in-stage gameplay */
     if (mapper_get_mirroring() != 3) return 0;
@@ -185,14 +195,20 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     int cached_tile_col = -1;
     int cached_screen_row = -1;
 
-    /* Render margins:
-     * Left margin:  [0 .. native_x0 - 1], plus up to native_x0 + 7 if leftmost 8px clipped by PPUMASK.
-     * Right margin: [native_x0 + 256 .. out_w - 1]
+    /* Render margins (and 16px horizontal seam bands when clean_scrolling is active):
+     * Left band:  [0 .. native_x0 + left_over - 1]
+     * Right band: [native_x0 + right_start_sx .. out_w - 1]
      */
     int clip_over = (!(g_ppumask & 0x02)) ? 8 : 0;
+    int left_over = s_clean_scrolling_enabled ? 16 : clip_over;
+    int right_start_sx = s_clean_scrolling_enabled ? 240 : 256;
+    int spr_clip_over = (!(g_ppumask & 0x04)) ? 8 : 0;
+    int spr_left_over = s_clean_scrolling_enabled ? 16 : spr_clip_over;
+    int base_wt_col = world_x >> 3;
+
     for (int margin = 0; margin < 2; margin++) {
-        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
-        int x_end   = (margin == 0) ? (native_x0 + clip_over) : out_w;
+        int x_start = (margin == 0) ? 0 : (native_x0 + right_start_sx);
+        int x_end   = (margin == 0) ? (native_x0 + left_over) : out_w;
 
         for (int fb_x = x_start; fb_x < x_end; fb_x++) {
             int sx = fb_x - native_x0;
@@ -215,7 +231,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             int sy = 0;
             int wy = world_y;
             while (sy < hud_split_y && wy < 0) {
-                if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
+                if (s_clean_scrolling_enabled || fb_x < native_x0 || fb_x >= native_x0 + 256) {
                     out[sy * out_w + fb_x] = bg_color;
                 }
                 sy++;
@@ -242,11 +258,23 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                     }
                 }
                 if (!col_valid) {
-                    if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
+                    if (s_clean_scrolling_enabled || fb_x < native_x0 || fb_x >= native_x0 + 256) {
                         out[sy * out_w + fb_x] = bg_color;
                     }
                 } else {
                     uint8_t tile_id = tiles[tr];
+                    if (s_clean_scrolling_enabled && tile_x > base_wt_col && tile_x < base_wt_col + 32) {
+                        int wy_abs = screen_row * 192 + local_wy;
+                        int tr_global = wy_abs >> 3;
+                        if (tr_global >= 0) {
+                            int nt_row = tr_global % 30;
+                            int phys_nt = (tr_global / 30) & 1;
+                            int nt_col = tile_x & 31;
+                            if (g_ppu_nt[phys_nt * 0x400 + nt_row * 32 + nt_col] == 0xFA) {
+                                tile_id = 0xFA;
+                            }
+                        }
+                    }
                     uint8_t pal_base = palettes[tr] & 3;
                     const uint32_t *colors = cached_pal_colors[pal_base];
 
@@ -259,7 +287,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                         s_bg_opaque[sy][fb_x] = s_ws_epoch;
                     }
 
-                    if (!(fb_x >= native_x0 && fb_x < native_x0 + 8 && ci == 0)) {
+                    if (s_clean_scrolling_enabled || !(fb_x >= native_x0 && fb_x < native_x0 + 8 && ci == 0)) {
                         out[sy * out_w + fb_x] = colors[ci];
                     }
                 }
@@ -271,19 +299,23 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                 }
             }
 
-            /* Black out HUD region in outer margins and in the blanked leftmost 8px of HUD */
-            for (int sy = hud_split_y; sy < out_h; sy++) {
-                out[sy * out_w + fb_x] = 0xFF000000;
+            /* Black out HUD region only in outer widescreen margins and blanked leftmost 8px */
+            if (out_w > 256 && (fb_x < native_x0 + clip_over || fb_x >= native_x0 + 256)) {
+                for (int sy = hud_split_y; sy < out_h; sy++) {
+                    out[sy * out_w + fb_x] = 0xFF000000;
+                }
             }
         }
     }
 
-    /* Render sprites falling into the lateral margins */
+    /* Render sprites falling into the lateral margins and reconstructed seam bands */
     render_widescreen_margin_sprites(out, out_w, out_h, native_x0, hud_split_y, ppuctrl, chr, bg_color,
-                                    world_x, total_world_width);
+                                     world_x, total_world_width, spr_left_over, right_start_sx);
 
-    /* Lingering screen-edge despawn ghost compositing pass */
-    kirby_sprite_interpolator_render_ghosts(out, out_w, out_h, native_x0);
+    /* Lingering screen-edge despawn ghost compositing pass (4:3 runs this in game_post_render) */
+    if (out_w > 256) {
+        kirby_sprite_interpolator_render_ghosts(out, out_w, out_h, native_x0);
+    }
 
     return 1; /* Frame rendered successfully */
 }
