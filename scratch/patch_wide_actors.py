@@ -17,6 +17,8 @@ meta_patched = 0
 cull_patched = 0
 d9dx_patched = 0
 b17_85c5_patched = 0
+b17_a043_patched = 0
+b17_859f_patched = 0
 stream_patched = 0
 room_init_patched = 0
 e9bb_patched = 0
@@ -246,14 +248,136 @@ for f in files:
     new_parts.append(content[pos:])
     content = "".join(new_parts)
 
+    # Ensure $A043 (Warp Star culling+init entrypoint) and $859F (VM culling helper) in bank17 are natively dispatched
+    if f.endswith("kirby_full_bank17_part00.c"):
+        if "void func_A043_b17(void)" not in content:
+            a044_sig = (
+                "void func_A044_b17(void) {\n"
+                "#ifdef RECOMP_STACK_TRACKING\n"
+                "    recomp_stack_push(\"func_A044_b17\");\n"
+                "#endif\n"
+                "label_A044:;"
+            )
+            a043_body = (
+                "static void func_A043_b17_body(int _entry) {\n"
+                "    switch (_entry) {\n"
+                "        case 0: goto label_A043;\n"
+                "        case 1: goto label_A044;\n"
+                "    }\n"
+                "label_A043:;\n"
+                "    /* $A043: 20 */ nes_instruction_boundary(0xA043, 6); { uint8_t _cbs = g_cpu.S; uint64_t _irq_epoch = runtime_get_interrupt_epoch(); g_rti_target = 0; g_rti_source = 0; g_rti_bank = -1; uint16_t _rp = 0xA045; g_ram[0x100 + g_cpu.S] = (uint8_t)(_rp >> 8); g_cpu.S--; g_ram[0x100 + g_cpu.S] = (uint8_t)_rp; g_cpu.S--; if (!nes_dispatch_call(0x85C5, 17)) g_cpu.S += 2;\n"
+                "if (!nes_jsr_stack_ok_after_call(_cbs, _irq_epoch)) {\n"
+                "#ifdef RECOMP_STACK_TRACKING\n"
+                "    bail_trace(0xA043, _cbs);\n"
+                "    recomp_stack_pop();\n"
+                "#endif\n"
+                "    return; } }\n"
+                "    goto label_A046;\n"
+                "label_A044:;"
+            )
+            if a044_sig in content:
+                content = content.replace(a044_sig, a043_body, 1)
+                wrapper = (
+                    "\nvoid func_A043_b17(void) {\n"
+                    "#ifdef RECOMP_STACK_TRACKING\n"
+                    "    recomp_stack_push(\"func_A043_b17\");\n"
+                    "#endif\n"
+                    "    func_A043_b17_body(0);\n"
+                    "#ifdef RECOMP_STACK_TRACKING\n"
+                    "    recomp_stack_pop();\n"
+                    "#endif\n"
+                    "}\n\n"
+                    "void func_A044_b17(void) {\n"
+                    "#ifdef RECOMP_STACK_TRACKING\n"
+                    "    recomp_stack_push(\"func_A044_b17\");\n"
+                    "#endif\n"
+                    "    func_A043_b17_body(1);\n"
+                    "#ifdef RECOMP_STACK_TRACKING\n"
+                    "    recomp_stack_pop();\n"
+                    "#endif\n"
+                    "}\n"
+                )
+                marker = "void func_A5C5_b17(void) {"
+                content = content.replace(marker, wrapper + "\n" + marker, 1)
+                b17_a043_patched += 1
+
+        if "void func_859F_b17(void)" not in content:
+            func_859f = (
+                "\nvoid func_859F_b17(void) {\n"
+                "#ifdef RECOMP_STACK_TRACKING\n"
+                "    recomp_stack_push(\"func_859F_b17\");\n"
+                "#endif\n"
+                "label_859F:;\n"
+                "    /* $859F: A0 */ nes_instruction_boundary(0x859F, 2); g_cpu.Y = 0x01; FLAG_NZ(g_cpu.Y);\n"
+                "label_85A1:;\n"
+                "    /* $85A1: B1 */ nes_instruction_boundary(0x85A1, 5); g_cpu.A = nes_read((nes_read16zp(0x1E) + g_cpu.Y) & 0xFFFF); FLAG_NZ(g_cpu.A);\n"
+                "label_85A3:;\n"
+                "    /* $85A3: AA */ nes_instruction_boundary(0x85A3, 2); g_cpu.X = g_cpu.A; FLAG_NZ(g_cpu.X);\n"
+                "label_85A4:;\n"
+                "    /* $85A4: C8 */ nes_instruction_boundary(0x85A4, 2); g_cpu.Y = (g_cpu.Y+1)&0xFF; FLAG_NZ(g_cpu.Y);\n"
+                "label_85A5:;\n"
+                "    /* $85A5: B1 */ nes_instruction_boundary(0x85A5, 5); g_cpu.A = nes_read((nes_read16zp(0x1E) + g_cpu.Y) & 0xFFFF); FLAG_NZ(g_cpu.A);\n"
+                "label_85A7:;\n"
+                "    /* $85A7: A8 */ nes_instruction_boundary(0x85A7, 2); g_cpu.Y = g_cpu.A; FLAG_NZ(g_cpu.Y);\n"
+                "label_85A8:;\n"
+                "    /* $85A8: 20 */ nes_instruction_boundary(0x85A8, 6); { uint8_t _cbs = g_cpu.S; uint64_t _irq_epoch = runtime_get_interrupt_epoch(); g_rti_target = 0; g_rti_source = 0; g_rti_bank = -1; uint16_t _rp = 0x85AA; g_ram[0x100 + g_cpu.S] = (uint8_t)(_rp >> 8); g_cpu.S--; g_ram[0x100 + g_cpu.S] = (uint8_t)_rp; g_cpu.S--; if (!nes_dispatch_call(0x85B0, 17)) g_cpu.S += 2;\n"
+                "if (!nes_jsr_stack_ok_after_call(_cbs, _irq_epoch)) {\n"
+                "#ifdef RECOMP_STACK_TRACKING\n"
+                "    bail_trace(0x85A8, _cbs);\n"
+                "    recomp_stack_pop();\n"
+                "#endif\n"
+                "    return; } }\n"
+                "label_85AB:;\n"
+                "    /* $85AB: A0 */ nes_instruction_boundary(0x85AB, 2); g_cpu.Y = 0x02; FLAG_NZ(g_cpu.Y);\n"
+                "label_85AD:;\n"
+                "    /* $85AD: 4C */ nes_instruction_boundary(0x85AD, 3); nes_cpu_instruction_boundary(0x8C9D, 2); call_by_address_tail(0x8C9D, 17); return;\n"
+                "}\n"
+            )
+            marker = "void func_85B0_b17(void) {"
+            content = content.replace(marker, func_859f + "\n" + marker, 1)
+            b17_859f_patched += 1
+
     if content != orig:
         with open(f, "w") as fp:
             fp.write(content)
+
+# Register missing bank17 dispatch entries cleanly in kirby_full_decls.h and kirby_dispatch.c
+decls_path = "generated/kirby_full_decls.h"
+with open(decls_path, "r") as fp:
+    d_txt = fp.read()
+d_orig = d_txt
+if "void func_A043_b17(void);" not in d_txt:
+    d_txt = d_txt.replace("void func_A044_b17(void);", "void func_A043_b17(void);\nvoid func_A044_b17(void);", 1)
+if "void func_859F_b17(void);" not in d_txt:
+    d_txt = d_txt.replace("void func_85AD_b17(void);", "void func_859F_b17(void);\nvoid func_85AD_b17(void);", 1)
+if d_txt != d_orig:
+    with open(decls_path, "w") as fp:
+        fp.write(d_txt)
+
+disp_path = "generated/kirby_dispatch.c"
+with open(disp_path, "r") as fp:
+    dp_txt = fp.read()
+dp_orig = dp_txt
+if "void func_A043_b17(void);" not in dp_txt:
+    dp_txt = dp_txt.replace("void func_A044_b17(void);", "void func_A043_b17(void);\nvoid func_A044_b17(void);", 1)
+if "void func_859F_b17(void);" not in dp_txt:
+    dp_txt = dp_txt.replace("void func_85AD_b17(void);", "void func_859F_b17(void);\nvoid func_85AD_b17(void);", 1)
+if "case 0xA043: func_A043_b17(); return 1;" not in dp_txt:
+    dp_txt = dp_txt.replace("        case 0xA044: func_A044_b17(); return 1;",
+                            "        case 0xA043: func_A043_b17(); return 1;\n        case 0xA044: func_A044_b17(); return 1;", 1)
+if "case 0x859F: func_859F_b17(); return 1;" not in dp_txt:
+    dp_txt = dp_txt.replace("        case 0x85AD: func_85AD_b17(); return 1;",
+                            "        case 0x859F: func_859F_b17(); return 1;\n        case 0x85AD: func_85AD_b17(); return 1;", 1)
+if dp_txt != dp_orig:
+    with open(disp_path, "w") as fp:
+        fp.write(dp_txt)
 
 print(f"Metasprites patched: {meta_patched}")
 print(f"Cullings patched: {cull_patched}")
 print(f"D9Dx cullings patched: {d9dx_patched}")
 print(f"Bank17 85C5 patched: {b17_85c5_patched}")
+print(f"Bank17 A043 dispatched: {b17_a043_patched}")
+print(f"Bank17 859F dispatched: {b17_859f_patched}")
 print(f"Streaming hooks patched: {stream_patched}")
 print(f"Room init hooks patched: {room_init_patched}")
 print(f"Native spawn filter patched: {e9bb_patched}")
