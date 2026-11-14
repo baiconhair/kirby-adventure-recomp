@@ -9,9 +9,14 @@ targets = {
     "DCA9": ("label_DCDD", "0x0303", "g_ws_shadow_0300_x16", 1),
 }
 
-files = sorted(glob.glob("generated/kirby_full_bank31_part*.c"))
+files = sorted(
+    glob.glob("generated/kirby_full_bank31_part*.c")
+    + glob.glob("generated/kirby_full_bank17_part*.c")
+)
 meta_patched = 0
 cull_patched = 0
+d9dx_patched = 0
+b17_85c5_patched = 0
 stream_patched = 0
 room_init_patched = 0
 e9bb_patched = 0
@@ -81,6 +86,81 @@ for f in files:
         after = content[m.end():m.end()+100]
         if "if (g_wide_actors_enabled)" not in after:
             new_parts.append(cull_repl(m))
+        else:
+            new_parts.append(m.group(1))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # Patch remaining bank31 D9xx culling entrypoints (D9D0, D9D2, D9D4, D9D8, D9DA, D9DC)
+    d9dx_pattern = (
+        r"(void func_D9D[0248AC]\(void\) \{\n"
+        r"(?:#ifdef RECOMP_STACK_TRACKING\n"
+        r"    recomp_stack_push\(\"func_D9D[0248AC]\"\);\n"
+        r"#endif\n)?"
+        r"label_D9D[0248AC]:;)"
+    )
+    def d9dx_repl(m):
+        global d9dx_patched
+        d9dx_patched += 1
+        indent = "    "
+        return (
+            f"{m.group(1)}\n"
+            f"{indent}if (g_wide_actors_enabled) {{\n"
+            f"{indent}    int pad_px = kirby_wide_actors_get_pad_px();\n"
+            f"{indent}    int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));\n"
+            f"{indent}    if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {{\n"
+            f"{indent}        maybe_trigger_vblank(2);\n"
+            f"{indent}        goto label_DA01;\n"
+            f"{indent}    }} else {{\n"
+            f"{indent}        maybe_trigger_vblank(1);\n"
+            f"{indent}        goto label_D9E0;\n"
+            f"{indent}    }}\n"
+            f"{indent}}}"
+        )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(d9dx_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end():m.end()+150]
+        if "if (g_wide_actors_enabled)" not in after:
+            new_parts.append(d9dx_repl(m))
+        else:
+            new_parts.append(m.group(1))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # Patch Warp Star / bank17 bounds check in func_85C5_b17 right after label_85C9 X load
+    b17_85c5_pattern = (
+        r"(label_85C9:;\n"
+        r"[ \t]*/\*\s*\$85C9:\s*A6\s*\*/\s*nes_instruction_boundary\(0x85C9,\s*3\);\s*g_cpu\.X = nes_read\(0x6E\);\s*FLAG_NZ\(g_cpu\.X\);)"
+    )
+    def b17_85c5_repl(m):
+        global b17_85c5_patched
+        b17_85c5_patched += 1
+        indent = "    "
+        return (
+            f"{m.group(1)}\n"
+            f"{indent}if (g_wide_actors_enabled) {{\n"
+            f"{indent}    int pad_px = kirby_wide_actors_get_pad_px();\n"
+            f"{indent}    uint16_t ax = ((uint16_t)nes_read((0x6086 + g_cpu.X) & 0xFFFF) << 8) | nes_read((0x6074 + g_cpu.X) & 0xFFFF);\n"
+            f"{indent}    uint16_t cam_x = ((uint16_t)nes_read(0xDE) << 8) | nes_read(0xDD);\n"
+            f"{indent}    int32_t dx = (int32_t)(int16_t)(ax - cam_x);\n"
+            f"{indent}    if (dx < -40 - pad_px || dx > 295 + pad_px) {{\n"
+            f"{indent}        goto label_860C;\n"
+            f"{indent}    }} else {{\n"
+            f"{indent}        goto label_85EF;\n"
+            f"{indent}    }}\n"
+            f"{indent}}}"
+        )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(b17_85c5_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end():m.end()+150]
+        if "if (g_wide_actors_enabled)" not in after:
+            new_parts.append(b17_85c5_repl(m))
         else:
             new_parts.append(m.group(1))
         pos = m.end()
@@ -172,6 +252,8 @@ for f in files:
 
 print(f"Metasprites patched: {meta_patched}")
 print(f"Cullings patched: {cull_patched}")
+print(f"D9Dx cullings patched: {d9dx_patched}")
+print(f"Bank17 85C5 patched: {b17_85c5_patched}")
 print(f"Streaming hooks patched: {stream_patched}")
 print(f"Room init hooks patched: {room_init_patched}")
 print(f"Native spawn filter patched: {e9bb_patched}")
