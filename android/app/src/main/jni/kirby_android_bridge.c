@@ -77,6 +77,10 @@ extern void kirby_sprite_interpolator_set_enabled(int enabled);
 extern int  kirby_sprite_interpolator_is_enabled(void);
 extern void kirby_clean_scrolling_set_enabled(int enabled);
 extern int  kirby_clean_scrolling_is_enabled(void);
+extern void kirby_widescreen_set_expand_hud(int enabled);
+extern int  kirby_widescreen_is_expand_hud(void);
+extern void kirby_widescreen_set_oob_style(int style);
+extern int  kirby_widescreen_get_oob_style(void);
 
 /* ---- Atomics for Lock-Free Button & Pause Sync ---- */
 static atomic_uint_least8_t g_android_touch_mask = 0;
@@ -101,6 +105,8 @@ enum AndroidCmdType {
     CMD_SET_WIDE_ACTORS,
     CMD_SET_SMOOTH_SPRITES,
     CMD_SET_CLEAN_SCROLLING,
+    CMD_SET_EXPAND_HUD,
+    CMD_SET_MARGIN_STYLE,
     CMD_SET_LINEAR_FILTER,
     CMD_SAVESTATE_SAVE,
     CMD_SAVESTATE_LOAD,
@@ -182,6 +188,16 @@ static void kirby_android_drain_commands(void) {
             case CMD_SET_CLEAN_SCROLLING:
                 kirby_clean_scrolling_set_enabled(cmd.arg1);
                 g_nes_config.clean_scrolling = cmd.arg1 ? 1 : 0;
+                config_save(config_path());
+                break;
+            case CMD_SET_EXPAND_HUD:
+                kirby_widescreen_set_expand_hud(cmd.arg1);
+                g_nes_config.expand_hud = cmd.arg1 ? 1 : 0;
+                config_save(config_path());
+                break;
+            case CMD_SET_MARGIN_STYLE:
+                kirby_widescreen_set_oob_style(cmd.arg1);
+                g_nes_config.margin_style = kirby_widescreen_get_oob_style();
                 config_save(config_path());
                 break;
             case CMD_SET_LINEAR_FILTER:
@@ -327,6 +343,30 @@ JNIEXPORT jboolean JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetCleanScrolling(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return kirby_clean_scrolling_is_enabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetExpandHud(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_EXPAND_HUD, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetExpandHud(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return kirby_widescreen_is_expand_hud() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetMarginStyle(JNIEnv *env, jclass clazz, jint style) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_MARGIN_STYLE, (int)style, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetMarginStyle(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)kirby_widescreen_get_oob_style();
 }
 
 JNIEXPORT void JNICALL

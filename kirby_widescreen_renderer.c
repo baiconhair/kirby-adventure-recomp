@@ -5,9 +5,13 @@
 #include "nes_video.h"
 #include "mapper.h"
 #include <string.h>
+#include <strings.h>
+#include <stdlib.h>
 #include <stdio.h>
 
 static int s_clean_scrolling_enabled = 1;
+static int s_expand_hud_enabled = 1;
+static int s_oob_style = KIRBY_OOB_STYLE_FADE;
 
 void kirby_clean_scrolling_set_enabled(int enabled) {
     s_clean_scrolling_enabled = enabled ? 1 : 0;
@@ -15,6 +19,113 @@ void kirby_clean_scrolling_set_enabled(int enabled) {
 
 int kirby_clean_scrolling_is_enabled(void) {
     return s_clean_scrolling_enabled;
+}
+
+void kirby_widescreen_set_expand_hud(int enabled) {
+    s_expand_hud_enabled = enabled ? 1 : 0;
+}
+
+int kirby_widescreen_is_expand_hud(void) {
+    return s_expand_hud_enabled;
+}
+
+void kirby_widescreen_set_oob_style(int style) {
+    if (style < 0 || style >= KIRBY_OOB_STYLE_COUNT) {
+        style = KIRBY_OOB_STYLE_OFF;
+    }
+    s_oob_style = style;
+}
+
+int kirby_widescreen_get_oob_style(void) {
+    return s_oob_style;
+}
+
+const char *kirby_widescreen_oob_style_name(int style) {
+    switch (style) {
+    case KIRBY_OOB_STYLE_OFF:        return "Off (black margins)";
+    case KIRBY_OOB_STYLE_FADE:       return "Gradual shadow fade";
+    case KIRBY_OOB_STYLE_BORDER:     return "Boundary divider + dim";
+    case KIRBY_OOB_STYLE_DESAT_TINT: return "Desaturate + sky tint";
+    case KIRBY_OOB_STYLE_RAW:        return "Raw repeat (no effect)";
+    default:                         return "Unknown";
+    }
+}
+
+int kirby_widescreen_parse_oob_style(const char *val, int *out_style) {
+    if (!val || !*val || !out_style) return 0;
+    if (strcasecmp(val, "off") == 0 || strcasecmp(val, "black") == 0 || strcasecmp(val, "none") == 0) {
+        *out_style = KIRBY_OOB_STYLE_OFF;
+        return 1;
+    }
+    if (strcasecmp(val, "fade") == 0) {
+        *out_style = KIRBY_OOB_STYLE_FADE;
+        return 1;
+    }
+    if (strcasecmp(val, "border") == 0 || strcasecmp(val, "divider") == 0) {
+        *out_style = KIRBY_OOB_STYLE_BORDER;
+        return 1;
+    }
+    if (strcasecmp(val, "mist") == 0 || strcasecmp(val, "tint") == 0 || strcasecmp(val, "desat") == 0) {
+        *out_style = KIRBY_OOB_STYLE_DESAT_TINT;
+        return 1;
+    }
+    if (strcasecmp(val, "raw") == 0 || strcasecmp(val, "repeat") == 0) {
+        *out_style = KIRBY_OOB_STYLE_RAW;
+        return 1;
+    }
+    char *end = NULL;
+    long v = strtol(val, &end, 10);
+    if (end != val && *end == '\0' && v >= 0 && v < KIRBY_OOB_STYLE_COUNT) {
+        *out_style = (int)v;
+        return 1;
+    }
+    return 0;
+}
+
+static inline uint32_t apply_oob_style(uint32_t c, uint32_t bg_color, int oob_dist, int style) {
+    if (style == KIRBY_OOB_STYLE_OFF || style == KIRBY_OOB_STYLE_RAW || oob_dist <= 0) {
+        return c;
+    }
+
+    uint32_t r = (c >> 16) & 0xFFu;
+    uint32_t g = (c >> 8) & 0xFFu;
+    uint32_t b = c & 0xFFu;
+
+    if (style == KIRBY_OOB_STYLE_FADE) {
+        /* Smoothstep (3u^2 - 2u^3) over 16px down to ~90% dark opacity (~10% brightness) */
+        int t = (oob_dist > 16) ? 16 : oob_dist;
+        int fade = (t * t * (24 - t) * 230) / (8 * 256);
+        int scale = 256 - fade;
+        r = (r * (uint32_t)scale) >> 8;
+        g = (g * (uint32_t)scale) >> 8;
+        b = (b * (uint32_t)scale) >> 8;
+    } else if (style == KIRBY_OOB_STYLE_BORDER) {
+        int scale;
+        if (oob_dist == 1)      scale = 80;   /* Crisp boundary edge */
+        else if (oob_dist == 2) scale = 140;  /* 1px feather */
+        else                    scale = 192;  /* Subtle 75% dim outside */
+        r = (r * (uint32_t)scale) >> 8;
+        g = (g * (uint32_t)scale) >> 8;
+        b = (b * (uint32_t)scale) >> 8;
+    } else if (style == KIRBY_OOB_STYLE_DESAT_TINT) {
+        if (c == bg_color) {
+            return c; /* Keep sky seamless */
+        }
+        /* Desaturate 60% toward luminance, then blend 45% toward sky color */
+        uint32_t lum = (r * 77u + g * 150u + b * 29u) >> 8;
+        r = (r * 102u + lum * 154u) >> 8;
+        g = (g * 102u + lum * 154u) >> 8;
+        b = (b * 102u + lum * 154u) >> 8;
+
+        uint32_t br = (bg_color >> 16) & 0xFFu;
+        uint32_t bg = (bg_color >> 8) & 0xFFu;
+        uint32_t bb = bg_color & 0xFFu;
+        r = (r * 140u + br * 116u) >> 8;
+        g = (g * 140u + bg * 116u) >> 8;
+        b = (b * 140u + bb * 116u) >> 8;
+    }
+
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
 void kirby_widescreen_init(void) {
@@ -200,8 +311,23 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
      * Right band: [native_x0 + right_start_sx .. out_w - 1]
      */
     int clip_over = (!(g_ppumask & 0x02)) ? 8 : 0;
+    int active_oob_style = (out_w > 256) ? s_oob_style : KIRBY_OOB_STYLE_OFF;
+    int use_inset = (out_w > 256 &&
+                     active_oob_style != KIRBY_OOB_STYLE_OFF &&
+                     active_oob_style != KIRBY_OOB_STYLE_RAW);
+    int left_inset = use_inset ? 8 : 0;
+    int right_inset = use_inset ? 8 : 0;
     int left_over = s_clean_scrolling_enabled ? 16 : clip_over;
     int right_start_sx = s_clean_scrolling_enabled ? 240 : 256;
+    if (left_inset > 0 && world_x < left_inset && left_over < left_inset - world_x) {
+        left_over = left_inset - world_x;
+    }
+    if (right_inset > 0 && world_x + 256 > total_world_width - right_inset) {
+        int need_sx = (total_world_width - right_inset) - world_x;
+        if (need_sx < 256 && right_start_sx > need_sx) {
+            right_start_sx = need_sx;
+        }
+    }
     int spr_clip_over = (!(g_ppumask & 0x04)) ? 8 : 0;
     int spr_left_over = s_clean_scrolling_enabled ? 16 : spr_clip_over;
     int base_wt_col = world_x >> 3;
@@ -213,23 +339,39 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
         for (int fb_x = x_start; fb_x < x_end; fb_x++) {
             int sx = fb_x - native_x0;
             int wx_pixel = (int)world_x + sx;
-            int is_oob = 0;
+            int is_oob_repeat = 0;
+            int oob_dist = 0;
 
-            /* Repeat the 16px edge block when outside world bounds in widescreen margins */
+            /* Handle out-of-bounds world pixels in widescreen margins */
             if (wx_pixel < 0 || wx_pixel >= total_world_width) {
                 if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
-                    is_oob = 1;
+                    if (active_oob_style == KIRBY_OOB_STYLE_OFF) {
+                        for (int sy = 0; sy < hud_split_y; sy++) {
+                            out[sy * out_w + fb_x] = 0xFF000000u;
+                        }
+                        goto fill_hud_margin;
+                    }
+                    is_oob_repeat = 1;
                     if (wx_pixel < 0) {
+                        oob_dist = left_inset - wx_pixel;
                         int rem = wx_pixel % 16;
                         if (rem < 0) rem += 16;
                         wx_pixel = rem;
                     } else {
+                        oob_dist = wx_pixel - (total_world_width - right_inset) + 1;
                         wx_pixel = total_world_width - 16 + ((wx_pixel - total_world_width) % 16);
                     }
                 } else {
                     goto fill_hud_margin;
                 }
+            } else if (left_inset > 0 && wx_pixel < left_inset) {
+                oob_dist = left_inset - wx_pixel;
+            } else if (right_inset > 0 && wx_pixel >= total_world_width - right_inset) {
+                oob_dist = wx_pixel - (total_world_width - right_inset) + 1;
             }
+
+            int oob_style = (oob_dist > 0) ? active_oob_style : KIRBY_OOB_STYLE_RAW;
+            uint32_t col_bg_color = (oob_dist > 0) ? apply_oob_style(bg_color, bg_color, oob_dist, oob_style) : bg_color;
 
             int tile_x = wx_pixel >> 3;
             int pixel_in_tile = wx_pixel & 7;
@@ -239,7 +381,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             int wy = world_y;
             while (sy < hud_split_y && wy < 0) {
                 if (s_clean_scrolling_enabled || fb_x < native_x0 || fb_x >= native_x0 + 256) {
-                    out[sy * out_w + fb_x] = bg_color;
+                    out[sy * out_w + fb_x] = col_bg_color;
                 }
                 sy++;
                 wy++;
@@ -266,11 +408,11 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                 }
                 if (!col_valid) {
                     if (s_clean_scrolling_enabled || fb_x < native_x0 || fb_x >= native_x0 + 256) {
-                        out[sy * out_w + fb_x] = bg_color;
+                        out[sy * out_w + fb_x] = col_bg_color;
                     }
                 } else {
                     uint8_t tile_id = tiles[tr];
-                    if (!is_oob && s_clean_scrolling_enabled && tile_x > base_wt_col && tile_x < base_wt_col + 32) {
+                    if (!is_oob_repeat && s_clean_scrolling_enabled && tile_x > base_wt_col && tile_x < base_wt_col + 32) {
                         int wy_abs = screen_row * 192 + local_wy;
                         int tr_global = wy_abs >> 3;
                         if (tr_global >= 0) {
@@ -295,7 +437,11 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                     }
 
                     if (s_clean_scrolling_enabled || !(fb_x >= native_x0 && fb_x < native_x0 + 8 && ci == 0)) {
-                        out[sy * out_w + fb_x] = colors[ci];
+                        uint32_t px = colors[ci];
+                        if (oob_dist > 0) {
+                            px = apply_oob_style(px, bg_color, oob_dist, oob_style);
+                        }
+                        out[sy * out_w + fb_x] = px;
                     }
                 }
 
@@ -307,12 +453,18 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             }
 
         fill_hud_margin:
-            /* Extend HUD border horizontally into outer widescreen margins and blanked leftmost 8px */
+            /* Extend HUD border horizontally (or black out) in outer widescreen margins and blanked leftmost 8px */
             if (out_w > 256 && (fb_x < native_x0 + clip_over || fb_x >= native_x0 + 256)) {
-                int src_x = (fb_x < native_x0 + clip_over) ? (native_x0 + clip_over) : (native_x0 + 255);
-                if (src_x >= 0 && src_x < out_w) {
+                if (s_expand_hud_enabled) {
+                    int src_x = (fb_x < native_x0 + clip_over) ? (native_x0 + clip_over) : (native_x0 + 255);
+                    if (src_x >= 0 && src_x < out_w) {
+                        for (int sy = hud_split_y; sy < out_h; sy++) {
+                            out[sy * out_w + fb_x] = out[sy * out_w + src_x];
+                        }
+                    }
+                } else {
                     for (int sy = hud_split_y; sy < out_h; sy++) {
-                        out[sy * out_w + fb_x] = out[sy * out_w + src_x];
+                        out[sy * out_w + fb_x] = 0xFF000000u;
                     }
                 }
             }

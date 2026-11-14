@@ -28,6 +28,9 @@ class QuickMenuDialog(
     private var zoomMode = KirbyBridge.nativeGetZoomMode()
     private var isOverclock = KirbyBridge.nativeGetOverclock()
     private var isWideActors = KirbyBridge.nativeGetWideActors()
+    private var isExpandHud = KirbyBridge.nativeGetExpandHud()
+    private var marginStyle = KirbyBridge.nativeGetMarginStyle()
+    private var widescreenCarouselPage = 0 // 0 = Wide Actors, 1 = Expansão de HUD, 2 = Bordas do Mapa
     private var isSmoothSprites = KirbyBridge.nativeGetSmoothSprites()
     private var isCleanScrolling = KirbyBridge.nativeGetCleanScrolling()
     private var spritesCarouselPage = 0 // 0 = Smooth Sprites, 1 = Clean Scrolling
@@ -37,16 +40,20 @@ class QuickMenuDialog(
 
     private val dp = context.resources.displayMetrics.density
 
+    private class CarouselViews(
+        val card: LinearLayout,
+        val lblSubtitle: TextView,
+        val lblDots: TextView,
+        val lblValue: TextView
+    )
+
     // UI References
     private lateinit var lblAspect: TextView
     private lateinit var btnZoom: LinearLayout
     private lateinit var lblZoom: TextView
     private lateinit var lblOverclock: TextView
-    private lateinit var btnWideActors: LinearLayout
-    private lateinit var lblWideActors: TextView
-    private lateinit var lblCarouselSubtitle: TextView
-    private lateinit var lblCarouselDots: TextView
-    private lateinit var lblCarouselValue: TextView
+    private lateinit var wsCarousel: CarouselViews
+    private lateinit var spritesCarousel: CarouselViews
     private lateinit var lblLinearFilter: TextView
     private lateinit var lblOpacityVal: TextView
     private val slotButtons = mutableListOf<Button>()
@@ -194,25 +201,21 @@ class QuickMenuDialog(
         btnOverclock.addView(lblOverclock)
         grid.addView(btnOverclock, createGridParam(1, 0))
 
-        // 4. (1, 1) Wide Actors
-        btnWideActors = createOptionCard("Wide Actors") {
-            if (aspectMode != KirbyBridge.ASPECT_STOCK) {
-                isWideActors = !isWideActors
-                KirbyBridge.nativeSetWideActors(isWideActors)
-                updateWideActorsLabel()
-            }
-        }
-        lblWideActors = TextView(context).apply {
-            textSize = 11.5f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        updateWideActorsLabel()
-        btnWideActors.addView(lblWideActors)
-        grid.addView(btnWideActors, createGridParam(1, 1))
+        // 4. (1, 1) Widescreen Extras Carousel (Wide Actors / Expansão de HUD / Bordas do Mapa)
+        wsCarousel = createCarouselCard(
+            onSwitchPage = { step -> switchWidescreenCarouselPage(step) },
+            onActivate = { toggleActiveWidescreenOption() }
+        )
+        updateWidescreenCarouselCard()
+        grid.addView(wsCarousel.card, createGridParam(1, 1))
 
         // 5. (2, 0) Smooth Sprites / Clean Scrolling Card Carousel
-        val btnCarousel = createEnhancementCarouselCard()
-        grid.addView(btnCarousel, createGridParam(2, 0))
+        spritesCarousel = createCarouselCard(
+            onSwitchPage = { _ -> switchCarouselPage() },
+            onActivate = { toggleActiveCarouselOption() }
+        )
+        updateCarouselCard()
+        grid.addView(spritesCarousel.card, createGridParam(2, 0))
 
         // 6. (2, 1) Filtro de Textura
         val btnFilter = createOptionCard("Filtro de Textura") {
@@ -417,7 +420,10 @@ class QuickMenuDialog(
         }
     }
 
-    private fun createEnhancementCarouselCard(): LinearLayout {
+    private fun createCarouselCard(
+        onSwitchPage: (Int) -> Unit,
+        onActivate: () -> Unit
+    ): CarouselViews {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             val pad = (8f * dp).toInt()
@@ -436,35 +442,35 @@ class QuickMenuDialog(
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        lblCarouselSubtitle = TextView(context).apply {
+        val lblSubtitle = TextView(context).apply {
             textSize = 9.5f
             setTextColor(Color.parseColor("#9CA3AF"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        topRow.addView(lblCarouselSubtitle)
+        topRow.addView(lblSubtitle)
 
-        lblCarouselDots = TextView(context).apply {
+        val lblDots = TextView(context).apply {
             textSize = 9.5f
             setTextColor(Color.parseColor("#9CA3AF"))
             setPadding((6f * dp).toInt(), 0, (2f * dp).toInt(), 0)
             isClickable = true
             isFocusable = true
-            setOnClickListener { switchCarouselPage() }
+            setOnClickListener { onSwitchPage(1) }
         }
-        topRow.addView(lblCarouselDots)
+        topRow.addView(lblDots)
         card.addView(topRow)
 
-        lblCarouselValue = TextView(context).apply {
+        val lblValue = TextView(context).apply {
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
         }
-        card.addView(lblCarouselValue)
+        card.addView(lblValue)
 
         val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
 
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                toggleActiveCarouselOption()
+                onActivate()
                 return true
             }
 
@@ -478,7 +484,7 @@ class QuickMenuDialog(
                 val dx = e2.x - e1.x
                 val dy = e2.y - e1.y
                 if (abs(dx) > abs(dy) && abs(dx) > 16f * dp) {
-                    switchCarouselPage()
+                    onSwitchPage(if (dx < 0f) 1 else -1)
                     return true
                 }
                 return false
@@ -486,9 +492,32 @@ class QuickMenuDialog(
         })
 
         card.setOnTouchListener { _, ev -> gestureDetector.onTouchEvent(ev) }
-        card.setOnClickListener { toggleActiveCarouselOption() }
-        updateCarouselCard()
-        return card
+        card.setOnClickListener { onActivate() }
+        return CarouselViews(card, lblSubtitle, lblDots, lblValue)
+    }
+
+    private fun switchWidescreenCarouselPage(step: Int) {
+        widescreenCarouselPage = (widescreenCarouselPage + step + 3) % 3
+        updateWidescreenCarouselCard()
+    }
+
+    private fun toggleActiveWidescreenOption() {
+        if (aspectMode == KirbyBridge.ASPECT_STOCK) return
+        when (widescreenCarouselPage) {
+            0 -> {
+                isWideActors = !isWideActors
+                KirbyBridge.nativeSetWideActors(isWideActors)
+            }
+            1 -> {
+                isExpandHud = !isExpandHud
+                KirbyBridge.nativeSetExpandHud(isExpandHud)
+            }
+            else -> {
+                marginStyle = (marginStyle + 1) % 5
+                KirbyBridge.nativeSetMarginStyle(marginStyle)
+            }
+        }
+        updateWidescreenCarouselCard()
     }
 
     private fun switchCarouselPage() {
@@ -563,7 +592,7 @@ class QuickMenuDialog(
         }
         updateAspectLabel()
         updateZoomLabel()
-        updateWideActorsLabel()
+        updateWidescreenCarouselCard()
     }
 
     private fun cycleZoom() {
@@ -627,43 +656,93 @@ class QuickMenuDialog(
         }
     }
 
-    private fun updateWideActorsLabel() {
-        if (aspectMode == KirbyBridge.ASPECT_STOCK) {
-            lblWideActors.text = "Inativo (Requer Widescreen)"
-            lblWideActors.setTextColor(Color.parseColor("#6B7280"))
-            btnWideActors.alpha = 0.5f
-        } else {
-            btnWideActors.alpha = 1.0f
-            if (isWideActors) {
-                lblWideActors.text = "Ativo (Spawning Margens)"
-                lblWideActors.setTextColor(Color.parseColor("#C084FC")) // Purple
-            } else {
-                lblWideActors.text = "Desativado (Margens Stock)"
-                lblWideActors.setTextColor(Color.parseColor("#9CA3AF"))
+    private fun updateWidescreenCarouselCard() {
+        val isStock = (aspectMode == KirbyBridge.ASPECT_STOCK)
+        wsCarousel.card.alpha = if (isStock) 0.5f else 1.0f
+
+        when (widescreenCarouselPage) {
+            0 -> {
+                wsCarousel.lblSubtitle.text = "Wide Actors"
+                wsCarousel.lblDots.text = "‹ ●○○ ›"
+                if (isStock) {
+                    wsCarousel.lblValue.text = "Inativo (Requer Widescreen)"
+                    wsCarousel.lblValue.setTextColor(Color.parseColor("#6B7280"))
+                } else if (isWideActors) {
+                    wsCarousel.lblValue.text = "Ativo (Spawning Margens)"
+                    wsCarousel.lblValue.setTextColor(Color.parseColor("#C084FC")) // Purple
+                } else {
+                    wsCarousel.lblValue.text = "Desativado (Margens Stock)"
+                    wsCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            1 -> {
+                wsCarousel.lblSubtitle.text = "Expansão de HUD"
+                wsCarousel.lblDots.text = "‹ ○●○ ›"
+                if (isStock) {
+                    wsCarousel.lblValue.text = "Inativo (Requer Widescreen)"
+                    wsCarousel.lblValue.setTextColor(Color.parseColor("#6B7280"))
+                } else if (isExpandHud) {
+                    wsCarousel.lblValue.text = "Ativo (HUD Estendido)"
+                    wsCarousel.lblValue.setTextColor(Color.parseColor("#FBBF24")) // Amber
+                } else {
+                    wsCarousel.lblValue.text = "Desativado (Preto)"
+                    wsCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            else -> {
+                wsCarousel.lblSubtitle.text = "Bordas do Mapa"
+                wsCarousel.lblDots.text = "‹ ○○● ›"
+                if (isStock) {
+                    wsCarousel.lblValue.text = "Inativo (Requer Widescreen)"
+                    wsCarousel.lblValue.setTextColor(Color.parseColor("#6B7280"))
+                } else {
+                    when (marginStyle) {
+                        KirbyBridge.MARGIN_FADE -> {
+                            wsCarousel.lblValue.text = "Fade 90% (Suave)"
+                            wsCarousel.lblValue.setTextColor(Color.parseColor("#34D399")) // Emerald
+                        }
+                        KirbyBridge.MARGIN_BORDER -> {
+                            wsCarousel.lblValue.text = "Divisória + Sombra"
+                            wsCarousel.lblValue.setTextColor(Color.parseColor("#60A5FA")) // Blue
+                        }
+                        KirbyBridge.MARGIN_MIST -> {
+                            wsCarousel.lblValue.text = "Névoa (Dessaturado)"
+                            wsCarousel.lblValue.setTextColor(Color.parseColor("#A78BFA")) // Violet
+                        }
+                        KirbyBridge.MARGIN_RAW -> {
+                            wsCarousel.lblValue.text = "Puro (Repetição 16px)"
+                            wsCarousel.lblValue.setTextColor(Color.parseColor("#F472B6")) // Pink
+                        }
+                        else -> {
+                            wsCarousel.lblValue.text = "Desativado (Preto)"
+                            wsCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                        }
+                    }
+                }
             }
         }
     }
 
     private fun updateCarouselCard() {
         if (spritesCarouselPage == 0) {
-            lblCarouselSubtitle.text = "Smooth Sprites"
-            lblCarouselDots.text = "‹ ●○ ›"
+            spritesCarousel.lblSubtitle.text = "Smooth Sprites"
+            spritesCarousel.lblDots.text = "‹ ●○ ›"
             if (isSmoothSprites) {
-                lblCarouselValue.text = "Ativo (Fade Bordas)"
-                lblCarouselValue.setTextColor(Color.parseColor("#22D3EE")) // Cyan
+                spritesCarousel.lblValue.text = "Ativo (Fade Bordas)"
+                spritesCarousel.lblValue.setTextColor(Color.parseColor("#22D3EE")) // Cyan
             } else {
-                lblCarouselValue.text = "Desativado (Corte Seco)"
-                lblCarouselValue.setTextColor(Color.parseColor("#9CA3AF"))
+                spritesCarousel.lblValue.text = "Desativado (Corte Seco)"
+                spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
             }
         } else {
-            lblCarouselSubtitle.text = "Clean Scrolling"
-            lblCarouselDots.text = "‹ ○● ›"
+            spritesCarousel.lblSubtitle.text = "Clean Scrolling"
+            spritesCarousel.lblDots.text = "‹ ○● ›"
             if (isCleanScrolling) {
-                lblCarouselValue.text = "Ativo (Sem Artefatos)"
-                lblCarouselValue.setTextColor(Color.parseColor("#38BDF8")) // Sky Blue
+                spritesCarousel.lblValue.text = "Ativo (Sem Artefatos)"
+                spritesCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8")) // Sky Blue
             } else {
-                lblCarouselValue.text = "Desativado (NES Stock)"
-                lblCarouselValue.setTextColor(Color.parseColor("#9CA3AF"))
+                spritesCarousel.lblValue.text = "Desativado (NES Stock)"
+                spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
             }
         }
     }

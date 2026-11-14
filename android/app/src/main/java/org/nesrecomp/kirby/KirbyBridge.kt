@@ -18,6 +18,12 @@ object KirbyBridge {
     const val ZOOM_115: Int = 1 // 115% (208p)
     const val ZOOM_125: Int = 2 // 125% (192p)
 
+    const val MARGIN_OFF: Int = 0    // Black margins outside world bounds
+    const val MARGIN_FADE: Int = 1   // Gradual 90% dark fade
+    const val MARGIN_BORDER: Int = 2 // Boundary divider + dim
+    const val MARGIN_MIST: Int = 3   // Desaturate + sky tint
+    const val MARGIN_RAW: Int = 4    // Raw 16px edge repeat
+
     @JvmStatic external fun nativeSetTouchButtons(mask: Int)
     @JvmStatic external fun nativeTriggerStartTap()
     @JvmStatic external fun nativeSetMenuPaused(paused: Boolean)
@@ -33,6 +39,10 @@ object KirbyBridge {
     @JvmStatic external fun nativeGetSmoothSprites(): Boolean
     @JvmStatic external fun nativeSetCleanScrolling(enabled: Boolean)
     @JvmStatic external fun nativeGetCleanScrolling(): Boolean
+    @JvmStatic external fun nativeSetExpandHud(enabled: Boolean)
+    @JvmStatic external fun nativeGetExpandHud(): Boolean
+    @JvmStatic external fun nativeSetMarginStyle(style: Int)
+    @JvmStatic external fun nativeGetMarginStyle(): Int
     @JvmStatic external fun nativeSetLinearFilter(enabled: Boolean)
     @JvmStatic external fun nativeGetLinearFilter(): Boolean
     @JvmStatic external fun nativeSavestate(slot: Int, isSave: Boolean): Boolean

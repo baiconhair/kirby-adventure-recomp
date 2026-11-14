@@ -180,7 +180,21 @@ static void determinism_summary(void) {
     printf("======================================\n\n");
 }
 
-static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out) {
+static int parse_bool_str(const char *v, int default_val) {
+    if (!v || !*v) return default_val;
+    if (strcasecmp(v, "true") == 0 || strcasecmp(v, "yes") == 0 ||
+        strcasecmp(v, "on") == 0 || strcmp(v, "1") == 0) {
+        return 1;
+    }
+    if (strcasecmp(v, "false") == 0 || strcasecmp(v, "no") == 0 ||
+        strcasecmp(v, "off") == 0 || strcmp(v, "0") == 0) {
+        return 0;
+    }
+    return atoi(v) ? 1 : 0;
+}
+
+static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out,
+                                     int *expand_hud_out, int *margin_style_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
     if (!f) f = fopen("config.ini", "r");
@@ -206,22 +220,20 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                 while (end > k && (*end == ' ' || *end == '\t')) *end-- = '\0';
                 char *vend = v + strlen(v) - 1;
                 while (vend > v && (*vend == ' ' || *vend == '\t' || *vend == '\r' || *vend == '\n')) *vend-- = '\0';
-                int val = 0;
-                if (strcasecmp(v, "true") == 0 || strcasecmp(v, "yes") == 0 ||
-                    strcasecmp(v, "on") == 0 || strcmp(v, "1") == 0) {
-                    val = 1;
-                } else if (strcasecmp(v, "false") == 0 || strcasecmp(v, "no") == 0 ||
-                           strcasecmp(v, "off") == 0 || strcmp(v, "0") == 0) {
-                    val = 0;
-                } else {
-                    val = atoi(v);
-                }
+                int val = parse_bool_str(v, 0);
                 if (strcmp(k, "SmoothSprites") == 0 && smooth_out) {
                     *smooth_out = val;
                 } else if (strcmp(k, "WideActors") == 0 && wide_actors_out) {
                     *wide_actors_out = val;
                 } else if (strcmp(k, "CleanScrolling") == 0 && clean_scrolling_out) {
                     *clean_scrolling_out = val;
+                } else if (strcmp(k, "ExpandHud") == 0 && expand_hud_out) {
+                    *expand_hud_out = val;
+                } else if (strcmp(k, "MarginStyle") == 0 && margin_style_out) {
+                    int parsed = 0;
+                    if (kirby_widescreen_parse_oob_style(v, &parsed)) {
+                        *margin_style_out = parsed;
+                    }
                 } else if (strcmp(k, "FastApu") == 0) {
                     apu_set_fast_mode(val != 0);
                 }
@@ -235,6 +247,8 @@ static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
 static int s_cli_wide_actors_set = 0;
 static int s_cli_clean_scrolling_set = 0;
+static int s_cli_expand_hud_set = 0;
+static int s_cli_margin_style_set = 0;
 
 void game_on_init(void) {
     kirby_widescreen_init();
@@ -244,39 +258,44 @@ void game_on_init(void) {
     int cfg_smooth = g_nes_config.smooth_sprites;
     int cfg_wide_actors = g_nes_config.wide_actors;
     int cfg_clean_scrolling = g_nes_config.clean_scrolling;
-    read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling);
+    int cfg_expand_hud = g_nes_config.expand_hud;
+    int cfg_margin_style = g_nes_config.margin_style;
+    read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling,
+                             &cfg_expand_hud, &cfg_margin_style);
 
     if (!s_cli_smooth_sprites_set) {
         const char *smooth_env = getenv("NESRECOMP_SMOOTH_SPRITES");
-        if (smooth_env && *smooth_env) {
-            int env_val = (strcasecmp(smooth_env, "true") == 0 || strcmp(smooth_env, "1") == 0 ||
-                           strcasecmp(smooth_env, "yes") == 0 || strcasecmp(smooth_env, "on") == 0);
-            kirby_sprite_interpolator_set_enabled(env_val);
-        } else {
-            kirby_sprite_interpolator_set_enabled(cfg_smooth);
-        }
+        kirby_sprite_interpolator_set_enabled((smooth_env && *smooth_env)
+            ? parse_bool_str(smooth_env, cfg_smooth) : cfg_smooth);
     }
 
     if (!s_cli_wide_actors_set) {
         const char *wa_env = getenv("NESRECOMP_WIDE_ACTORS");
-        if (wa_env && *wa_env) {
-            int env_val = (strcasecmp(wa_env, "true") == 0 || strcmp(wa_env, "1") == 0 ||
-                           strcasecmp(wa_env, "yes") == 0 || strcasecmp(wa_env, "on") == 0);
-            kirby_wide_actors_set_enabled(env_val);
-        } else {
-            kirby_wide_actors_set_enabled(cfg_wide_actors);
-        }
+        kirby_wide_actors_set_enabled((wa_env && *wa_env)
+            ? parse_bool_str(wa_env, cfg_wide_actors) : cfg_wide_actors);
     }
 
     if (!s_cli_clean_scrolling_set) {
         const char *cs_env = getenv("NESRECOMP_CLEAN_SCROLLING");
-        if (cs_env && *cs_env) {
-            int env_val = (strcasecmp(cs_env, "true") == 0 || strcmp(cs_env, "1") == 0 ||
-                           strcasecmp(cs_env, "yes") == 0 || strcasecmp(cs_env, "on") == 0);
-            kirby_clean_scrolling_set_enabled(env_val);
-        } else {
-            kirby_clean_scrolling_set_enabled(cfg_clean_scrolling);
+        kirby_clean_scrolling_set_enabled((cs_env && *cs_env)
+            ? parse_bool_str(cs_env, cfg_clean_scrolling) : cfg_clean_scrolling);
+    }
+
+    if (!s_cli_expand_hud_set) {
+        const char *eh_env = getenv("NESRECOMP_EXPAND_HUD");
+        int v = (eh_env && *eh_env) ? parse_bool_str(eh_env, cfg_expand_hud) : cfg_expand_hud;
+        kirby_widescreen_set_expand_hud(v);
+        g_nes_config.expand_hud = v ? 1 : 0;
+    }
+
+    if (!s_cli_margin_style_set) {
+        const char *ms_env = getenv("NESRECOMP_MARGIN_STYLE");
+        int style = cfg_margin_style;
+        if (ms_env && *ms_env) {
+            kirby_widescreen_parse_oob_style(ms_env, &style);
         }
+        kirby_widescreen_set_oob_style(style);
+        g_nes_config.margin_style = kirby_widescreen_get_oob_style();
     }
 
     nes_video_set_zoom_mode((NesZoomMode)g_nes_config.zoom_mode);
@@ -372,6 +391,31 @@ int game_compose_zoom_frame(const uint32_t *src, uint32_t *dst, int width, int *
 
 void game_on_frame(uint64_t frame_count) {
     (void)frame_count;
+#if !defined(NESRECOMP_HEADLESS) || !NESRECOMP_HEADLESS
+    static Uint8 s_prev_m_key = 0;
+    static Uint8 s_prev_h_key = 0;
+    int numkeys = 0;
+    const Uint8 *keys = SDL_GetKeyboardState(&numkeys);
+    Uint8 cur_m = (keys && SDL_SCANCODE_M < numkeys) ? keys[SDL_SCANCODE_M] : 0;
+    Uint8 cur_h = (keys && SDL_SCANCODE_H < numkeys) ? keys[SDL_SCANCODE_H] : 0;
+    if (cur_m && !s_prev_m_key) {
+        int next = (kirby_widescreen_get_oob_style() + 1) % KIRBY_OOB_STYLE_COUNT;
+        kirby_widescreen_set_oob_style(next);
+        g_nes_config.margin_style = next;
+        config_save(config_path());
+        fprintf(stderr, "[KirbyWS] Out-of-bounds margin style: %d (%s)\n",
+                next, kirby_widescreen_oob_style_name(next));
+    }
+    if (cur_h && !s_prev_h_key) {
+        int next = !kirby_widescreen_is_expand_hud();
+        kirby_widescreen_set_expand_hud(next);
+        g_nes_config.expand_hud = next;
+        config_save(config_path());
+        fprintf(stderr, "[KirbyWS] HUD lateral expansion: %s\n", next ? "ON" : "OFF (black)");
+    }
+    s_prev_m_key = cur_m;
+    s_prev_h_key = cur_h;
+#endif
 }
 
 extern void runner_screenshot(const char *path);
@@ -531,10 +575,24 @@ int game_handle_arg(const char *key, const char *val) {
         return 1;
     }
     if (strcmp(key, "--clean-scrolling") == 0) {
-        int en = (val && (strcmp(val, "0") == 0 || strcasecmp(val, "false") == 0 ||
-                          strcasecmp(val, "off") == 0 || strcasecmp(val, "no") == 0)) ? 0 : 1;
+        int en = parse_bool_str(val, 1);
         kirby_clean_scrolling_set_enabled(en);
         s_cli_clean_scrolling_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--expand-hud") == 0) {
+        int en = parse_bool_str(val, 1);
+        kirby_widescreen_set_expand_hud(en);
+        g_nes_config.expand_hud = en;
+        s_cli_expand_hud_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--margin-style") == 0) {
+        int style = KIRBY_OOB_STYLE_FADE;
+        if (!val || !kirby_widescreen_parse_oob_style(val, &style)) return 0;
+        kirby_widescreen_set_oob_style(style);
+        g_nes_config.margin_style = style;
+        s_cli_margin_style_set = 1;
         return 1;
     }
     if (strcmp(key, "--fast-apu") == 0) {
@@ -550,6 +608,8 @@ const char *game_arg_usage(void) {
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --wide-actors [0|1]       Enable expanded simulation/culling window for actors\n"
            "  --clean-scrolling [0|1]   Mitigate horizontal scrolling seam artifacts (default 1)\n"
+           "  --expand-hud [0|1]        Extend HUD border into widescreen margins (default 1)\n"
+           "  --margin-style <mode>     Out-of-bounds margin fill (off|fade|border|mist|raw or 0..4)\n"
            "  --fast-apu [0|1]          Enable sample-rate batching for APU audio synthesis\n"
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
