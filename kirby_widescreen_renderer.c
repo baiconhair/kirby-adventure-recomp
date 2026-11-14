@@ -213,15 +213,22 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
         for (int fb_x = x_start; fb_x < x_end; fb_x++) {
             int sx = fb_x - native_x0;
             int wx_pixel = (int)world_x + sx;
+            int is_oob = 0;
 
-            /* Out-of-bounds pixels in margins are black (0xFF000000) */
+            /* Repeat the 16px edge block when outside world bounds in widescreen margins */
             if (wx_pixel < 0 || wx_pixel >= total_world_width) {
                 if (fb_x < native_x0 || fb_x >= native_x0 + 256) {
-                    for (int sy = 0; sy < out_h; sy++) {
-                        out[sy * out_w + fb_x] = 0xFF000000;
+                    is_oob = 1;
+                    if (wx_pixel < 0) {
+                        int rem = wx_pixel % 16;
+                        if (rem < 0) rem += 16;
+                        wx_pixel = rem;
+                    } else {
+                        wx_pixel = total_world_width - 16 + ((wx_pixel - total_world_width) % 16);
                     }
+                } else {
+                    goto fill_hud_margin;
                 }
-                continue;
             }
 
             int tile_x = wx_pixel >> 3;
@@ -263,7 +270,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                     }
                 } else {
                     uint8_t tile_id = tiles[tr];
-                    if (s_clean_scrolling_enabled && tile_x > base_wt_col && tile_x < base_wt_col + 32) {
+                    if (!is_oob && s_clean_scrolling_enabled && tile_x > base_wt_col && tile_x < base_wt_col + 32) {
                         int wy_abs = screen_row * 192 + local_wy;
                         int tr_global = wy_abs >> 3;
                         if (tr_global >= 0) {
@@ -299,10 +306,14 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                 }
             }
 
-            /* Black out HUD region only in outer widescreen margins and blanked leftmost 8px */
+        fill_hud_margin:
+            /* Extend HUD border horizontally into outer widescreen margins and blanked leftmost 8px */
             if (out_w > 256 && (fb_x < native_x0 + clip_over || fb_x >= native_x0 + 256)) {
-                for (int sy = hud_split_y; sy < out_h; sy++) {
-                    out[sy * out_w + fb_x] = 0xFF000000;
+                int src_x = (fb_x < native_x0 + clip_over) ? (native_x0 + clip_over) : (native_x0 + 255);
+                if (src_x >= 0 && src_x < out_w) {
+                    for (int sy = hud_split_y; sy < out_h; sy++) {
+                        out[sy * out_w + fb_x] = out[sy * out_w + src_x];
+                    }
                 }
             }
         }
