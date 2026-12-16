@@ -42,4 +42,7 @@ int         kirby_widescreen_get_oob_style(void);
 const char *kirby_widescreen_oob_style_name(int style);
 int         kirby_widescreen_parse_oob_style(const char *val, int *out_style);
 
+/* Returns 1 if widescreen/clean-scrolling rendered a BG pixel at (fb_x, sy) on the current frame. */
+int         kirby_widescreen_get_bg_pixel(int fb_x, int sy, uint32_t *out_color, int *out_opaque);
+
 #endif /* KIRBY_WIDESCREEN_RENDERER_H */
