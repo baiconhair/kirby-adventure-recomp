@@ -265,7 +265,11 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     (void)native;
 
     /* 2. World camera position and room bounds */
-    int world_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
+    uint8_t bg_mode = g_ram[0x051E];
+    uint16_t raw_bg_x = (bg_mode >= 1 && bg_mode <= 6)
+        ? (uint16_t)(g_ram[0xEB] | (g_ram[0xEC] << 8))
+        : (uint16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
+    int world_x = (int)(int16_t)raw_bg_x + (int8_t)g_ram[0x01A3];
     int world_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8)) + (int8_t)g_ram[0x01A4];
     int total_world_width = (int)num_screens * 256;
 
