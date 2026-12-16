@@ -1,0 +1,476 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Kirby's Adventure Recomp",
+  "repo": "baiconhair/kirby-adventure-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Kirby's Adventure (USA) NES ROM",
+      "role": "game",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": ["nes"]
+        }
+      ],
+      "dumps": [
+        {
+          "name": "Kirby's Adventure (USA) (PRG0)",
+          "size": 786448,
+          "crc32": "4f20b058"
+        }
+      ]
+    }
+  ],
+  "prepare": {
+    "program": ["kirby-recomp.sh"],
+    "args": ["--prepare", "--game", "{input:game}", "--data", "{data}"],
+    "label": "Recompiling Kirby's Adventure from your ROM",
+    "done": ["{data}/build/kirby_recomp"]
+  },
+  "start": {
+    "program": ["kirby-recomp.sh"],
+    "args": ["--game", "{input:game}", "--data", "{data}"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/config.ini"
+        }
+      ],
+      "always": {
+        "Launcher/SkipLauncher": "1"
+      }
+    }
+  ],
+  "folders": {
+    "saves": [
+      {
+        "path": "{data}/saves"
+      }
+    ],
+    "savestates": [
+      {
+        "path": "{data}/savestates"
+      }
+    ]
+  },
+  "saves": [
+    "{data}/saves",
+    "{data}/savestates",
+    "{data}/config.ini",
+    "{data}/keybinds.ini"
+  ],
+  "settings": [
+    {
+      "id": "widescreen",
+      "label": "Widescreen (16:9)",
+      "help": "Expand the viewport to 16:9 with 100% bit-exact 4:3 simulation determinism.",
+      "group": "Display",
+      "defaults": {
+        "Display/Widescreen": "0"
+      },
+      "choices": [
+        {
+          "label": "Off (4:3)",
+          "set": {
+            "Display/Widescreen": "0"
+          }
+        },
+        {
+          "label": "On (16:9)",
+          "set": {
+            "Display/Widescreen": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fullscreen",
+      "label": "Display Mode",
+      "group": "Display",
+      "defaults": {
+        "Display/Fullscreen": "0"
+      },
+      "choices": [
+        {
+          "label": "Windowed",
+          "set": {
+            "Display/Fullscreen": "0"
+          }
+        },
+        {
+          "label": "Fullscreen",
+          "set": {
+            "Display/Fullscreen": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "window_scale",
+      "label": "Window Scale",
+      "group": "Display",
+      "when": {
+        "Display/Fullscreen": "0"
+      },
+      "defaults": {
+        "Display/WindowScale": "3"
+      },
+      "choices": [
+        {
+          "label": "2x",
+          "set": {
+            "Display/WindowScale": "2"
+          }
+        },
+        {
+          "label": "3x",
+          "set": {
+            "Display/WindowScale": "3"
+          }
+        },
+        {
+          "label": "4x",
+          "set": {
+            "Display/WindowScale": "4"
+          }
+        },
+        {
+          "label": "5x",
+          "set": {
+            "Display/WindowScale": "5"
+          }
+        }
+      ]
+    },
+    {
+      "id": "integer_scale",
+      "label": "Integer Scaling",
+      "group": "Display",
+      "defaults": {
+        "Display/IntegerScale": "1"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Display/IntegerScale": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Display/IntegerScale": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "linear_filter",
+      "label": "Texture Filtering",
+      "group": "Display",
+      "defaults": {
+        "Display/LinearFilter": "0"
+      },
+      "choices": [
+        {
+          "label": "Nearest (Sharp Pixels)",
+          "set": {
+            "Display/LinearFilter": "0"
+          }
+        },
+        {
+          "label": "Linear",
+          "set": {
+            "Display/LinearFilter": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "margin_style",
+      "label": "Widescreen Margin Style",
+      "help": "How out-of-bounds lateral margins are rendered in widescreen.",
+      "group": "Display",
+      "when": {
+        "Display/Widescreen": "1"
+      },
+      "defaults": {
+        "Enhancements/MarginStyle": "fade"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/MarginStyle": "off"
+          }
+        },
+        {
+          "label": "Fade",
+          "set": {
+            "Enhancements/MarginStyle": "fade"
+          }
+        },
+        {
+          "label": "Border",
+          "set": {
+            "Enhancements/MarginStyle": "border"
+          }
+        },
+        {
+          "label": "Mist",
+          "set": {
+            "Enhancements/MarginStyle": "mist"
+          }
+        },
+        {
+          "label": "Raw",
+          "set": {
+            "Enhancements/MarginStyle": "raw"
+          }
+        }
+      ]
+    },
+    {
+      "id": "expand_hud",
+      "label": "Expand HUD in Widescreen",
+      "group": "Display",
+      "when": {
+        "Display/Widescreen": "1"
+      },
+      "defaults": {
+        "Enhancements/ExpandHud": "1"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/ExpandHud": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/ExpandHud": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "clean_scrolling",
+      "label": "Clean Scrolling",
+      "help": "Mitigate horizontal scrolling seam artifacts while keeping bit-exact determinism.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/CleanScrolling": "1"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/CleanScrolling": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/CleanScrolling": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "wide_actors",
+      "label": "WideActors",
+      "help": "Expand actor spawning and culling into widescreen lateral margins.",
+      "group": "Enhancements",
+      "when": {
+        "Display/Widescreen": "1"
+      },
+      "defaults": {
+        "Enhancements/WideActors": "0"
+      },
+      "choices": [
+        {
+          "label": "Off (Stock 4:3 Simulation)",
+          "set": {
+            "Enhancements/WideActors": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/WideActors": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "smooth_sprites",
+      "label": "Smooth Sprites",
+      "help": "Smooth dissolve fade-in/fade-out for sprite spawns and edge despawns.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/SmoothSprites": "1"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/SmoothSprites": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/SmoothSprites": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "water_reflections",
+      "label": "Planar Water Reflections",
+      "help": "Real-time water reflections driven by the game's collision table.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/Reflections": "0"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/Reflections": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/Reflections": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "no_slowdown",
+      "label": "No-Slowdown Mode (CPU Overclock)",
+      "help": "Eliminate original hardware slowdown without altering audio pitch or raster splits.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/NoSlowdown": "0"
+      },
+      "choices": [
+        {
+          "label": "Off (Stock NES)",
+          "set": {
+            "Enhancements/NoSlowdown": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/NoSlowdown": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "jump_buffer",
+      "label": "Jump Buffer (Frames)",
+      "help": "Remembers an A press before landing (0 = off / stock NES, 6 recommended).",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/JumpBuffer": "0"
+      },
+      "slider": {
+        "key": "Enhancements/JumpBuffer",
+        "min": 0,
+        "max": 15,
+        "step": 1,
+        "format": "%d"
+      }
+    },
+    {
+      "id": "coyote_time",
+      "label": "Coyote Time (Frames)",
+      "help": "Grace window to jump after stepping off a ledge (0 = off / stock NES, 6 recommended).",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/CoyoteTime": "0"
+      },
+      "slider": {
+        "key": "Enhancements/CoyoteTime",
+        "min": 0,
+        "max": 15,
+        "step": 1,
+        "format": "%d"
+      }
+    },
+    {
+      "id": "volume",
+      "label": "Master Volume",
+      "group": "Audio",
+      "defaults": {
+        "Audio/Volume": "100"
+      },
+      "slider": {
+        "key": "Audio/Volume",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%d"
+      }
+    },
+    {
+      "id": "stereo_sfx",
+      "label": "Directional Spatial Stereo SFX",
+      "help": "Pan sound effects in stereo based on on-screen actor/event positions.",
+      "group": "Audio",
+      "defaults": {
+        "Audio/StereoSfx": "0"
+      },
+      "choices": [
+        {
+          "label": "Off (Mono)",
+          "set": {
+            "Audio/StereoSfx": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Audio/StereoSfx": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "stereo_sfx_width",
+      "label": "Stereo SFX Separation (%)",
+      "group": "Audio",
+      "when": {
+        "Audio/StereoSfx": "1"
+      },
+      "defaults": {
+        "Audio/StereoSfxWidth": "75"
+      },
+      "slider": {
+        "key": "Audio/StereoSfxWidth",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%d"
+      }
+    }
+  ],
+  "exit_codes": {
+    "0": "ok",
+    "2": "Kirby's Adventure (USA) ROM file was not found.",
+    "3": "Missing required Linux build tools (gcc/clang, make, or python3)."
+  }
+}

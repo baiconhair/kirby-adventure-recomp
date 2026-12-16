@@ -217,7 +217,7 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                                      int *jump_buffer_out, int *coyote_time_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
-    if (!f) f = fopen("config.ini", "r");
+    if (!f && !getenv("RECOMPLAUNCHER_DATA")) f = fopen("config.ini", "r");
     if (!f) return;
     char line[256];
     int in_enhancements = 0;

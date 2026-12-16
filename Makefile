@@ -14,16 +14,17 @@ PGO_FLAGS ?=
 CFLAGS_LTO   := $(CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
 CFLAGS_NOLTO := $(CFLAGS)
 
+GEN_DIR ?= generated
+OBJ_DIR ?= build/obj
+
 INCLUDES := -I. \
-            -Igenerated \
+            -I$(GEN_DIR) \
             -Inesrecomp/runner/include \
             -Inesrecomp/runner/src \
             -Inesrecomp/recompiler/src \
             -Inesrecomp/runner/external/SDL2/include
 
 LIBS := -l:libSDL2-2.0.so.0 -lm -lpthread
-
-OBJ_DIR := build/obj
 
 RUNNER_SRCS := \
     nesrecomp/runner/src/main_runner.c \
@@ -72,20 +73,20 @@ GAME_SRCS := \
     kirby_wide_actors.c \
     kirby_spatial_sfx.c \
     kirby_jump_assist.c \
-    generated/kirby_dispatch.c
+    $(GEN_DIR)/kirby_dispatch.c
 
-BANK_SRCS := $(wildcard generated/kirby_full_bank*.c)
+BANK_SRCS := $(wildcard $(GEN_DIR)/kirby_full_bank*.c)
 
 RUNNER_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(RUNNER_SRCS))
-GAME_OBJS   := $(patsubst %.c,$(OBJ_DIR)/%.o,$(GAME_SRCS))
-BANK_OBJS   := $(patsubst generated/%.c,$(OBJ_DIR)/generated/%.o,$(BANK_SRCS))
+GAME_OBJS   := $(patsubst %.c,$(OBJ_DIR)/%.o,$(filter-out $(GEN_DIR)/%,$(GAME_SRCS))) $(OBJ_DIR)/generated/kirby_dispatch.o
+BANK_OBJS   := $(patsubst $(GEN_DIR)/%.c,$(OBJ_DIR)/generated/%.o,$(BANK_SRCS))
 FULL_OBJ    := $(OBJ_DIR)/generated/kirby_full.o
 
 ALL_OBJS    := $(RUNNER_OBJS) $(GAME_OBJS) $(FULL_OBJ) $(BANK_OBJS)
 
-TARGET := kirby_recomp
-HEADLESS_TARGET := kirby_recomp_headless
-RECOMPILER := nesrecomp/NESRecomp
+TARGET ?= kirby_recomp
+HEADLESS_TARGET ?= kirby_recomp_headless
+RECOMPILER ?= nesrecomp/NESRecomp
 ROM ?= Kirby's Adventure (USA).nes
 
 RECOMPILER_SRCS := \
@@ -103,12 +104,12 @@ RECOMPILER_SRCS := \
     nesrecomp/recompiler/src/toml.c
 
 # Headless build definitions (stubs only, no libSDL2 dependency)
-HEADLESS_SRCS := $(RUNNER_SRCS) $(GAME_SRCS) kirby_headless_stubs.c
-HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(FULL_OBJ) $(BANK_OBJS)
+HEADLESS_SRCS := $(RUNNER_SRCS) $(filter-out $(GEN_DIR)/%,$(GAME_SRCS)) kirby_headless_stubs.c
+HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(OBJ_DIR)/headless/generated/kirby_dispatch.o $(FULL_OBJ) $(BANK_OBJS)
 CFLAGS_HEADLESS := $(CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
 HEADLESS_LIBS := -lm -lpthread
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux
 
 all: ensure-patches $(TARGET)
 
@@ -131,10 +132,10 @@ generate: $(RECOMPILER)
 	@./apply_patches.sh
 
 apply-patches:
-	@./apply_patches.sh
+	@./apply_patches.sh --dir=$(GEN_DIR)
 
 ensure-patches:
-	@./apply_patches.sh --quiet
+	@./apply_patches.sh --quiet --dir=$(GEN_DIR)
 
 android: ensure-patches
 	@. ./android_env.sh && ./android/gradlew -p android assembleDebug
@@ -153,22 +154,22 @@ $(HEADLESS_TARGET): $(HEADLESS_OBJS)
 
 $(FULL_OBJ) $(BANK_OBJS): | ensure-patches
 
-$(FULL_OBJ): generated/kirby_full.c
+$(FULL_OBJ): $(GEN_DIR)/kirby_full.c
 	@mkdir -p $(dir $@)
 	@echo "Compiling $< (split-parts master)..."
 	@$(CC) $(CFLAGS_NOLTO) -DNESRECOMP_SPLIT_PARTS_EXTERNAL $(INCLUDES) -c $< -o $@
 
-$(OBJ_DIR)/generated/kirby_dispatch.o: generated/kirby_dispatch.c
+$(OBJ_DIR)/generated/kirby_dispatch.o: $(GEN_DIR)/kirby_dispatch.c
 	@mkdir -p $(dir $@)
 	@echo "Compiling $< (with selective LTO)..."
 	@$(CC) $(CFLAGS_LTO) $(INCLUDES) -c $< -o $@
 
-$(OBJ_DIR)/generated/kirby_full_bank%.o: generated/kirby_full_bank%.c
+$(OBJ_DIR)/generated/kirby_full_bank%.o: $(GEN_DIR)/kirby_full_bank%.c
 	@mkdir -p $(dir $@)
 	@echo "Compiling $<..."
 	@$(CC) $(CFLAGS_NOLTO) $(INCLUDES) -c $< -o $@
 
-$(OBJ_DIR)/headless/generated/kirby_dispatch.o: generated/kirby_dispatch.c
+$(OBJ_DIR)/headless/generated/kirby_dispatch.o: $(GEN_DIR)/kirby_dispatch.c
 	@mkdir -p $(dir $@)
 	@echo "Compiling $< (headless)..."
 	@$(CC) $(CFLAGS_HEADLESS) $(INCLUDES) -c $< -o $@
@@ -195,6 +196,29 @@ pgo:
 	@rm -f $(RUNNER_OBJS) $(GAME_OBJS) $(TARGET)
 	@$(MAKE) $(TARGET) PGO_FLAGS="-fprofile-use -fprofile-correction"
 	@echo "=== PGO build complete: $(TARGET) ==="
+
+VERSION ?= v0.1.0
+PACKAGE_NAME := KirbyAdventureRecomp-$(VERSION)-Linux-x64
+PACKAGE_STAGE := build/pkg/$(PACKAGE_NAME)
+
+package-linux: $(RECOMPILER)
+	@echo "Staging portable RecompLauncher package: $(PACKAGE_NAME)..."
+	@rm -rf "$(PACKAGE_STAGE)"
+	@mkdir -p "$(PACKAGE_STAGE)/patches" "$(PACKAGE_STAGE)/nesrecomp/runner" "$(PACKAGE_STAGE)/nesrecomp/recompiler/src"
+	@cp recomplauncher.json kirby-recomp.sh apply_patches.sh Makefile game.toml keybinds.ini LICENSE README.md CHANGELOG.md "$(PACKAGE_STAGE)/"
+	@chmod +x "$(PACKAGE_STAGE)/kirby-recomp.sh" "$(PACKAGE_STAGE)/apply_patches.sh"
+	@cp extras.c kirby_*.c kirby_*.h "$(PACKAGE_STAGE)/"
+	@cp patches/patch_generated.py "$(PACKAGE_STAGE)/patches/"
+	@cp "$(RECOMPILER)" "$(PACKAGE_STAGE)/nesrecomp/NESRecomp"
+	@chmod +x "$(PACKAGE_STAGE)/nesrecomp/NESRecomp"
+	@cp -a nesrecomp/runner/include nesrecomp/runner/src "$(PACKAGE_STAGE)/nesrecomp/runner/"
+	@if [ -d nesrecomp/runner/external/SDL2/include ]; then \
+		mkdir -p "$(PACKAGE_STAGE)/nesrecomp/runner/external/SDL2"; \
+		cp -a nesrecomp/runner/external/SDL2/include "$(PACKAGE_STAGE)/nesrecomp/runner/external/SDL2/"; \
+	fi
+	@cp nesrecomp/recompiler/src/*.c nesrecomp/recompiler/src/*.h "$(PACKAGE_STAGE)/nesrecomp/recompiler/src/"
+	@tar -C build/pkg -cJf "build/$(PACKAGE_NAME).tar.xz" "$(PACKAGE_NAME)"
+	@echo "Created portable RecompLauncher package: build/$(PACKAGE_NAME).tar.xz"
 
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
