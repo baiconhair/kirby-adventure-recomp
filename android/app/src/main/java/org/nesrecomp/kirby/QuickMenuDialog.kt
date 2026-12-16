@@ -27,6 +27,9 @@ class QuickMenuDialog(
     private var aspectMode = KirbyBridge.nativeGetAspectMode()
     private var zoomMode = KirbyBridge.nativeGetZoomMode()
     private var isOverclock = KirbyBridge.nativeGetOverclock()
+    private var jumpBufferFrames = KirbyBridge.nativeGetJumpBuffer()
+    private var coyoteTimeFrames = KirbyBridge.nativeGetCoyoteTime()
+    private var gameplayCarouselPage = 0 // 0 = Modo No-Slowdown, 1 = Jump Buffer, 2 = Coyote Time
     private var isWideActors = KirbyBridge.nativeGetWideActors()
     private var isExpandHud = KirbyBridge.nativeGetExpandHud()
     private var marginStyle = KirbyBridge.nativeGetMarginStyle()
@@ -55,7 +58,7 @@ class QuickMenuDialog(
     private lateinit var lblAspect: TextView
     private lateinit var btnZoom: LinearLayout
     private lateinit var lblZoom: TextView
-    private lateinit var lblOverclock: TextView
+    private lateinit var gameplayCarousel: CarouselViews
     private lateinit var wsCarousel: CarouselViews
     private lateinit var spritesCarousel: CarouselViews
     private lateinit var filterCarousel: CarouselViews
@@ -191,19 +194,13 @@ class QuickMenuDialog(
         btnZoom.addView(lblZoom)
         grid.addView(btnZoom, createGridParam(0, 1))
 
-        // 3. (1, 0) Modo No-Slowdown
-        val btnOverclock = createOptionCard("Modo No-Slowdown") {
-            isOverclock = !isOverclock
-            KirbyBridge.nativeSetOverclock(isOverclock)
-            updateOverclockLabel()
-        }
-        lblOverclock = TextView(context).apply {
-            textSize = 11.5f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        updateOverclockLabel()
-        btnOverclock.addView(lblOverclock)
-        grid.addView(btnOverclock, createGridParam(1, 0))
+        // 3. (1, 0) Gameplay Carousel (Modo No-Slowdown / Jump Buffer / Coyote Time)
+        gameplayCarousel = createCarouselCard(
+            onSwitchPage = { step -> switchGameplayCarouselPage(step) },
+            onActivate = { toggleActiveGameplayOption() }
+        )
+        updateGameplayCarouselCard()
+        grid.addView(gameplayCarousel.card, createGridParam(1, 0))
 
         // 4. (1, 1) Widescreen Extras Carousel (Wide Actors / Expansão de HUD / Bordas do Mapa)
         wsCarousel = createCarouselCard(
@@ -651,13 +648,86 @@ class QuickMenuDialog(
         }
     }
 
-    private fun updateOverclockLabel() {
-        if (isOverclock) {
-            lblOverclock.text = "Ativo (60 FPS No-Lag)"
-            lblOverclock.setTextColor(Color.parseColor("#34D399")) // Emerald
-        } else {
-            lblOverclock.text = "Desativado (NES Stock)"
-            lblOverclock.setTextColor(Color.parseColor("#9CA3AF"))
+    private fun switchGameplayCarouselPage(step: Int) {
+        gameplayCarouselPage = (gameplayCarouselPage + step + 3) % 3
+        updateGameplayCarouselCard()
+    }
+
+    private fun nextAssistFramePreset(current: Int): Int {
+        return when (current) {
+            0 -> 4
+            4 -> 6
+            6 -> 8
+            else -> 0
+        }
+    }
+
+    private fun applyAssistFrameLabel(lbl: TextView, frames: Int) {
+        when (frames) {
+            0 -> {
+                lbl.text = "Desativado (NES Stock)"
+                lbl.setTextColor(Color.parseColor("#9CA3AF"))
+            }
+            4 -> {
+                lbl.text = "4 frames (Preciso)"
+                lbl.setTextColor(Color.parseColor("#38BDF8"))
+            }
+            6 -> {
+                lbl.text = "6 frames (Padrão)"
+                lbl.setTextColor(Color.parseColor("#34D399"))
+            }
+            8 -> {
+                lbl.text = "8 frames (Generoso)"
+                lbl.setTextColor(Color.parseColor("#FBBF24"))
+            }
+            else -> {
+                lbl.text = "$frames frames"
+                lbl.setTextColor(Color.parseColor("#38BDF8"))
+            }
+        }
+    }
+
+    private fun toggleActiveGameplayOption() {
+        when (gameplayCarouselPage) {
+            0 -> {
+                isOverclock = !isOverclock
+                KirbyBridge.nativeSetOverclock(isOverclock)
+            }
+            1 -> {
+                jumpBufferFrames = nextAssistFramePreset(jumpBufferFrames)
+                KirbyBridge.nativeSetJumpBuffer(jumpBufferFrames)
+            }
+            else -> {
+                coyoteTimeFrames = nextAssistFramePreset(coyoteTimeFrames)
+                KirbyBridge.nativeSetCoyoteTime(coyoteTimeFrames)
+            }
+        }
+        updateGameplayCarouselCard()
+    }
+
+    private fun updateGameplayCarouselCard() {
+        when (gameplayCarouselPage) {
+            0 -> {
+                gameplayCarousel.lblSubtitle.text = "Modo No-Slowdown"
+                gameplayCarousel.lblDots.text = "‹ ●○○ ›"
+                if (isOverclock) {
+                    gameplayCarousel.lblValue.text = "Ativo (60 FPS No-Lag)"
+                    gameplayCarousel.lblValue.setTextColor(Color.parseColor("#34D399")) // Emerald
+                } else {
+                    gameplayCarousel.lblValue.text = "Desativado (NES Stock)"
+                    gameplayCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            1 -> {
+                gameplayCarousel.lblSubtitle.text = "Jump Buffer"
+                gameplayCarousel.lblDots.text = "‹ ○●○ ›"
+                applyAssistFrameLabel(gameplayCarousel.lblValue, jumpBufferFrames)
+            }
+            else -> {
+                gameplayCarousel.lblSubtitle.text = "Coyote Time"
+                gameplayCarousel.lblDots.text = "‹ ○○● ›"
+                applyAssistFrameLabel(gameplayCarousel.lblValue, coyoteTimeFrames)
+            }
         }
     }
 

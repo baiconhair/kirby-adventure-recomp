@@ -87,6 +87,10 @@ extern void kirby_spatial_sfx_set_enabled(int enabled);
 extern int  kirby_spatial_sfx_is_enabled(void);
 extern void kirby_spatial_sfx_set_width(int width_pct);
 extern int  kirby_spatial_sfx_get_width(void);
+extern void kirby_jump_assist_set_jump_buffer_frames(int frames);
+extern int  kirby_jump_assist_get_jump_buffer_frames(void);
+extern void kirby_jump_assist_set_coyote_time_frames(int frames);
+extern int  kirby_jump_assist_get_coyote_time_frames(void);
 
 /* ---- Atomics for Lock-Free Button & Pause Sync ---- */
 static atomic_uint_least8_t g_android_touch_mask = 0;
@@ -117,6 +121,8 @@ enum AndroidCmdType {
     CMD_SET_LINEAR_FILTER,
     CMD_SET_STEREO_SFX,
     CMD_SET_STEREO_SFX_WIDTH,
+    CMD_SET_JUMP_BUFFER,
+    CMD_SET_COYOTE_TIME,
     CMD_SAVESTATE_SAVE,
     CMD_SAVESTATE_LOAD,
     CMD_IMPORT_SRM,
@@ -227,6 +233,16 @@ static void kirby_android_drain_commands(void) {
             case CMD_SET_STEREO_SFX_WIDTH:
                 kirby_spatial_sfx_set_width(cmd.arg1);
                 g_nes_config.stereo_sfx_width = kirby_spatial_sfx_get_width();
+                config_save(config_path());
+                break;
+            case CMD_SET_JUMP_BUFFER:
+                kirby_jump_assist_set_jump_buffer_frames(cmd.arg1);
+                g_nes_config.jump_buffer_frames = kirby_jump_assist_get_jump_buffer_frames();
+                config_save(config_path());
+                break;
+            case CMD_SET_COYOTE_TIME:
+                kirby_jump_assist_set_coyote_time_frames(cmd.arg1);
+                g_nes_config.coyote_time_frames = kirby_jump_assist_get_coyote_time_frames();
                 config_save(config_path());
                 break;
             case CMD_SAVESTATE_SAVE:
@@ -439,6 +455,30 @@ JNIEXPORT jint JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetStereoSfxWidth(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return (jint)kirby_spatial_sfx_get_width();
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetJumpBuffer(JNIEnv *env, jclass clazz, jint frames) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_JUMP_BUFFER, (int)frames, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetJumpBuffer(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)kirby_jump_assist_get_jump_buffer_frames();
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetCoyoteTime(JNIEnv *env, jclass clazz, jint frames) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_COYOTE_TIME, (int)frames, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetCoyoteTime(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)kirby_jump_assist_get_coyote_time_frames();
 }
 
 JNIEXPORT jboolean JNICALL

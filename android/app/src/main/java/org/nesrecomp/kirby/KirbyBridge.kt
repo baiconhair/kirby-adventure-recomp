@@ -51,6 +51,10 @@ object KirbyBridge {
     @JvmStatic external fun nativeGetStereoSfx(): Boolean
     @JvmStatic external fun nativeSetStereoSfxWidth(widthPct: Int)
     @JvmStatic external fun nativeGetStereoSfxWidth(): Int
+    @JvmStatic external fun nativeSetJumpBuffer(frames: Int)
+    @JvmStatic external fun nativeGetJumpBuffer(): Int
+    @JvmStatic external fun nativeSetCoyoteTime(frames: Int)
+    @JvmStatic external fun nativeGetCoyoteTime(): Int
     @JvmStatic external fun nativeSavestate(slot: Int, isSave: Boolean): Boolean
     @JvmStatic external fun nativeImportSrm(srmPath: String): Boolean
     @JvmStatic external fun nativeFlushSram()
