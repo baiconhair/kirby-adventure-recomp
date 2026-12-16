@@ -4,6 +4,8 @@ A static recompilation of **Kirby's Adventure (USA)** for Linux x86_64 and Andro
 
 This project executes the game's actual 6502 logic natively on the host CPU without CPU emulation, achieving **>1,139 FPS (SDL)** and **>1,376 FPS (Headless)** uncapped on standard desktop CPUs (see [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md)), cycle-accurate hardware subsystems (MMC3 Mapper 4, PPU, APU), and modern gameplay & visual enhancements.
 
+> **Experimental / Work in Progress:** This project is **experimental and actively in development (WiP)**. Features, CLI flags, configuration keys, and save/savestate compatibility may change between releases, and visual/gameplay edge cases may still occur (especially with optional enhancements such as Widescreen, WideActors, Water Reflections, and Jump Assist).
+>
 > **Legal Disclaimer:** This repository does **not** include or distribute any copyrighted ROMs, BIOS files, or assets owned by Nintendo or HAL Laboratory. You must provide your own legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0, CRC32 `0xD7794AFC`) to generate and run the game.
 
 ---
@@ -99,6 +101,8 @@ Keybindings can be customized in `keybinds.ini`.
 ### Widescreen, Clean Scrolling, WideActors & Smooth Sprites
 
 - **Widescreen**: `--widescreen [16:9|21:9|fit]` (default `16:9`) or `NESRECOMP_WIDESCREEN=1`.
+- **Margin Style (Out-of-Bounds Fill)**: `--margin-style <off|fade|border|mist|raw>` (or `0..4`) or `MarginStyle = fade` under `[Enhancements]` in `config.ini` to control how out-of-bounds lateral margins are rendered in widescreen.
+- **Expand HUD**: `--expand-hud [0|1]` (default `1`) or `ExpandHud = 1` under `[Enhancements]` in `config.ini` to extend the HUD border into widescreen margins.
 - **Clean Scrolling**: `--clean-scrolling [0|1]` (default `1`) or `CleanScrolling = 1` under `[Enhancements]` in `config.ini`.
 - **WideActors**: `--wide-actors [0|1]`, `NESRECOMP_WIDE_ACTORS=1`, or `WideActors = 1` under `[Enhancements]` in `config.ini`.
 - **Smooth Sprites**: `--smooth-sprites [0|1]`, `NESRECOMP_SMOOTH_SPRITES=1`, or `SmoothSprites = 1` under `[Enhancements]` in `config.ini`.
@@ -106,8 +110,8 @@ Keybindings can be customized in `keybinds.ini`.
 
 ### Planar Water Reflections
 
-- **CLI Flags**: `--water-reflections` / `--reflections`, `--no-water-reflections` / `--no-reflections`.
-- **Configuration (`config.ini`)**: `Reflections = 1` under `[Enhancements]`.
+- **CLI Flags**: `--water-reflections [0|1]` / `--reflections`, `--no-water-reflections` / `--no-reflections` (default `0`).
+- **Configuration (`config.ini`)**: `Reflections = 0` (or `WaterReflections`) under `[Enhancements]`.
 
 ### Directional Spatial Stereo SFX
 
