@@ -36,6 +36,9 @@ class QuickMenuDialog(
     private var isWaterReflections = KirbyBridge.nativeGetWaterReflections()
     private var spritesCarouselPage = 0 // 0 = Smooth Sprites, 1 = Clean Scrolling, 2 = Reflexos na Água
     private var isLinearFilter = KirbyBridge.nativeGetLinearFilter()
+    private var isStereoSfx = KirbyBridge.nativeGetStereoSfx()
+    private var stereoSfxWidth = KirbyBridge.nativeGetStereoSfxWidth()
+    private var filterCarouselPage = 0 // 0 = Filtro de Textura, 1 = SFX Direcional, 2 = Largura Estéreo
     private var currentSlot = 1
     private var shouldUnpauseOnDismiss = true
 
@@ -55,7 +58,7 @@ class QuickMenuDialog(
     private lateinit var lblOverclock: TextView
     private lateinit var wsCarousel: CarouselViews
     private lateinit var spritesCarousel: CarouselViews
-    private lateinit var lblLinearFilter: TextView
+    private lateinit var filterCarousel: CarouselViews
     private lateinit var lblOpacityVal: TextView
     private val slotButtons = mutableListOf<Button>()
 
@@ -218,19 +221,13 @@ class QuickMenuDialog(
         updateCarouselCard()
         grid.addView(spritesCarousel.card, createGridParam(2, 0))
 
-        // 6. (2, 1) Filtro de Textura
-        val btnFilter = createOptionCard("Filtro de Textura") {
-            isLinearFilter = !isLinearFilter
-            KirbyBridge.nativeSetLinearFilter(isLinearFilter)
-            updateFilterLabel()
-        }
-        lblLinearFilter = TextView(context).apply {
-            textSize = 11.5f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        updateFilterLabel()
-        btnFilter.addView(lblLinearFilter)
-        grid.addView(btnFilter, createGridParam(2, 1))
+        // 6. (2, 1) Filtro de Textura / SFX Direcional / Largura Estéreo Carousel
+        filterCarousel = createCarouselCard(
+            onSwitchPage = { step -> switchFilterCarouselPage(step) },
+            onActivate = { toggleActiveFilterOption() }
+        )
+        updateFilterCarouselCard()
+        grid.addView(filterCarousel.card, createGridParam(2, 1))
 
         root.addView(grid)
 
@@ -769,13 +766,76 @@ class QuickMenuDialog(
         }
     }
 
-    private fun updateFilterLabel() {
-        if (isLinearFilter) {
-            lblLinearFilter.text = "Suave (Linear)"
-            lblLinearFilter.setTextColor(Color.parseColor("#FBBF24"))
-        } else {
-            lblLinearFilter.text = "Pixel Perfect (Nearest)"
-            lblLinearFilter.setTextColor(Color.parseColor("#F472B6"))
+    private fun switchFilterCarouselPage(step: Int) {
+        filterCarouselPage = (filterCarouselPage + step + 3) % 3
+        updateFilterCarouselCard()
+    }
+
+    private fun toggleActiveFilterOption() {
+        when (filterCarouselPage) {
+            0 -> {
+                isLinearFilter = !isLinearFilter
+                KirbyBridge.nativeSetLinearFilter(isLinearFilter)
+            }
+            1 -> {
+                isStereoSfx = !isStereoSfx
+                KirbyBridge.nativeSetStereoSfx(isStereoSfx)
+            }
+            else -> {
+                stereoSfxWidth = when {
+                    stereoSfxWidth < 65 -> 75
+                    stereoSfxWidth < 90 -> 100
+                    else -> 50
+                }
+                KirbyBridge.nativeSetStereoSfxWidth(stereoSfxWidth)
+            }
+        }
+        updateFilterCarouselCard()
+    }
+
+    private fun updateFilterCarouselCard() {
+        when (filterCarouselPage) {
+            0 -> {
+                filterCarousel.card.alpha = 1.0f
+                filterCarousel.lblSubtitle.text = "Filtro de Textura"
+                filterCarousel.lblDots.text = "‹ ●○○ ›"
+                if (isLinearFilter) {
+                    filterCarousel.lblValue.text = "Suave (Linear)"
+                    filterCarousel.lblValue.setTextColor(Color.parseColor("#FBBF24"))
+                } else {
+                    filterCarousel.lblValue.text = "Pixel Perfect (Nearest)"
+                    filterCarousel.lblValue.setTextColor(Color.parseColor("#F472B6"))
+                }
+            }
+            1 -> {
+                filterCarousel.card.alpha = 1.0f
+                filterCarousel.lblSubtitle.text = "SFX Direcional"
+                filterCarousel.lblDots.text = "‹ ○●○ ›"
+                if (isStereoSfx) {
+                    filterCarousel.lblValue.text = "Ativo (Estéreo)"
+                    filterCarousel.lblValue.setTextColor(Color.parseColor("#34D399"))
+                } else {
+                    filterCarousel.lblValue.text = "Desativado (Mono)"
+                    filterCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            else -> {
+                filterCarousel.card.alpha = if (isStereoSfx) 1.0f else 0.55f
+                filterCarousel.lblSubtitle.text = "Largura Estéreo"
+                filterCarousel.lblDots.text = "‹ ○○● ›"
+                val desc = when {
+                    stereoSfxWidth <= 55 -> "${stereoSfxWidth}% (Sutil)"
+                    stereoSfxWidth >= 90 -> "${stereoSfxWidth}% (Máxima)"
+                    else -> "${stereoSfxWidth}% (Equilibrado)"
+                }
+                if (isStereoSfx) {
+                    filterCarousel.lblValue.text = desc
+                    filterCarousel.lblValue.setTextColor(Color.parseColor("#22D3EE"))
+                } else {
+                    filterCarousel.lblValue.text = "$desc [Mono]"
+                    filterCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
         }
     }
 

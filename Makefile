@@ -70,6 +70,7 @@ GAME_SRCS := \
     kirby_sprite_interpolator.c \
     kirby_reflections.c \
     kirby_wide_actors.c \
+    kirby_spatial_sfx.c \
     generated/kirby_dispatch.c
 
 BANK_SRCS := $(wildcard generated/kirby_full_bank*.c)

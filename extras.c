@@ -9,6 +9,7 @@
 #include "mapper.h"
 #include "config.h"
 #include "apu.h"
+#include "kirby_spatial_sfx.h"
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -253,12 +254,15 @@ static int s_cli_wide_actors_set = 0;
 static int s_cli_clean_scrolling_set = 0;
 static int s_cli_expand_hud_set = 0;
 static int s_cli_margin_style_set = 0;
+static int s_cli_stereo_sfx_set = 0;
+static int s_cli_stereo_sfx_width_set = 0;
 
 void game_on_init(void) {
     kirby_reflections_init();
     kirby_widescreen_init();
     kirby_sprite_interpolator_init();
     kirby_wide_actors_init();
+    kirby_spatial_sfx_reset();
 
     int cfg_smooth = g_nes_config.smooth_sprites;
     int cfg_wide_actors = g_nes_config.wide_actors;
@@ -315,6 +319,18 @@ void game_on_init(void) {
     }
 
     nes_video_set_zoom_mode((NesZoomMode)g_nes_config.zoom_mode);
+
+    if (!s_cli_stereo_sfx_set) {
+        const char *ssfx_env = getenv("NESRECOMP_STEREO_SFX");
+        int v = (ssfx_env && *ssfx_env) ? parse_bool_str(ssfx_env, g_nes_config.stereo_sfx)
+                                         : g_nes_config.stereo_sfx;
+        kirby_spatial_sfx_set_enabled(v);
+        g_nes_config.stereo_sfx = v ? 1 : 0;
+    }
+
+    if (!s_cli_stereo_sfx_width_set) {
+        kirby_spatial_sfx_set_width(g_nes_config.stereo_sfx_width);
+    }
 
     if (!s_cli_widescreen_set) {
         const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
@@ -629,6 +645,29 @@ int game_handle_arg(const char *key, const char *val) {
         apu_set_fast_mode(en != 0);
         return 1;
     }
+    if (strcmp(key, "--stereo-sfx") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_spatial_sfx_set_enabled(en);
+        g_nes_config.stereo_sfx = en ? 1 : 0;
+        s_cli_stereo_sfx_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-stereo-sfx") == 0) {
+        kirby_spatial_sfx_set_enabled(0);
+        g_nes_config.stereo_sfx = 0;
+        s_cli_stereo_sfx_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--stereo-sfx-width") == 0) {
+        if (!val) return 0;
+        int w = atoi(val);
+        if (w < 0) w = 0;
+        if (w > 100) w = 100;
+        kirby_spatial_sfx_set_width(w);
+        g_nes_config.stereo_sfx_width = w;
+        s_cli_stereo_sfx_width_set = 1;
+        return 1;
+    }
     return 0;
 }
 
@@ -641,6 +680,8 @@ const char *game_arg_usage(void) {
            "  --expand-hud [0|1]        Extend HUD border into widescreen margins (default 1)\n"
            "  --margin-style <mode>     Out-of-bounds margin fill (off|fade|border|mist|raw or 0..4)\n"
            "  --fast-apu [0|1]          Enable sample-rate batching for APU audio synthesis\n"
+           "  --stereo-sfx [0|1]        Enable directional stereo panning for SFX (default 0)\n"
+           "  --stereo-sfx-width <pct>  Set stereo SFX separation width 0..100 (default 75)\n"
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
            "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"

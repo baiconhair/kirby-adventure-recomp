@@ -83,6 +83,10 @@ extern void kirby_widescreen_set_expand_hud(int enabled);
 extern int  kirby_widescreen_is_expand_hud(void);
 extern void kirby_widescreen_set_oob_style(int style);
 extern int  kirby_widescreen_get_oob_style(void);
+extern void kirby_spatial_sfx_set_enabled(int enabled);
+extern int  kirby_spatial_sfx_is_enabled(void);
+extern void kirby_spatial_sfx_set_width(int width_pct);
+extern int  kirby_spatial_sfx_get_width(void);
 
 /* ---- Atomics for Lock-Free Button & Pause Sync ---- */
 static atomic_uint_least8_t g_android_touch_mask = 0;
@@ -111,6 +115,8 @@ enum AndroidCmdType {
     CMD_SET_EXPAND_HUD,
     CMD_SET_MARGIN_STYLE,
     CMD_SET_LINEAR_FILTER,
+    CMD_SET_STEREO_SFX,
+    CMD_SET_STEREO_SFX_WIDTH,
     CMD_SAVESTATE_SAVE,
     CMD_SAVESTATE_LOAD,
     CMD_IMPORT_SRM,
@@ -211,6 +217,16 @@ static void kirby_android_drain_commands(void) {
             case CMD_SET_LINEAR_FILTER:
                 runner_set_linear_filter(cmd.arg1);
                 g_nes_config.linear_filter = cmd.arg1 ? 1 : 0;
+                config_save(config_path());
+                break;
+            case CMD_SET_STEREO_SFX:
+                kirby_spatial_sfx_set_enabled(cmd.arg1);
+                g_nes_config.stereo_sfx = cmd.arg1 ? 1 : 0;
+                config_save(config_path());
+                break;
+            case CMD_SET_STEREO_SFX_WIDTH:
+                kirby_spatial_sfx_set_width(cmd.arg1);
+                g_nes_config.stereo_sfx_width = kirby_spatial_sfx_get_width();
                 config_save(config_path());
                 break;
             case CMD_SAVESTATE_SAVE:
@@ -399,6 +415,30 @@ JNIEXPORT jboolean JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetLinearFilter(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return g_nes_config.linear_filter ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetStereoSfx(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_STEREO_SFX, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetStereoSfx(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return kirby_spatial_sfx_is_enabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetStereoSfxWidth(JNIEnv *env, jclass clazz, jint widthPct) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_STEREO_SFX_WIDTH, (int)widthPct, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetStereoSfxWidth(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)kirby_spatial_sfx_get_width();
 }
 
 JNIEXPORT jboolean JNICALL
