@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-16 (Experimental / WiP)
 
 ### Added
 - **Static 6502 → C11 Recompilation** of *Kirby's Adventure (USA)* (PRG0, CRC32 `0xD7794AFC`) using NESRecomp with MMC3 Mapper 4 `$D805` trampoline support, indirect continuations, and `$C0BE` `absorb_jsr_ret`.

@@ -20,9 +20,9 @@ savestates/
 runtime_faults.log
 summary.txt
 
-# Recompiler binary in submodule and coverage output
+# Recompiler binary in submodule and generated C sources (rebuilt via make generate)
 nesrecomp/NESRecomp
-generated/kirby_coverage.txt
+generated/
 
 # Generated CSV audits
 *.csv
