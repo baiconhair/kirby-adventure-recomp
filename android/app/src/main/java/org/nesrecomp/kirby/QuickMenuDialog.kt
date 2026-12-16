@@ -33,7 +33,8 @@ class QuickMenuDialog(
     private var widescreenCarouselPage = 0 // 0 = Wide Actors, 1 = Expansão de HUD, 2 = Bordas do Mapa
     private var isSmoothSprites = KirbyBridge.nativeGetSmoothSprites()
     private var isCleanScrolling = KirbyBridge.nativeGetCleanScrolling()
-    private var spritesCarouselPage = 0 // 0 = Smooth Sprites, 1 = Clean Scrolling
+    private var isWaterReflections = KirbyBridge.nativeGetWaterReflections()
+    private var spritesCarouselPage = 0 // 0 = Smooth Sprites, 1 = Clean Scrolling, 2 = Reflexos na Água
     private var isLinearFilter = KirbyBridge.nativeGetLinearFilter()
     private var currentSlot = 1
     private var shouldUnpauseOnDismiss = true
@@ -209,9 +210,9 @@ class QuickMenuDialog(
         updateWidescreenCarouselCard()
         grid.addView(wsCarousel.card, createGridParam(1, 1))
 
-        // 5. (2, 0) Smooth Sprites / Clean Scrolling Card Carousel
+        // 5. (2, 0) Smooth Sprites / Clean Scrolling / Reflexos na Água Card Carousel
         spritesCarousel = createCarouselCard(
-            onSwitchPage = { _ -> switchCarouselPage() },
+            onSwitchPage = { step -> switchCarouselPage(step) },
             onActivate = { toggleActiveCarouselOption() }
         )
         updateCarouselCard()
@@ -520,18 +521,25 @@ class QuickMenuDialog(
         updateWidescreenCarouselCard()
     }
 
-    private fun switchCarouselPage() {
-        spritesCarouselPage = (spritesCarouselPage + 1) % 2
+    private fun switchCarouselPage(step: Int) {
+        spritesCarouselPage = (spritesCarouselPage + step + 3) % 3
         updateCarouselCard()
     }
 
     private fun toggleActiveCarouselOption() {
-        if (spritesCarouselPage == 0) {
-            isSmoothSprites = !isSmoothSprites
-            KirbyBridge.nativeSetSmoothSprites(isSmoothSprites)
-        } else {
-            isCleanScrolling = !isCleanScrolling
-            KirbyBridge.nativeSetCleanScrolling(isCleanScrolling)
+        when (spritesCarouselPage) {
+            0 -> {
+                isSmoothSprites = !isSmoothSprites
+                KirbyBridge.nativeSetSmoothSprites(isSmoothSprites)
+            }
+            1 -> {
+                isCleanScrolling = !isCleanScrolling
+                KirbyBridge.nativeSetCleanScrolling(isCleanScrolling)
+            }
+            else -> {
+                isWaterReflections = !isWaterReflections
+                KirbyBridge.nativeSetWaterReflections(isWaterReflections)
+            }
         }
         updateCarouselCard()
     }
@@ -724,25 +732,39 @@ class QuickMenuDialog(
     }
 
     private fun updateCarouselCard() {
-        if (spritesCarouselPage == 0) {
-            spritesCarousel.lblSubtitle.text = "Smooth Sprites"
-            spritesCarousel.lblDots.text = "‹ ●○ ›"
-            if (isSmoothSprites) {
-                spritesCarousel.lblValue.text = "Ativo (Fade Bordas)"
-                spritesCarousel.lblValue.setTextColor(Color.parseColor("#22D3EE")) // Cyan
-            } else {
-                spritesCarousel.lblValue.text = "Desativado (Corte Seco)"
-                spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+        when (spritesCarouselPage) {
+            0 -> {
+                spritesCarousel.lblSubtitle.text = "Smooth Sprites"
+                spritesCarousel.lblDots.text = "‹ ●○○ ›"
+                if (isSmoothSprites) {
+                    spritesCarousel.lblValue.text = "Ativo (Fade Bordas)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#22D3EE")) // Cyan
+                } else {
+                    spritesCarousel.lblValue.text = "Desativado (Corte Seco)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
             }
-        } else {
-            spritesCarousel.lblSubtitle.text = "Clean Scrolling"
-            spritesCarousel.lblDots.text = "‹ ○● ›"
-            if (isCleanScrolling) {
-                spritesCarousel.lblValue.text = "Ativo (Sem Artefatos)"
-                spritesCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8")) // Sky Blue
-            } else {
-                spritesCarousel.lblValue.text = "Desativado (NES Stock)"
-                spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+            1 -> {
+                spritesCarousel.lblSubtitle.text = "Clean Scrolling"
+                spritesCarousel.lblDots.text = "‹ ○●○ ›"
+                if (isCleanScrolling) {
+                    spritesCarousel.lblValue.text = "Ativo (Sem Artefatos)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8")) // Sky Blue
+                } else {
+                    spritesCarousel.lblValue.text = "Desativado (NES Stock)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            else -> {
+                spritesCarousel.lblSubtitle.text = "Reflexos na Água"
+                spritesCarousel.lblDots.text = "‹ ○○● ›"
+                if (isWaterReflections) {
+                    spritesCarousel.lblValue.text = "Ativo (Água + Cenário)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8")) // Sky Blue
+                } else {
+                    spritesCarousel.lblValue.text = "Desativado (NES Stock)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
             }
         }
     }
