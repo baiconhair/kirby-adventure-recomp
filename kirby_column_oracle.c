@@ -69,7 +69,10 @@ void kirby_column_oracle_check_frame(uint64_t frame_count) {
     if (num_screens == 0 || num_screens > 32) return;
     if (g_ram[0x055E] == 0) return; /* Not in level */
 
-    uint16_t world_x_raw = g_ram[0xDD] | (g_ram[0xDE] << 8);
+    uint8_t bg_mode = g_ram[0x051E];
+    uint16_t world_x_raw = (bg_mode >= 1 && bg_mode <= 6)
+        ? (uint16_t)(g_ram[0xEB] | (g_ram[0xEC] << 8))
+        : (uint16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
     int world_x = (int)(int16_t)world_x_raw;
     if (world_x < 0) return;
     int fine_x = world_x & 7;
