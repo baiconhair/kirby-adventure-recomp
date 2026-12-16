@@ -8,11 +8,11 @@
 #include <stdint.h>
 #include <string.h>
 
-#define REFL_MAX_DEPTH       48
-#define REFL_BG_ALPHA_MAX    78   /* ~30.5% */
-#define REFL_SPR_ALPHA_MAX   122  /* ~47.8% */
-#define REFL_TINT_SRC_W      210  /* ~82% reflected color */
-#define REFL_TINT_BG_W       46   /* ~18% local water tint */
+#define REFL_MAX_DEPTH       56
+#define REFL_BG_ALPHA_MAX    112  /* ~44% at surface */
+#define REFL_SPR_ALPHA_MAX   160  /* ~63% at surface */
+#define REFL_TINT_SRC_W      220  /* ~86% reflected color */
+#define REFL_TINT_BG_W       36   /* ~14% local water tint */
 #define REFL_WAVE_CREST_SCAN 6
 #define REFL_SIN_LUT_SIZE    256
 #define REFL_MAX_GRID_COLS   64
@@ -257,7 +257,7 @@ static inline uint32_t blend_rgb_256(uint32_t fg, uint32_t bg, int alpha_256) {
 
 static void rasterize_sprite_layer(int out_w, int hud_split_y, int native_x0,
                                    int world_x, int total_world_width,
-                                   uint8_t ppuctrl, const uint8_t *chr,
+                                   uint8_t ppuctrl, uint8_t ppumask, const uint8_t *chr,
                                    const uint32_t *bg_col_snap,
                                    const uint8_t *bg_opq_snap, int bg_snap_w,
                                    const uint32_t *framebuf, uint32_t bg_universal) {
@@ -267,12 +267,12 @@ static void rasterize_sprite_layer(int out_w, int hud_split_y, int native_x0,
         s_refl_epoch = 1;
     }
 
-    if (!(g_ppumask & 0x10)) return;
+    if (!(ppumask & 0x10)) return;
 
     int spr_tall = (ppuctrl & 0x20) != 0;
     int spr_height = spr_tall ? 16 : 8;
     int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
-    int spr_clip_left = (!(g_ppumask & 0x04)) ? 8 : 0;
+    int spr_clip_left = (!(ppumask & 0x04)) ? 8 : 0;
 
     for (int s = 0; s < 64; s++) {
         uint8_t spr_y = g_ppu_oam[s * 4 + 0];
@@ -347,7 +347,13 @@ static void rasterize_sprite_layer(int out_w, int hud_split_y, int native_x0,
                     int bg_opq = 0;
                     sample_bg_pixel(fb_x, py, native_x0, bg_col_snap, bg_opq_snap, bg_snap_w,
                                     framebuf, out_w, bg_universal, &dummy_c, &bg_opq);
-                    if (bg_opq) continue;
+                    if (bg_opq) {
+                        /* On NES hardware, a lower-index OAM sprite behind opaque BG still
+                         * claims OAM priority over higher-index sprites at this pixel. */
+                        s_spr_alpha[py][fb_x] = 0;
+                        s_spr_epoch_buf[py][fb_x] = s_refl_epoch;
+                        continue;
+                    }
                 }
 
                 uint8_t nes_col = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
@@ -386,6 +392,7 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
     extern int g_render_irq_scanline;
     extern int g_render_irq_fired;
     extern uint8_t g_render_irq_ppuctrl_before;
+    extern uint8_t g_render_irq_ppumask_before;
     int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0)
         ? (g_render_irq_scanline + 1) : 184;
     if (hud_split_y > out_h) hud_split_y = out_h;
@@ -472,11 +479,12 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
 
     uint32_t bg_universal = g_nes_palette[g_ppu_pal[0] & 0x3F];
     uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    uint8_t ppumask = g_render_irq_fired ? g_render_irq_ppumask_before : g_ppumask;
     const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
     if (!chr) chr = g_chr_ram;
 
     rasterize_sprite_layer(out_w, hud_split_y, native_x0, world_x, total_world_width,
-                           ppuctrl, chr, bg_col_snap, bg_opq_snap, bg_col_w,
+                           ppuctrl, ppumask, chr, bg_col_snap, bg_opq_snap, bg_col_w,
                            framebuf, bg_universal);
 
     uint32_t frame_ctr = (uint32_t)g_frame_count;
@@ -585,7 +593,9 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
             }
 
             int inv = REFL_MAX_DEPTH - depth;
-            int fade_256 = (inv * inv * 256) / (REFL_MAX_DEPTH * REFL_MAX_DEPTH);
+            int lin_256 = (inv * 256) / REFL_MAX_DEPTH;
+            int quad_256 = (lin_256 * lin_256) >> 8;
+            int fade_256 = (lin_256 + quad_256) >> 1;
             int eff_a = (base_a * fade_256) >> 8;
             if (eff_a <= 1) continue;
 
