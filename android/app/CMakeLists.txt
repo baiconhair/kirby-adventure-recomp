@@ -86,6 +86,7 @@ set(GAME_SRCS
     ${KIRBY_ROOT}/kirby_reflections.c
     ${KIRBY_ROOT}/kirby_wide_actors.c
     ${KIRBY_ROOT}/kirby_spatial_sfx.c
+    ${KIRBY_ROOT}/kirby_jump_assist.c
     ${KIRBY_ROOT}/generated/kirby_dispatch.c
 )
 
@@ -98,6 +99,15 @@ set(ALL_SRCS
     ${BANK_SRCS}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main/jni/kirby_android_bridge.c
 )
+
+execute_process(
+    COMMAND bash ${KIRBY_ROOT}/apply_patches.sh --quiet
+    WORKING_DIRECTORY ${KIRBY_ROOT}
+    RESULT_VARIABLE PATCH_RES
+)
+if(NOT PATCH_RES EQUAL 0)
+    message(FATAL_ERROR "apply_patches.sh failed with exit code ${PATCH_RES}")
+endif()
 
 add_library(main SHARED ${ALL_SRCS})
 

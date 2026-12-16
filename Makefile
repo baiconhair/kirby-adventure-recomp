@@ -71,6 +71,7 @@ GAME_SRCS := \
     kirby_reflections.c \
     kirby_wide_actors.c \
     kirby_spatial_sfx.c \
+    kirby_jump_assist.c \
     generated/kirby_dispatch.c
 
 BANK_SRCS := $(wildcard generated/kirby_full_bank*.c)
@@ -91,11 +92,17 @@ HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(FULL
 CFLAGS_HEADLESS := $(CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
 HEADLESS_LIBS := -lm -lpthread
 
-.PHONY: all clean headless pgo android
+.PHONY: all clean headless pgo android apply-patches ensure-patches
 
-all: $(TARGET)
+all: ensure-patches $(TARGET)
 
-android:
+apply-patches:
+	@./apply_patches.sh
+
+ensure-patches:
+	@./apply_patches.sh --quiet
+
+android: ensure-patches
 	@. ./android_env.sh && ./android/gradlew -p android assembleDebug
 
 $(TARGET): $(ALL_OBJS)
@@ -103,12 +110,14 @@ $(TARGET): $(ALL_OBJS)
 	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(ALL_OBJS) $(LIBS) -o $@
 	@echo "Build successful: $@"
 
-headless: $(HEADLESS_TARGET)
+headless: ensure-patches $(HEADLESS_TARGET)
 
 $(HEADLESS_TARGET): $(HEADLESS_OBJS)
 	@echo "Linking $@ (Headless, no libSDL2)..."
 	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(HEADLESS_OBJS) $(HEADLESS_LIBS) -o $@
 	@echo "Build successful: $@"
+
+$(FULL_OBJ) $(BANK_OBJS): | ensure-patches
 
 $(FULL_OBJ): generated/kirby_full.c
 	@mkdir -p $(dir $@)

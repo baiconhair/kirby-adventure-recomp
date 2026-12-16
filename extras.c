@@ -10,6 +10,7 @@
 #include "config.h"
 #include "apu.h"
 #include "kirby_spatial_sfx.h"
+#include "kirby_jump_assist.h"
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -195,8 +196,25 @@ static int parse_bool_str(const char *v, int default_val) {
     return atoi(v) ? 1 : 0;
 }
 
+static int parse_frames_str(const char *v, int default_enabled_frames) {
+    if (!v || !*v) return default_enabled_frames;
+    if (strcasecmp(v, "true") == 0 || strcasecmp(v, "yes") == 0 ||
+        strcasecmp(v, "on") == 0) {
+        return default_enabled_frames;
+    }
+    if (strcasecmp(v, "false") == 0 || strcasecmp(v, "no") == 0 ||
+        strcasecmp(v, "off") == 0) {
+        return 0;
+    }
+    int n = atoi(v);
+    if (n < 0) n = 0;
+    if (n > 15) n = 15;
+    return n;
+}
+
 static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out,
-                                     int *expand_hud_out, int *margin_style_out, int *reflections_out) {
+                                     int *expand_hud_out, int *margin_style_out, int *reflections_out,
+                                     int *jump_buffer_out, int *coyote_time_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
     if (!f) f = fopen("config.ini", "r");
@@ -240,6 +258,10 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                     *reflections_out = val;
                 } else if (strcmp(k, "FastApu") == 0) {
                     apu_set_fast_mode(val != 0);
+                } else if ((strcasecmp(k, "JumpBuffer") == 0 || strcasecmp(k, "jump_buffer") == 0) && jump_buffer_out) {
+                    *jump_buffer_out = parse_frames_str(v, 6);
+                } else if ((strcasecmp(k, "CoyoteTime") == 0 || strcasecmp(k, "coyote_time") == 0) && coyote_time_out) {
+                    *coyote_time_out = parse_frames_str(v, 6);
                 }
             }
         }
@@ -256,6 +278,8 @@ static int s_cli_expand_hud_set = 0;
 static int s_cli_margin_style_set = 0;
 static int s_cli_stereo_sfx_set = 0;
 static int s_cli_stereo_sfx_width_set = 0;
+static int s_cli_jump_buffer_set = 0;
+static int s_cli_coyote_time_set = 0;
 
 void game_on_init(void) {
     kirby_reflections_init();
@@ -263,6 +287,7 @@ void game_on_init(void) {
     kirby_sprite_interpolator_init();
     kirby_wide_actors_init();
     kirby_spatial_sfx_reset();
+    kirby_jump_assist_init();
 
     int cfg_smooth = g_nes_config.smooth_sprites;
     int cfg_wide_actors = g_nes_config.wide_actors;
@@ -270,8 +295,11 @@ void game_on_init(void) {
     int cfg_expand_hud = g_nes_config.expand_hud;
     int cfg_margin_style = g_nes_config.margin_style;
     int cfg_reflections = g_nes_config.reflections;
+    int cfg_jump_buffer = g_nes_config.jump_buffer_frames;
+    int cfg_coyote_time = g_nes_config.coyote_time_frames;
     read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling,
-                             &cfg_expand_hud, &cfg_margin_style, &cfg_reflections);
+                             &cfg_expand_hud, &cfg_margin_style, &cfg_reflections,
+                             &cfg_jump_buffer, &cfg_coyote_time);
 
     if (!s_cli_reflections_set) {
         const char *refl_env = getenv("NESRECOMP_WATER_REFLECTIONS");
@@ -330,6 +358,20 @@ void game_on_init(void) {
 
     if (!s_cli_stereo_sfx_width_set) {
         kirby_spatial_sfx_set_width(g_nes_config.stereo_sfx_width);
+    }
+
+    if (!s_cli_jump_buffer_set) {
+        const char *jb_env = getenv("NESRECOMP_JUMP_BUFFER");
+        int jb = (jb_env && *jb_env) ? parse_frames_str(jb_env, 6) : cfg_jump_buffer;
+        kirby_jump_assist_set_jump_buffer_frames(jb);
+        g_nes_config.jump_buffer_frames = kirby_jump_assist_get_jump_buffer_frames();
+    }
+
+    if (!s_cli_coyote_time_set) {
+        const char *ct_env = getenv("NESRECOMP_COYOTE_TIME");
+        int ct = (ct_env && *ct_env) ? parse_frames_str(ct_env, 6) : cfg_coyote_time;
+        kirby_jump_assist_set_coyote_time_frames(ct);
+        g_nes_config.coyote_time_frames = kirby_jump_assist_get_coyote_time_frames();
     }
 
     if (!s_cli_widescreen_set) {
@@ -668,6 +710,46 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_stereo_sfx_width_set = 1;
         return 1;
     }
+    if (strncmp(key, "--jump-buffer=", 14) == 0) {
+        int frames = parse_frames_str(key + 14, 6);
+        kirby_jump_assist_set_jump_buffer_frames(frames);
+        g_nes_config.jump_buffer_frames = kirby_jump_assist_get_jump_buffer_frames();
+        s_cli_jump_buffer_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--jump-buffer") == 0) {
+        int frames = val ? parse_frames_str(val, 6) : 6;
+        kirby_jump_assist_set_jump_buffer_frames(frames);
+        g_nes_config.jump_buffer_frames = kirby_jump_assist_get_jump_buffer_frames();
+        s_cli_jump_buffer_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-jump-buffer") == 0) {
+        kirby_jump_assist_set_jump_buffer_frames(0);
+        g_nes_config.jump_buffer_frames = 0;
+        s_cli_jump_buffer_set = 1;
+        return 1;
+    }
+    if (strncmp(key, "--coyote-time=", 14) == 0) {
+        int frames = parse_frames_str(key + 14, 6);
+        kirby_jump_assist_set_coyote_time_frames(frames);
+        g_nes_config.coyote_time_frames = kirby_jump_assist_get_coyote_time_frames();
+        s_cli_coyote_time_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--coyote-time") == 0) {
+        int frames = val ? parse_frames_str(val, 6) : 6;
+        kirby_jump_assist_set_coyote_time_frames(frames);
+        g_nes_config.coyote_time_frames = kirby_jump_assist_get_coyote_time_frames();
+        s_cli_coyote_time_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-coyote-time") == 0) {
+        kirby_jump_assist_set_coyote_time_frames(0);
+        g_nes_config.coyote_time_frames = 0;
+        s_cli_coyote_time_set = 1;
+        return 1;
+    }
     return 0;
 }
 
@@ -682,6 +764,10 @@ const char *game_arg_usage(void) {
            "  --fast-apu [0|1]          Enable sample-rate batching for APU audio synthesis\n"
            "  --stereo-sfx [0|1]        Enable directional stereo panning for SFX (default 0)\n"
            "  --stereo-sfx-width <pct>  Set stereo SFX separation width 0..100 (default 75)\n"
+           "  --jump-buffer [frames]    Enable jump buffer window 0..15 (default 6 if omitted; 0 off)\n"
+           "  --no-jump-buffer          Disable jump buffer\n"
+           "  --coyote-time [frames]    Enable coyote time window 0..15 (default 6 if omitted; 0 off)\n"
+           "  --no-coyote-time          Disable coyote time\n"
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
            "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
@@ -719,6 +805,10 @@ void game_post_render(uint32_t *framebuf) {
 
 void game_fill_frame_record(void *record) {
     (void)record;
+}
+
+int game_on_interp_pc(uint16_t *ipc_inout) {
+    return kirby_jump_assist_on_interp_pc(ipc_inout);
 }
 
 int game_handle_debug_cmd(const char *cmd, int id, const char *json) {

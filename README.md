@@ -44,6 +44,8 @@ This project executes the game's actual 6502 code directly on the host CPU witho
    make -j$(nproc)
    ```
 
+   `make`, `make headless`, and `make android` automatically verify and apply all enhancement patches under `patches/` via `./apply_patches.sh` before compiling `generated/`. If you regenerate `generated/` from a clean ROM dump on a new machine, run `./apply_patches.sh` (or `make apply-patches`) at any time to re-apply them idempotently.
+
    Additional build targets:
    - `make headless -j$(nproc)`: Builds `kirby_recomp_headless` without SDL2 dependencies.
    - `make pgo`: Builds `kirby_recomp` with Profile-Guided Optimization.
@@ -121,3 +123,17 @@ Kirby's Adventure on original hardware slows down during intensive scenes when t
   - `--lag-report <path|->`: Output JSON lag-frame telemetry report to a file path or `-` for stdout.
   - `--settings [1|0|toggle]`: Inspect or update No-Slowdown mode in launcher configuration (opens dialog or applies CLI value).
   - **Environment Override**: `NESRECOMP_OVERCLOCK=<pct>`.
+
+### Jump Buffer & Coyote Time
+
+Optional platforming assists (disabled by default for 100% stock NES determinism):
+- **Jump Buffer**: Remembers an **A** button press up to $N$ frames (`0..15`) before touching the ground and executes the jump immediately upon landing.
+- **Coyote Time**: Keeps grounded jump active for $K$ frames (`0..15`) after stepping/running off a ledge.
+- **Configuration (`config.ini`)**:
+  ```ini
+  [Enhancements]
+  JumpBuffer = 0
+  CoyoteTime = 0
+  ```
+- **CLI Flags**: `--jump-buffer [frames]`, `--no-jump-buffer`, `--coyote-time [frames]`, `--no-coyote-time`.
+- **Environment Overrides**: `NESRECOMP_JUMP_BUFFER=<0..15>`, `NESRECOMP_COYOTE_TIME=<0..15>`.
