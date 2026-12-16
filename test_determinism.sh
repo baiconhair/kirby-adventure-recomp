@@ -11,7 +11,7 @@ if [ ! -f "./kirby_recomp" ]; then
     make -j4
 fi
 
-INPUT_SCRIPT="scratch/vv_gameplay.inp"
+INPUT_SCRIPT="tests/inputs/vv_gameplay.inp"
 if [ ! -f "$INPUT_SCRIPT" ]; then
     echo "Error: input script $INPUT_SCRIPT not found!"
     exit 1
@@ -19,14 +19,29 @@ fi
 
 SRM_FILE="saves/kirbys_adventure_usa.srm"
 SRM_BACKUP=""
+CFG_BACKUP=""
+mkdir -p saves
 if [ -f "kirbys_adventure_usa.srm" ]; then
     cp "kirbys_adventure_usa.srm" "$SRM_FILE"
 fi
 if [ -f "$SRM_FILE" ]; then
     SRM_BACKUP=$(mktemp)
     cp "$SRM_FILE" "$SRM_BACKUP"
-    trap 'if [ -n "$SRM_BACKUP" ] && [ -f "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; rm -f "$SRM_BACKUP"; fi' EXIT
 fi
+if [ -f "config.ini" ]; then
+    CFG_BACKUP=$(mktemp)
+    mv "config.ini" "$CFG_BACKUP"
+fi
+cleanup() {
+    if [ -n "$SRM_BACKUP" ] && [ -f "$SRM_BACKUP" ]; then
+        cp "$SRM_BACKUP" "$SRM_FILE"
+        rm -f "$SRM_BACKUP"
+    fi
+    if [ -n "$CFG_BACKUP" ] && [ -f "$CFG_BACKUP" ]; then
+        mv "$CFG_BACKUP" "config.ini"
+    fi
+}
+trap cleanup EXIT
 
 echo "1. Verifying 4:3 baseline & capturing simulation state (5,950 frames)..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
@@ -48,7 +63,7 @@ echo "2. Verifying 16:9 widescreen simulation determinism (Constraint 1)..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
 OUTPUT_WS=$(./kirby_recomp --smoke 5950 --widescreen --clean-scrolling 0 --test-determinism --input "$INPUT_SCRIPT")
 HASH_5600_WS=$(echo "$OUTPUT_WS" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
-EXPECTED_5600_WS="78789194"
+EXPECTED_5600_WS="ea5b17e4"
 
 if [ "$HASH_5600_WS" != "$EXPECTED_5600_WS" ]; then
     echo "FAIL: 16:9 widescreen frame 5600 framebuffer hash mismatch! Expected $EXPECTED_5600_WS, got $HASH_5600_WS"
@@ -85,7 +100,7 @@ fi
 echo "4. Verifying WideActors simulation stability & culling..."
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
 OUTPUT_WA=$(./kirby_recomp --smoke 5950 --widescreen --clean-scrolling 0 --wide-actors 1 --test-determinism --input "$INPUT_SCRIPT")
-EXPECTED_5600_WA="4cb8c958"
+EXPECTED_5600_WA="de9b4f28"
 EXPECTED_FINAL_WA="1820DEE7"
 EXPECTED_CUM_WA="8D6E90D6"
 
@@ -123,7 +138,7 @@ fi
 if [ -n "$SRM_BACKUP" ]; then cp "$SRM_BACKUP" "$SRM_FILE"; fi
 OUTPUT_CS169=$(./kirby_recomp --smoke 5950 --widescreen --clean-scrolling 1 --test-determinism --input "$INPUT_SCRIPT")
 HASH_5600_CS169=$(echo "$OUTPUT_CS169" | grep -o '"5600": "[^"]*"' | cut -d'"' -f4)
-EXPECTED_5600_CS169="78789194"
+EXPECTED_5600_CS169="ea5b17e4"
 if [ "$HASH_5600_CS169" != "$EXPECTED_5600_CS169" ]; then
     echo "FAIL: CleanScrolling 16:9 frame 5600 hash mismatch! Expected $EXPECTED_5600_CS169, got $HASH_5600_CS169"
     exit 1

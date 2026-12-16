@@ -190,7 +190,7 @@ pgo:
 	@rm -f *.gcda
 	@$(MAKE) $(TARGET) PGO_FLAGS="-fprofile-generate"
 	@echo "=== PGO Stage 1: Running profile training (5,950 frames) ==="
-	./$(TARGET) --smoke 5950 --input scratch/vv_gameplay.inp
+	./$(TARGET) --smoke 5950 --input tests/inputs/vv_gameplay.inp
 	@echo "=== PGO Stage 2: Recompiling with profile data ==="
 	@rm -f $(RUNNER_OBJS) $(GAME_OBJS) $(TARGET)
 	@$(MAKE) $(TARGET) PGO_FLAGS="-fprofile-use -fprofile-correction"

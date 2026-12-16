@@ -6,6 +6,7 @@ toolchain/
 *.o
 *.a
 *.so
+*.gcda
 
 # ROM files (copyrighted binaries)
 *.nes
@@ -17,6 +18,7 @@ savestates/
 *.srm
 *.sav
 runtime_faults.log
+summary.txt
 
 # Recompiler binary in submodule and coverage output
 nesrecomp/NESRecomp
@@ -24,6 +26,16 @@ generated/kirby_coverage.txt
 
 # Generated CSV audits
 *.csv
+
+# Local scratch, backups, TAS movies, and editor/agent tooling
+scratch/
+custom_sources/
+.agents/
+.codegraph/
+*.fm2
+*.bk2
+*.inp
+!tests/inputs/*.inp
 
 # OS / Editor artifacts
 .DS_Store
