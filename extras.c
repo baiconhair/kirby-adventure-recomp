@@ -102,6 +102,7 @@ const char *game_get_name(void) {
 #include "kirby_column_oracle.h"
 #include "kirby_widescreen_renderer.h"
 #include "kirby_sprite_interpolator.h"
+#include "kirby_reflections.h"
 #include "kirby_wide_actors.h"
 #include "nes_video.h"
 
@@ -194,7 +195,7 @@ static int parse_bool_str(const char *v, int default_val) {
 }
 
 static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out,
-                                     int *expand_hud_out, int *margin_style_out) {
+                                     int *expand_hud_out, int *margin_style_out, int *reflections_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
     if (!f) f = fopen("config.ini", "r");
@@ -234,6 +235,8 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                     if (kirby_widescreen_parse_oob_style(v, &parsed)) {
                         *margin_style_out = parsed;
                     }
+                } else if ((strcmp(k, "WaterReflections") == 0 || strcmp(k, "Reflections") == 0) && reflections_out) {
+                    *reflections_out = val;
                 } else if (strcmp(k, "FastApu") == 0) {
                     apu_set_fast_mode(val != 0);
                 }
@@ -243,6 +246,7 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
     fclose(f);
 }
 
+static int s_cli_reflections_set = 0;
 static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
 static int s_cli_wide_actors_set = 0;
@@ -251,6 +255,7 @@ static int s_cli_expand_hud_set = 0;
 static int s_cli_margin_style_set = 0;
 
 void game_on_init(void) {
+    kirby_reflections_init();
     kirby_widescreen_init();
     kirby_sprite_interpolator_init();
     kirby_wide_actors_init();
@@ -260,8 +265,19 @@ void game_on_init(void) {
     int cfg_clean_scrolling = g_nes_config.clean_scrolling;
     int cfg_expand_hud = g_nes_config.expand_hud;
     int cfg_margin_style = g_nes_config.margin_style;
+    int cfg_reflections = g_nes_config.reflections;
     read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling,
-                             &cfg_expand_hud, &cfg_margin_style);
+                             &cfg_expand_hud, &cfg_margin_style, &cfg_reflections);
+
+    if (!s_cli_reflections_set) {
+        const char *refl_env = getenv("NESRECOMP_WATER_REFLECTIONS");
+        if (!refl_env || !*refl_env) {
+            refl_env = getenv("NESRECOMP_REFLECTIONS");
+        }
+        int v = (refl_env && *refl_env) ? parse_bool_str(refl_env, cfg_reflections) : cfg_reflections;
+        kirby_reflections_set_enabled(v);
+        g_nes_config.reflections = v ? 1 : 0;
+    }
 
     if (!s_cli_smooth_sprites_set) {
         const char *smooth_env = getenv("NESRECOMP_SMOOTH_SPRITES");
@@ -568,6 +584,19 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_smooth_sprites_set = 1;
         return 1;
     }
+    if (strcmp(key, "--water-reflections") == 0 || strcmp(key, "--reflections") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_reflections_set_enabled(en);
+        g_nes_config.reflections = en ? 1 : 0;
+        s_cli_reflections_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-water-reflections") == 0 || strcmp(key, "--no-reflections") == 0) {
+        kirby_reflections_set_enabled(0);
+        g_nes_config.reflections = 0;
+        s_cli_reflections_set = 1;
+        return 1;
+    }
     if (strcmp(key, "--wide-actors") == 0) {
         int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
         kirby_wide_actors_set_enabled(en);
@@ -606,6 +635,7 @@ int game_handle_arg(const char *key, const char *val) {
 const char *game_arg_usage(void) {
     return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
+           "  --water-reflections [0|1] Enable planar water reflections (default 0)\n"
            "  --wide-actors [0|1]       Enable expanded simulation/culling window for actors\n"
            "  --clean-scrolling [0|1]   Mitigate horizontal scrolling seam artifacts (default 1)\n"
            "  --expand-hud [0|1]        Extend HUD border into widescreen margins (default 1)\n"
@@ -638,6 +668,9 @@ void game_run_main(void) {
 }
 
 void game_post_render(uint32_t *framebuf) {
+    if (kirby_reflections_is_enabled()) {
+        kirby_reflections_render(framebuf, g_render_width, 240, g_widescreen_left);
+    }
     if (g_render_width <= 256 && kirby_sprite_interpolator_is_enabled()) {
         kirby_sprite_interpolator_render_ghosts(framebuf, 256, 240, 0);
     }

@@ -68,6 +68,7 @@ GAME_SRCS := \
     kirby_column_oracle.c \
     kirby_widescreen_renderer.c \
     kirby_sprite_interpolator.c \
+    kirby_reflections.c \
     kirby_wide_actors.c \
     generated/kirby_dispatch.c
 
