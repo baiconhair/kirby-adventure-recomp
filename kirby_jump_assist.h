@@ -16,6 +16,7 @@ void kirby_jump_assist_set_coyote_time_frames(int frames);
 int  kirby_jump_assist_get_coyote_time_frames(void);
 
 /* Track live gameplay vs. attract-mode demo input updates. */
+void kirby_jump_assist_on_entity_loop_enter(void);
 void kirby_jump_assist_on_live_input(void);
 void kirby_jump_assist_on_demo_input(void);
 

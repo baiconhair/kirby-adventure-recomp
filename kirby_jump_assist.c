@@ -197,6 +197,17 @@ int kirby_jump_assist_get_coyote_time_frames(void) {
     return s_coyote_time_frames;
 }
 
+void kirby_jump_assist_on_entity_loop_enter(void) {
+    uint8_t s1 = (uint8_t)(g_cpu.S + 1);
+    uint8_t s2 = (uint8_t)(g_cpu.S + 2);
+    uint16_t ret_pc = (uint16_t)g_ram[0x100 + s1] | ((uint16_t)g_ram[0x100 + s2] << 8);
+    if (ret_pc == 0xE4A1) {
+        kirby_jump_assist_on_live_input();
+    } else {
+        kirby_jump_assist_on_demo_input();
+    }
+}
+
 void kirby_jump_assist_on_live_input(void) {
     s_live_input = 1;
 }
