@@ -18,8 +18,9 @@ savestates/
 *.sav
 runtime_faults.log
 
-# Recompiler binary in submodule
+# Recompiler binary in submodule and coverage output
 nesrecomp/NESRecomp
+generated/kirby_coverage.txt
 
 # Generated CSV audits
 *.csv

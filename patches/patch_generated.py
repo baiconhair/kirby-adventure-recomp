@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""
+Unified, idempotent patcher for NESRecomp-generated Kirby's Adventure C sources.
+
+Applies and verifies all enhancement hooks over cleanly regenerated sources:
+  1. WideActors (metasprite 16-bit OAM shadow, in-function metasprite tail-call
+     to goto, expanded D9C8/D9Dx/bank17-85C5 culling, edge streaming, room init,
+     native spawn filter)
+  2. Spatial Stereo SFX (dispatch hooks in kirby_dispatch.c)
+  3. Jump Buffer & Coyote Time (state transition, entity loop, post-script hooks)
+"""
+
+import argparse
+import glob
+import os
+import re
+import sys
+
+
+METASPRITE_TARGETS = {
+    "DAB1": ("label_DADF", "0x0203", "g_ws_shadow_x16", 1),
+    "DB03": ("label_DB31", "0x0303", "g_ws_shadow_0300_x16", 1),
+    "DB75": ("label_DBB0", "0x0203", "g_ws_shadow_x16", 1),
+    "DBDF": ("label_DC1A", "0x0303", "g_ws_shadow_0300_x16", 2),
+    "DC51": ("label_DC85", "0x0203", "g_ws_shadow_x16", 1),
+    "DCA9": ("label_DCDD", "0x0303", "g_ws_shadow_0300_x16", 1),
+}
+
+TAIL_CALL_GOTO_PAIRS = [
+    ("DADC", "DAE7"),
+    ("DB2E", "DB39"),
+    ("DBAD", "DBB8"),
+    ("DC17", "DC22"),
+    ("DC82", "DC8D"),
+    ("DCDA", "DCE5"),
+]
+
+
+def patch_tail_calls_in_function(func_text: str):
+    """Replace metasprite loop tail-calls with local gotos when target label is in the same function."""
+    count = 0
+    for src, dst in TAIL_CALL_GOTO_PAIRS:
+        if f"label_{dst}:;" not in func_text:
+            continue
+        old = (
+            f"/* ${src}: 4C */ nes_instruction_boundary(0x{src}, 3); "
+            f"nes_cpu_instruction_boundary(0x{dst}, 2); "
+            f"call_by_address_tail(0x{dst}, -1); return;"
+        )
+        new = (
+            f"/* ${src}: 4C */ nes_instruction_boundary(0x{src}, 3); "
+            f"nes_cpu_instruction_boundary(0x{dst}, 2); goto label_{dst};"
+        )
+        if old in func_text:
+            occurrences = func_text.count(old)
+            func_text = func_text.replace(old, new)
+            count += occurrences
+    return func_text, count
+
+
+def patch_wide_actors_file(content: str, stats: dict) -> str:
+    # 1. Metasprite 16-bit OAM shadow hooks
+    for tag, (tgt_lbl, mem, shadow, vb) in METASPRITE_TARGETS.items():
+        pattern = (
+            r"(label_" + tag + r":;\n)"
+            r"([ \t]*/\*\s*\$" + tag + r": D0 \*/\s*nes_instruction_boundary\(0x"
+            + tag + r",\s*2\);\s*if\s*\(!g_cpu\.Z\)\s*\{\s*maybe_trigger_vblank\("
+            + str(vb) + r"\);\s*goto\s*" + tgt_lbl + r";\s*\})"
+        )
+
+        def repl(m, tag=tag, tgt_lbl=tgt_lbl, mem=mem, shadow=shadow, vb=vb):
+            stats["metasprites_applied"] += 1
+            indent = "    "
+            return (
+                f"{m.group(1)}"
+                f"{indent}if (g_wide_actors_enabled) {{\n"
+                f"{indent}    nes_instruction_boundary(0x{tag}, 2);\n"
+                f"{indent}    int pad_px = kirby_wide_actors_get_pad_px();\n"
+                f"{indent}    int16_t sx16 = (int16_t)(((uint16_t)(uint8_t)g_cpu.A << 8) | g_ram[({mem} + g_cpu.X) & 0xFFFF]);\n"
+                f"{indent}    if (sx16 < -pad_px || sx16 >= 256 + pad_px) {{\n"
+                f"{indent}        maybe_trigger_vblank({vb});\n"
+                f"{indent}        goto {tgt_lbl};\n"
+                f"{indent}    }}\n"
+                f"{indent}    {shadow}[(g_cpu.X >> 2) & 0x3F] = sx16;\n"
+                f"{indent}}} else {{\n"
+                f"    {m.group(2)}\n"
+                f"{indent}}}"
+            )
+
+        content = re.sub(pattern, repl, content)
+
+    # 2. In-function metasprite tail-calls -> local goto (avoids loop disruption)
+    # Split cleanly at top-level function definitions ("void func_..." or "static void func_...")
+    parts = re.split(r"(?m)^(?=(?:static )?void func_)", content)
+    if len(parts) > 1:
+        rebuilt = [parts[0]]
+        for fn in parts[1:]:
+            fn_new, n = patch_tail_calls_in_function(fn)
+            stats["tail_gotos_applied"] += n
+            rebuilt.append(fn_new)
+        content = "".join(rebuilt)
+
+    # Upgrade legacy culling bounds if present
+    content = content.replace(
+        "sx16 < -16 - pad_px || sx16 > 271 + pad_px",
+        "sx16 < -40 - pad_px || sx16 > 295 + pad_px",
+    )
+
+    # 3. Culling at 0xD9C8
+    cull_pattern = (
+        r"(/\*\s*\$D9C8: 85 \*/\s*nes_instruction_boundary\(0xD9C8,\s*3\);\s*nes_write\(0x6B,\s*g_cpu\.A\);)"
+    )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(cull_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end():m.end() + 100]
+        if "if (g_wide_actors_enabled)" not in after:
+            stats["cull_d9c8_applied"] += 1
+            new_parts.append(
+                f"{m.group(1)}\n"
+                "    if (g_wide_actors_enabled) {\n"
+                "        int pad_px = kirby_wide_actors_get_pad_px();\n"
+                "        int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));\n"
+                "        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {\n"
+                "            maybe_trigger_vblank(2);\n"
+                "            goto label_DA01;\n"
+                "        } else {\n"
+                "            maybe_trigger_vblank(1);\n"
+                "            goto label_D9E0;\n"
+                "        }\n"
+                "    }"
+            )
+        else:
+            new_parts.append(m.group(1))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # 4. Remaining bank31 D9xx culling entrypoints (D9D0, D9D2, D9D4, D9D8, D9DA, D9DC)
+    d9dx_pattern = (
+        r"(void func_D9D[0248AC]\(void\) \{\n"
+        r"(?:#ifdef RECOMP_STACK_TRACKING\n"
+        r"    recomp_stack_push\(\"func_D9D[0248AC]\"\);\n"
+        r"#endif\n)?"
+        r"label_D9D[0248AC]:;)"
+    )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(d9dx_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end():m.end() + 150]
+        if "if (g_wide_actors_enabled)" not in after:
+            stats["cull_d9dx_applied"] += 1
+            new_parts.append(
+                f"{m.group(1)}\n"
+                "    if (g_wide_actors_enabled) {\n"
+                "        int pad_px = kirby_wide_actors_get_pad_px();\n"
+                "        int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));\n"
+                "        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {\n"
+                "            maybe_trigger_vblank(2);\n"
+                "            goto label_DA01;\n"
+                "        } else {\n"
+                "            maybe_trigger_vblank(1);\n"
+                "            goto label_D9E0;\n"
+                "        }\n"
+                "    }"
+            )
+        else:
+            new_parts.append(m.group(1))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # 5. Warp Star / bank17 bounds check in func_85C5_b17 right after label_85C9 X load
+    b17_85c5_pattern = (
+        r"(label_85C9:;\n"
+        r"[ \t]*/\*\s*\$85C9:\s*A6\s*\*/\s*nes_instruction_boundary\(0x85C9,\s*3\);\s*g_cpu\.X = nes_read\(0x6E\);\s*FLAG_NZ\(g_cpu\.X\);)"
+    )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(b17_85c5_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end():m.end() + 150]
+        if "if (g_wide_actors_enabled)" not in after:
+            stats["b17_85c5_applied"] += 1
+            new_parts.append(
+                f"{m.group(1)}\n"
+                "    if (g_wide_actors_enabled) {\n"
+                "        int pad_px = kirby_wide_actors_get_pad_px();\n"
+                "        uint16_t ax = ((uint16_t)nes_read((0x6086 + g_cpu.X) & 0xFFFF) << 8) | nes_read((0x6074 + g_cpu.X) & 0xFFFF);\n"
+                "        uint16_t cam_x = ((uint16_t)nes_read(0xDE) << 8) | nes_read(0xDD);\n"
+                "        int32_t dx = (int32_t)(int16_t)(ax - cam_x);\n"
+                "        if (dx < -40 - pad_px || dx > 295 + pad_px) {\n"
+                "            goto label_860C;\n"
+                "        } else {\n"
+                "            goto label_85EF;\n"
+                "        }\n"
+                "    }"
+            )
+        else:
+            new_parts.append(m.group(1))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # 6. Streaming 2nd pass before label_E9B5
+    stream_pattern = r"((\n)[ \t]*(label_E9B5:;))"
+    pos = 0
+    new_parts = []
+    for m in re.finditer(stream_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        before = content[max(0, m.start() - 180):m.start()]
+        if "kirby_wide_actors_stream_wide_edge" not in before:
+            stats["stream_applied"] += 1
+            new_parts.append(
+                f"{m.group(2)}    if (g_wide_actors_enabled) {{\n"
+                "        int scrolling_right = ((int8_t)(nes_read(0xDD) - nes_read(0x057B)) >= 0);\n"
+                "        kirby_wide_actors_stream_wide_edge(scrolling_right);\n"
+                "    }\n"
+                f"    {m.group(3)}"
+            )
+        else:
+            new_parts.append(m.group(1))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # 7. Room init at label_E902
+    room_init_pattern = (
+        r"(label_E902:;\n[ \t]*/\*\s*\$E902:\s*85\s*\*/\s*nes_instruction_boundary\(0xE902,\s*3\);\s*nes_write\(0x00,\s*g_cpu\.A\);)"
+    )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(room_init_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end():m.end() + 100]
+        if "kirby_wide_actors_hook_room_init" not in after:
+            stats["room_init_applied"] += 1
+            new_parts.append(
+                f"{m.group(1)}\n"
+                "    if (g_wide_actors_enabled) {\n"
+                "        kirby_wide_actors_hook_room_init();\n"
+                "    }"
+            )
+        else:
+            new_parts.append(m.group(1))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # 8. Native spawn filter at label_E9BB
+    e9bb_pattern = (
+        r"(label_E9BB:;\n)([ \t]*/\*\s*\$E9BB:\s*84\s*\*/\s*nes_instruction_boundary\(0xE9BB,\s*3\);\s*nes_write\(0x03,\s*g_cpu\.Y\);)"
+    )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(e9bb_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end():m.end() + 150]
+        before = content[max(0, m.start() - 10):m.end()]
+        if "kirby_wide_actors_allow_native_spawn" not in after and "kirby_wide_actors_allow_native_spawn" not in before:
+            stats["e9bb_applied"] += 1
+            new_parts.append(
+                f"{m.group(1)}"
+                "    if (g_wide_actors_enabled && !kirby_wide_actors_allow_native_spawn()) {\n"
+                "        nes_instruction_boundary(0xEA86, 6);\n"
+                "        { g_cpu.S++; uint8_t _rts_lo = g_ram[0x100 + g_cpu.S]; g_cpu.S++; uint8_t _rts_hi = g_ram[0x100 + g_cpu.S]; g_rts_target = (uint16_t)(((uint16_t)_rts_hi << 8) | _rts_lo); }\n"
+                "#ifdef RECOMP_STACK_TRACKING\n"
+                "        recomp_stack_pop();\n"
+                "#endif\n"
+                "        return;\n"
+                "    }\n"
+                f"    {m.group(2)}"
+            )
+        else:
+            new_parts.append(m.group(0))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    return content
+
+
+def patch_jump_assist_file(content: str, stats: dict) -> str:
+    # 1. State transition hook in func_ACEE_b16 (bank 16)
+    acee_pattern = (
+        r"(void func_ACEE_b16\(void\) \{\n"
+        r"(?:#ifdef RECOMP_STACK_TRACKING\n"
+        r"    recomp_stack_push\(\"func_ACEE_b16\"\);\n"
+        r"#endif\n)?"
+        r"label_ACEE:;)\n"
+        r"([ \t]*/\*\s*\$ACEE:\s*BD\s*\*/\s*nes_instruction_boundary\(0xACEE,\s*4\);)"
+    )
+
+    def acee_repl(m):
+        stats["ja_acee_applied"] += 1
+        return (
+            f"{m.group(1)}\n"
+            "    {\n"
+            "        extern int g_mmc3_win_bank8k[4];\n"
+            "        extern void kirby_jump_assist_on_state_transition(uint8_t *state_reg);\n"
+            "        if (g_mmc3_win_bank8k[0] == 0x21 || g_mmc3_win_bank8k[1] == 0x21)\n"
+            "            kirby_jump_assist_on_state_transition(&g_cpu.X);\n"
+            "    }\n"
+            f"{m.group(2)}"
+        )
+
+    if "kirby_jump_assist_on_state_transition" not in content:
+        content = re.sub(acee_pattern, acee_repl, content, count=1)
+
+    # 2. Entity loop enter hook in func_CCE5_body (bank 31)
+    cce5_pattern = (
+        r"(void func_CCE5_body\(int _entry\) \{[\s\S]*?label_CCE5:;)\n"
+        r"([ \t]*/\*\s*\$CCE5:\s*20\s*\*/\s*nes_instruction_boundary\(0xCCE5,\s*6\);)"
+    )
+
+    def cce5_repl(m):
+        stats["ja_cce5_applied"] += 1
+        return (
+            f"{m.group(1)}\n"
+            "    { extern void kirby_jump_assist_on_entity_loop_enter(void); kirby_jump_assist_on_entity_loop_enter(); }\n"
+            f"{m.group(2)}"
+        )
+
+    if "kirby_jump_assist_on_entity_loop_enter" not in content:
+        content = re.sub(cce5_pattern, cce5_repl, content, count=1)
+
+    # 3. Post-script hook in func_CD24_body (bank 31)
+    if "void func_CD24_body(int _entry) {" in content and "kirby_jump_assist_post_script" not in content:
+        content, n1 = re.subn(
+            r"(void func_CD24_body\(int _entry\) \{\n)(    switch \(_entry\) \{)",
+            r"\1    int _ja_post_script_ran = 0;\n\2",
+            content,
+            count=1,
+        )
+        cd91_pattern = (
+            r"(label_CD91:;)\n"
+            r"([ \t]*/\*\s*\$CD91:\s*A6\s*\*/\s*nes_instruction_boundary\(0xCD91,\s*3\);\s*g_cpu\.X = nes_read\(0x6E\);\s*FLAG_NZ\(g_cpu\.X\);)"
+        )
+        cd91_repl = (
+            r"\1\n"
+            "    if (!_ja_post_script_ran) {\n"
+            "        extern int kirby_jump_assist_post_script(void);\n"
+            "        if (kirby_jump_assist_post_script()) {\n"
+            "            _ja_post_script_ran = 1;\n"
+            "            g_cpu.X = nes_read(0x6E);\n"
+            "            goto label_CD7E;\n"
+            "        }\n"
+            "    }\n"
+            r"\2"
+        )
+        content, n2 = re.subn(cd91_pattern, cd91_repl, content, count=1)
+        if n1 == 1 and n2 == 1:
+            stats["ja_cd91_applied"] += 1
+
+    return content
+
+
+def patch_decls_header(decls_path: str, stats: dict) -> None:
+    with open(decls_path, "r") as fp:
+        content = fp.read()
+    if '#include "kirby_wide_actors.h"' not in content:
+        old_inc = '#include "nes_runtime.h"\n'
+        new_inc = '#include "nes_runtime.h"\n#include "kirby_wide_actors.h"\n'
+        if old_inc in content:
+            content = content.replace(old_inc, new_inc, 1)
+            stats["decls_applied"] += 1
+            with open(decls_path, "w") as fp:
+                fp.write(content)
+
+
+def patch_spatial_sfx_dispatch(disp_path: str, stats: dict) -> None:
+    with open(disp_path, "r") as fp:
+        content = fp.read()
+    orig = content
+
+    if '#include "kirby_spatial_sfx.h"' not in content:
+        old_inc = '#include "nes_runtime.h"\n'
+        new_inc = '#include "nes_runtime.h"\n#include "kirby_spatial_sfx.h"\n'
+        if old_inc in content:
+            content = content.replace(old_inc, new_inc, 1)
+            stats["sfx_applied"] += 1
+
+    replacements = [
+        (
+            "        case 0x8028: func_8028_b14(); return 1;",
+            "        case 0x8028: kirby_spatial_sfx_pre_alloc(); func_8028_b14(); kirby_spatial_sfx_post_alloc(); return 1;",
+        ),
+        (
+            "        case 0x80CC: func_80CC_b14(); return 1;",
+            "        case 0x80CC: kirby_spatial_sfx_on_slot_init(g_cpu.X); func_80CC_b14(); return 1;",
+        ),
+        (
+            "        case 0x8153: func_8153_b14(); return 1;",
+            "        case 0x8153: func_8153_b14(); kirby_spatial_sfx_post_tick(); return 1;",
+        ),
+        (
+            "        case 0xCCE5: func_CCE5(); return 1;",
+            "        case 0xCCE5: kirby_spatial_sfx_on_entity_loop_enter(); func_CCE5(); kirby_spatial_sfx_on_entity_loop_exit(); return 1;",
+        ),
+    ]
+    for old, new in replacements:
+        if new not in content and old in content:
+            content = content.replace(old, new, 1)
+            stats["sfx_applied"] += 1
+
+    if content != orig:
+        with open(disp_path, "w") as fp:
+            fp.write(content)
+
+
+def verify_all_present(gen_dir: str) -> list:
+    """Verify every required hook is present in gen_dir (returns list of missing descriptions)."""
+    missing = []
+
+    bank16_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank16*.c")))
+    bank17_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank17*.c")))
+    bank31_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank31*.c")))
+    disp_path = os.path.join(gen_dir, "kirby_dispatch.c")
+    decls_path = os.path.join(gen_dir, "kirby_full_decls.h")
+
+    if not bank31_files or not bank17_files or not bank16_files or not os.path.isfile(disp_path) or not os.path.isfile(decls_path):
+        return [f"Missing generated C sources in '{gen_dir}' (run 'make generate' first)"]
+
+    b16_text = "\n".join(open(f).read() for f in bank16_files)
+    b17_text = "\n".join(open(f).read() for f in bank17_files)
+    b31_text = "\n".join(open(f).read() for f in bank31_files)
+    disp_text = open(disp_path).read()
+    decls_text = open(decls_path).read()
+
+    checks = [
+        ("WideActors header include in kirby_full_decls.h", '#include "kirby_wide_actors.h"' in decls_text),
+        ("WideActors metasprite shadow (g_ws_shadow_x16)", b31_text.count("g_ws_shadow_x16[") >= 30),
+        ("WideActors metasprite shadow (g_ws_shadow_0300_x16)", b31_text.count("g_ws_shadow_0300_x16[") >= 30),
+        ("WideActors metasprite local goto (goto label_DAE7)", "goto label_DAE7;" in b31_text),
+        ("WideActors D9C8/D9Dx culling (-40 - pad_px)", b31_text.count("sx16 < -40 - pad_px || sx16 > 295 + pad_px") >= 10),
+        ("WideActors bank17 Warp Star bounds (func_85C5_b17)", "dx < -40 - pad_px || dx > 295 + pad_px" in b17_text),
+        ("WideActors streaming edge hook (label_E9B5)", "kirby_wide_actors_stream_wide_edge(" in b31_text),
+        ("WideActors room init hook (label_E902)", "kirby_wide_actors_hook_room_init();" in b31_text),
+        ("WideActors native spawn filter (label_E9BB)", "kirby_wide_actors_allow_native_spawn()" in b31_text),
+        ("Warp Star native dispatch 0xA043 (game.toml bank17)", "case 0xA043: func_A043_b17();" in disp_text),
+        ("Warp Star native dispatch 0x859F (game.toml bank17)", "case 0x859F: func_859F_b17();" in disp_text),
+        ("Spatial SFX header include", '#include "kirby_spatial_sfx.h"' in disp_text),
+        ("Spatial SFX alloc hook (0x8028)", "kirby_spatial_sfx_pre_alloc();" in disp_text),
+        ("Spatial SFX slot init hook (0x80CC)", "kirby_spatial_sfx_on_slot_init(g_cpu.X);" in disp_text),
+        ("Spatial SFX post-tick hook (0x8153)", "kirby_spatial_sfx_post_tick();" in disp_text),
+        ("Spatial SFX entity loop hook (0xCCE5)", "kirby_spatial_sfx_on_entity_loop_enter();" in disp_text),
+        ("Jump Assist state transition hook (func_ACEE_b16)", "kirby_jump_assist_on_state_transition(&g_cpu.X);" in b16_text),
+        ("Jump Assist entity loop hook (func_CCE5_body)", "kirby_jump_assist_on_entity_loop_enter();" in b31_text),
+        ("Jump Assist post-script hook (func_CD24_body)", "kirby_jump_assist_post_script()" in b31_text),
+    ]
+    for desc, ok in checks:
+        if not ok:
+            missing.append(desc)
+    return missing
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Idempotently patch NESRecomp-generated Kirby C sources.")
+    parser.add_argument("--dir", default="generated", help="Path to generated/ directory (default: generated)")
+    parser.add_argument("-q", "--quiet", action="store_true", help="Suppress output when already patched")
+    args = parser.parse_args()
+
+    gen_dir = args.dir
+    disp_path = os.path.join(gen_dir, "kirby_dispatch.c")
+    decls_path = os.path.join(gen_dir, "kirby_full_decls.h")
+    if not os.path.isfile(disp_path) or not os.path.isfile(decls_path):
+        print(f"[Patches] Generated sources not found in '{gen_dir}'. Run 'make generate' first.", file=sys.stderr)
+        return 1
+
+    stats = {
+        "decls_applied": 0,
+        "metasprites_applied": 0,
+        "tail_gotos_applied": 0,
+        "cull_d9c8_applied": 0,
+        "cull_d9dx_applied": 0,
+        "b17_85c5_applied": 0,
+        "stream_applied": 0,
+        "room_init_applied": 0,
+        "e9bb_applied": 0,
+        "sfx_applied": 0,
+        "ja_acee_applied": 0,
+        "ja_cce5_applied": 0,
+        "ja_cd91_applied": 0,
+    }
+
+    target_files = sorted(
+        glob.glob(os.path.join(gen_dir, "kirby_full_bank16*.c"))
+        + glob.glob(os.path.join(gen_dir, "kirby_full_bank17*.c"))
+        + glob.glob(os.path.join(gen_dir, "kirby_full_bank31*.c"))
+    )
+
+    files_modified = 0
+    for fpath in target_files:
+        with open(fpath, "r") as fp:
+            content = fp.read()
+        orig = content
+        base = os.path.basename(fpath)
+        if "bank17" in base or "bank31" in base:
+            content = patch_wide_actors_file(content, stats)
+        if "bank16" in base or "bank31" in base:
+            content = patch_jump_assist_file(content, stats)
+        if content != orig:
+            with open(fpath, "w") as fp:
+                fp.write(content)
+            files_modified += 1
+
+    patch_decls_header(decls_path, stats)
+    patch_spatial_sfx_dispatch(disp_path, stats)
+
+    total_applied = sum(stats.values())
+    missing = verify_all_present(gen_dir)
+    if missing:
+        print("[Patches] ERROR: Required hooks missing after patching:", file=sys.stderr)
+        for item in missing:
+            print(f"  - {item}", file=sys.stderr)
+        return 1
+
+    if total_applied > 0:
+        print(
+            f"[Patches] Applied {total_applied} hook(s) across {files_modified} bank file(s) + dispatch "
+            f"(wide-actors: meta={stats['metasprites_applied']}, goto={stats['tail_gotos_applied']}, "
+            f"cull={stats['cull_d9c8_applied']}+{stats['cull_d9dx_applied']}, b17={stats['b17_85c5_applied']}, "
+            f"stream={stats['stream_applied']}, room={stats['room_init_applied']}, e9bb={stats['e9bb_applied']}; "
+            f"spatial-sfx={stats['sfx_applied']}; "
+            f"jump-assist={stats['ja_acee_applied']}+{stats['ja_cce5_applied']}+{stats['ja_cd91_applied']})"
+        )
+    elif not args.quiet:
+        print("[Patches] All generated/ enhancement hooks are already applied and verified.")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

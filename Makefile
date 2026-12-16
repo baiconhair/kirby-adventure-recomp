@@ -85,6 +85,22 @@ ALL_OBJS    := $(RUNNER_OBJS) $(GAME_OBJS) $(FULL_OBJ) $(BANK_OBJS)
 
 TARGET := kirby_recomp
 HEADLESS_TARGET := kirby_recomp_headless
+RECOMPILER := nesrecomp/NESRecomp
+ROM ?= Kirby's Adventure (USA).nes
+
+RECOMPILER_SRCS := \
+    nesrecomp/recompiler/src/main_nes.c \
+    nesrecomp/recompiler/src/rom_parser.c \
+    nesrecomp/recompiler/src/cpu6502_decoder.c \
+    nesrecomp/recompiler/src/function_finder.c \
+    nesrecomp/recompiler/src/code_generator.c \
+    nesrecomp/recompiler/src/cyc_codegen.c \
+    nesrecomp/recompiler/src/function_dedup.c \
+    nesrecomp/recompiler/src/annotations.c \
+    nesrecomp/recompiler/src/symbol_table.c \
+    nesrecomp/recompiler/src/game_config.c \
+    nesrecomp/recompiler/src/coverage.c \
+    nesrecomp/recompiler/src/toml.c
 
 # Headless build definitions (stubs only, no libSDL2 dependency)
 HEADLESS_SRCS := $(RUNNER_SRCS) $(GAME_SRCS) kirby_headless_stubs.c
@@ -92,9 +108,27 @@ HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(FULL
 CFLAGS_HEADLESS := $(CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
 HEADLESS_LIBS := -lm -lpthread
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate
 
 all: ensure-patches $(TARGET)
+
+$(RECOMPILER): $(RECOMPILER_SRCS)
+	@echo "Building NESRecomp static recompiler..."
+	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Inesrecomp/recompiler/src $(RECOMPILER_SRCS) -o $@
+	@echo "Built $@"
+
+recompiler: $(RECOMPILER)
+
+generate: $(RECOMPILER)
+	@if [ ! -f "$(ROM)" ]; then \
+		echo "Error: ROM file not found: $(ROM)" >&2; \
+		echo "Usage: make generate ROM=\"path/to/Kirby's Adventure (USA).nes\"" >&2; \
+		exit 1; \
+	fi
+	@echo "Regenerating generated/ from $(ROM)..."
+	@rm -rf generated
+	@./$(RECOMPILER) "$(ROM)" --game game.toml
+	@./apply_patches.sh
 
 apply-patches:
 	@./apply_patches.sh
