@@ -24,6 +24,8 @@ METASPRITE_TARGETS = {
     "DBDF": ("label_DC1A", "0x0303", "g_ws_shadow_0300_x16", 2),
     "DC51": ("label_DC85", "0x0203", "g_ws_shadow_x16", 1),
     "DCA9": ("label_DCDD", "0x0303", "g_ws_shadow_0300_x16", 1),
+    "DD14": ("label_DD42", "0x0203", "g_ws_shadow_x16", 1),
+    "DD66": ("label_DD94", "0x0303", "g_ws_shadow_0300_x16", 1),
 }
 
 TAIL_CALL_GOTO_PAIRS = [
@@ -33,6 +35,8 @@ TAIL_CALL_GOTO_PAIRS = [
     ("DC17", "DC22"),
     ("DC82", "DC8D"),
     ("DCDA", "DCE5"),
+    ("DD3F", "DD4A"),
+    ("DD91", "DD9C"),
 ]
 
 
@@ -434,6 +438,11 @@ def verify_all_present(gen_dir: str) -> list:
         ("WideActors metasprite shadow (g_ws_shadow_x16)", b31_text.count("g_ws_shadow_x16[") >= 30),
         ("WideActors metasprite shadow (g_ws_shadow_0300_x16)", b31_text.count("g_ws_shadow_0300_x16[") >= 30),
         ("WideActors metasprite local goto (goto label_DAE7)", "goto label_DAE7;" in b31_text),
+        ("WideActors func_DCEC metasprite shadow (DD14/DD66)",
+         "nes_instruction_boundary(0xDD14, 2);\n        int pad_px" in b31_text
+         and "nes_instruction_boundary(0xDD66, 2);\n        int pad_px" in b31_text),
+        ("WideActors func_DCEC metasprite local goto (goto label_DD4A/DD9C)",
+         "goto label_DD4A;" in b31_text and "goto label_DD9C;" in b31_text),
         ("WideActors D9C8/D9Dx culling (-40 - pad_px)", b31_text.count("sx16 < -40 - pad_px || sx16 > 295 + pad_px") >= 10),
         ("WideActors bank17 Warp Star bounds (func_85C5_b17)", "dx < -40 - pad_px || dx > 295 + pad_px" in b17_text),
         ("WideActors streaming edge hook (label_E9B5)", "kirby_wide_actors_stream_wide_edge(" in b31_text),
