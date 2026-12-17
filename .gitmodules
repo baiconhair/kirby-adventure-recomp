@@ -1,3 +1,6 @@
 [submodule "nesrecomp"]
 	path = nesrecomp
 	url = https://github.com/baiconhair/nesrecomp
+[submodule "android/app/jni/SDL2"]
+	path = android/app/jni/SDL2
+	url = https://github.com/libsdl-org/SDL

@@ -6,7 +6,7 @@ This project executes the game's actual 6502 logic natively on the host CPU with
 
 > **Experimental / Work in Progress:** This project is **experimental and actively in development (WiP)**. Features, CLI flags, configuration keys, and save/savestate compatibility may change between releases, and visual/gameplay edge cases may still occur (especially with optional enhancements such as Widescreen, WideActors, Water Reflections, and Jump Assist).
 >
-> **Legal Disclaimer:** This repository does **not** include or distribute any copyrighted ROMs, BIOS files, or assets owned by Nintendo or HAL Laboratory. You must provide your own legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0, CRC32 `0xD7794AFC`) to generate and run the game.
+> **Legal Disclaimer:** This repository does **not** include or distribute any copyrighted ROMs, BIOS files, or assets owned by Nintendo or HAL Laboratory. You must provide your own legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0 — full iNES `.nes` file: 786,448 bytes, CRC32 `0x4F20B058`; headerless No-Intro CRC32 `0xD7794AFC`) to generate and run the game.
 
 ---
 
@@ -39,7 +39,7 @@ This project executes the game's actual 6502 logic natively on the host CPU with
 - **GNU Make**
 - **Python 3** (used by `apply_patches.sh` / `patches/patch_generated.py`)
 - **SDL2 development libraries** (`libsdl2-dev` or `libSDL2-2.0.so.0`) — not required for `make headless`
-- A legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0, CRC32 `0xD7794AFC`)
+- A legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0 — full iNES `.nes` file: 786,448 bytes, CRC32 `0x4F20B058`; headerless No-Intro CRC32 `0xD7794AFC`)
 
 ---
 

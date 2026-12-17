@@ -1,0 +1,3 @@
+docs/** linguist-documentation
+tests/inputs/** linguist-vendored
+android/gradle/** linguist-vendored

@@ -23,8 +23,6 @@ add_definitions(
 
 add_compile_options(
     -O2
-    -Wno-implicit-function-declaration
-    -Wno-implicit-int
 )
 
 # Includes
@@ -98,6 +96,14 @@ set(ALL_SRCS
     ${KIRBY_ROOT}/generated/kirby_full.c
     ${BANK_SRCS}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main/jni/kirby_android_bridge.c
+)
+
+# Restrict permissive flags strictly to NESRecomp-generated C translation units
+set_source_files_properties(
+    ${KIRBY_ROOT}/generated/kirby_dispatch.c
+    ${KIRBY_ROOT}/generated/kirby_full.c
+    ${BANK_SRCS}
+    PROPERTIES COMPILE_OPTIONS "-Wno-implicit-function-declaration;-Wno-implicit-int"
 )
 
 execute_process(

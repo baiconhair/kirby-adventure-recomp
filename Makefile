@@ -2,9 +2,10 @@ CC ?= gcc
 CFLAGS ?= -O2 -std=c11 -D_GNU_SOURCE \
           -DNESRECOMP_ENABLE_MODS=0 \
           -DNESRECOMP_TRACE=0 \
-          -DNESRECOMP_POSTMORTEM_RINGS=0 \
-          -Wno-implicit-function-declaration \
-          -Wno-implicit-int
+          -DNESRECOMP_POSTMORTEM_RINGS=0
+
+# Permissive flags restricted strictly to NESRecomp-generated C translation units
+GENERATED_CFLAGS := -Wno-implicit-function-declaration -Wno-implicit-int
 
 # Selective LTO and PGO: applied only to RUNNER_SRCS and GAME_SRCS
 # to prevent linker RAM exhaustion and compilation blowup on the 102 bank object files.
@@ -12,7 +13,7 @@ LTO_FLAGS ?= -flto=auto
 PGO_FLAGS ?=
 
 CFLAGS_LTO   := $(CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
-CFLAGS_NOLTO := $(CFLAGS)
+CFLAGS_NOLTO := $(CFLAGS) $(GENERATED_CFLAGS)
 
 GEN_DIR ?= generated
 OBJ_DIR ?= build/obj
@@ -162,7 +163,7 @@ $(FULL_OBJ): $(GEN_DIR)/kirby_full.c
 $(OBJ_DIR)/generated/kirby_dispatch.o: $(GEN_DIR)/kirby_dispatch.c
 	@mkdir -p $(dir $@)
 	@echo "Compiling $< (with selective LTO)..."
-	@$(CC) $(CFLAGS_LTO) $(INCLUDES) -c $< -o $@
+	@$(CC) $(CFLAGS_LTO) $(GENERATED_CFLAGS) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/generated/kirby_full_bank%.o: $(GEN_DIR)/kirby_full_bank%.c
 	@mkdir -p $(dir $@)
@@ -172,7 +173,7 @@ $(OBJ_DIR)/generated/kirby_full_bank%.o: $(GEN_DIR)/kirby_full_bank%.c
 $(OBJ_DIR)/headless/generated/kirby_dispatch.o: $(GEN_DIR)/kirby_dispatch.c
 	@mkdir -p $(dir $@)
 	@echo "Compiling $< (headless)..."
-	@$(CC) $(CFLAGS_HEADLESS) $(INCLUDES) -c $< -o $@
+	@$(CC) $(CFLAGS_HEADLESS) $(GENERATED_CFLAGS) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/headless/%.o: %.c
 	@mkdir -p $(dir $@)

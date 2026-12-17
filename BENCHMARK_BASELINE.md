@@ -2,8 +2,8 @@
 
 Data: 24 de Outubro de 2026  
 Ambiente: Linux x86_64  
-Script de Carga: `scratch/vv_gameplay.inp` (1.023 comandos de entrada)  
-Modo de Medição: `--benchmark 1000 --input scratch/vv_gameplay.inp` (Warmup: 300 frames, Medição: 1.000 frames)
+Script de Carga: `tests/inputs/vv_gameplay.inp` (1.023 comandos de entrada)  
+Modo de Medição: `--benchmark 1000 --input tests/inputs/vv_gameplay.inp` (Warmup: 300 frames, Medição: 1.000 frames)
 
 ---
 
@@ -44,7 +44,7 @@ Verificado via `./test_determinism.sh` (5.950 frames sem desync):
   - Final Frame State CRC: `F5269A40`
   - Cumulative State CRC: `182C58D8`
 - **16:9 Widescreen:**
-  - Framebuffer Hash (Frame 5600): `78789194`
+  - Framebuffer Hash (Frame 5600): `ea5b17e4`
   - Final Frame State CRC: `F5269A40` (100% bit-exato com 4:3)
   - Cumulative State CRC: `182C58D8` (100% bit-exato com 4:3)
 - **Column Equivalence Oracle:**
@@ -52,6 +52,6 @@ Verificado via `./test_determinism.sh` (5.950 frames sem desync):
   - Equivalência de Tiles: **99.8999%** (3.527.281 / 3.530.816)
   - Equivalência de Paleta: **99.8602%** (3.525.880 / 3.530.816)
 - **WideActors Simulation:**
-  - Framebuffer Hash (Frame 5600): `fa4d5431`
-  - Final Frame State CRC: `07B09429`
-  - Cumulative State CRC: `E5DB50B4`
+  - Framebuffer Hash (Frame 5600): `de9b4f28`
+  - Final Frame State CRC: `1820DEE7`
+  - Cumulative State CRC: `8D6E90D6`
