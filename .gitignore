@@ -27,11 +27,14 @@ generated/
 # Generated CSV audits
 *.csv
 
-# Local scratch, backups, TAS movies, and editor/agent tooling
+# Local scratch, backups, recordings, TAS movies, and editor/agent tooling
 scratch/
 custom_sources/
 .agents/
 .codegraph/
+*.mp4
+*.mkv
+*.webm
 *.fm2
 *.bk2
 *.inp

@@ -12,9 +12,9 @@
 
 <br>
 
-<img src="docs/media/hero_widescreen.png" alt="Kirby's Adventure Recomp — 16:9 Widescreen with Expanded HUD" width="900">
+<img src="docs/media/showcase_towers_3d.gif" alt="Kirby's Adventure Recomp — 16:9 Widescreen Double 3D Towers with Fireball" width="840">
 
-*Native 16:9 widescreen with expanded HUD, bit-exact 4:3 simulation determinism, and zero CPU emulation.*
+*Native 16:9 widescreen with expanded HUD, WideActors, bit-exact 4:3 simulation determinism, and zero CPU emulation.*
 
 </div>
 
@@ -33,21 +33,21 @@
 <table>
   <tr>
     <td align="center" width="50%">
+      <img src="docs/media/showcase_clouds_action.gif" alt="16:9 Widescreen and WideActors in Motion — Grape Garden" width="100%">
+      <br>
+      <b>16:9 Widescreen &amp; WideActors in Motion</b><br>
+      <sub>Expanded lateral viewport with extended actor spawning, culling, and 16-bit metasprite shadow OAM.</sub>
+    </td>
+    <td align="center" width="50%">
       <img src="docs/media/showcase_water_reflections.png" alt="Planar Water Reflections in 16:9 Widescreen" width="100%">
       <br>
       <b>Planar Water Reflections</b><br>
       <sub>Real-time water reflections driven by the game's Bank <code>0x12</code> collision table and pre-IRQ sprite layer.</sub>
     </td>
-    <td align="center" width="50%">
-      <img src="docs/media/showcase_forest.png" alt="16:9 Widescreen and WideActors in Forest Stage" width="100%">
-      <br>
-      <b>16:9 Widescreen &amp; WideActors</b><br>
-      <sub>Expanded lateral viewport with extended actor spawning, culling, and 16-bit metasprite shadow OAM.</sub>
-    </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/media/showcase_castle.png" alt="16:9 Widescreen in Castle Stage with Expanded HUD" width="100%">
+      <img src="docs/media/showcase_beach.png" alt="Clean Scrolling and Expanded HUD in Ice Cream Island" width="100%">
       <br>
       <b>Clean Scrolling &amp; Expanded HUD</b><br>
       <sub>Eliminates NES horizontal scroll-seam artifacts while extending the HUD border seamlessly across 16:9.</sub>
