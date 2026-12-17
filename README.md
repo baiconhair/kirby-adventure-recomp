@@ -1,12 +1,65 @@
+<div align="center">
+
 # Kirby's Adventure (USA) — Native Static Recompilation
 
-A static recompilation of **Kirby's Adventure (USA)** for Linux x86_64 and Android, translating the original NES 6502 machine code into native C11 functions using the [NESRecomp](https://github.com/mstan/nesrecomp) framework.
+**A native C11 static recompilation of *Kirby's Adventure (USA)* for Linux x86_64 and Android**, built on the [NESRecomp](https://github.com/baiconhair/nesrecomp) framework.
 
-This project executes the game's actual 6502 logic natively on the host CPU without CPU emulation, achieving **>1,139 FPS (SDL)** and **>1,376 FPS (Headless)** uncapped on standard desktop CPUs (see [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md)), cycle-accurate hardware subsystems (MMC3 Mapper 4, PPU, APU), and modern gameplay & visual enhancements.
+[![Platform](https://img.shields.io/badge/Platform-Linux%20x64%20%7C%20Android-2ea44f?style=for-the-badge)](https://github.com/baiconhair/kirby-adventure-recomp)
+[![Performance](https://img.shields.io/badge/Performance-1%2C139%2B%20FPS%20SDL%20%7C%201%2C376%2B%20Headless-00b8d4?style=for-the-badge)](BENCHMARK_BASELINE.md)
+[![RecompLauncher](https://img.shields.io/badge/RecompLauncher-Ready-7c4dff?style=for-the-badge)](recomplauncher.json)
+[![Status](https://img.shields.io/badge/Status-Experimental%20%2F%20WiP-f59e0b?style=for-the-badge)](#)
+[![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0-blue?style=for-the-badge)](LICENSE)
 
+<br>
+
+<img src="docs/media/hero_widescreen.png" alt="Kirby's Adventure Recomp — 16:9 Widescreen with Expanded HUD" width="900">
+
+*Native 16:9 widescreen with expanded HUD, bit-exact 4:3 simulation determinism, and zero CPU emulation.*
+
+</div>
+
+---
+
+> [!WARNING]
 > **Experimental / Work in Progress:** This project is **experimental and actively in development (WiP)**. Features, CLI flags, configuration keys, and save/savestate compatibility may change between releases, and visual/gameplay edge cases may still occur (especially with optional enhancements such as Widescreen, WideActors, Water Reflections, and Jump Assist).
->
-> **Legal Disclaimer:** This repository does **not** include or distribute any copyrighted ROMs, BIOS files, or assets owned by Nintendo or HAL Laboratory. You must provide your own legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0 — full iNES `.nes` file: 786,448 bytes, CRC32 `0x4F20B058`; headerless No-Intro CRC32 `0xD7794AFC`) to generate and run the game.
+
+> [!IMPORTANT]
+> **Legal Disclaimer:** This repository does **not** include or distribute any copyrighted ROMs, BIOS files, or assets owned by Nintendo or HAL Laboratory. You must provide your own legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0 — full iNES `.nes` file: `786,448` bytes, CRC32 `0x4F20B058`; headerless No-Intro CRC32 `0xD7794AFC`) to generate and run the game.
+
+---
+
+## Visual Showcase
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/media/showcase_water_reflections.png" alt="Planar Water Reflections in 16:9 Widescreen" width="100%">
+      <br>
+      <b>Planar Water Reflections</b><br>
+      <sub>Real-time water reflections driven by the game's Bank <code>0x12</code> collision table and pre-IRQ sprite layer.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/media/showcase_forest.png" alt="16:9 Widescreen and WideActors in Forest Stage" width="100%">
+      <br>
+      <b>16:9 Widescreen &amp; WideActors</b><br>
+      <sub>Expanded lateral viewport with extended actor spawning, culling, and 16-bit metasprite shadow OAM.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/media/showcase_castle.png" alt="16:9 Widescreen in Castle Stage with Expanded HUD" width="100%">
+      <br>
+      <b>Clean Scrolling &amp; Expanded HUD</b><br>
+      <sub>Eliminates NES horizontal scroll-seam artifacts while extending the HUD border seamlessly across 16:9.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/kirby_widescreen/screenshots/frame_2590_wa_compare.png" alt="WideActors OFF vs ON Comparison" width="100%">
+      <br>
+      <b>WideActors Comparison (OFF vs. ON)</b><br>
+      <sub>Stock 4:3 culling leaves lateral margins empty (top); WideActors populates and tracks actors across the full 16:9 view (bottom).</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -14,41 +67,65 @@ This project executes the game's actual 6502 logic natively on the host CPU with
 
 - **Native Execution (No CPU Emulation)**: All 6502 code is statically recompiled into 102 split C11 bank translation units with partitioned per-bank dispatch tables.
 - **Accurate MMC3 Support**: Custom `$D805` trampoline (`TRAMP_MMC3_REGION`), runtime bank switching, `$C0BE` `absorb_jsr_ret`, and Bank 17 indirect continuations.
-- **High Performance**: **1,139.1 FPS (SDL)** / **1,376.3 FPS (Headless)** uncapped (**4.81x** over initial baseline), with selective LTO, optional Fast APU audio batching, and 2-stage PGO (`make pgo`).
+- **High Performance**: **1,139.1 FPS (SDL)** / **1,376.3 FPS (Headless)** uncapped (**4.81×** over initial baseline), with selective LTO, optional Fast APU audio batching, and 2-stage PGO (`make pgo`).
 - **Multi-Platform**:
   - **Linux x86_64** with SDL2 rendering/audio and automatic gamepad support (Xbox, PlayStation, Switch, generic USB).
   - **Headless** build (`kirby_recomp_headless`) with zero SDL2 dependency for automated testing and benchmarking.
   - **Android** port (`android/`) with SDL2, JNI bridge, sleek touch overlay, and in-game QuickMenu carousel for all enhancements.
   - Battery-backed SRAM saving (`saves/kirbys_adventure_usa.srm`).
 - **Visual, Audio & Gameplay Enhancements**:
-  - **Widescreen (16:9 / 21:9 / Fit)** (`kirby_widescreen_renderer.c`) with 100% bit-exact 4:3 simulation determinism, zoom modes (`100%` 240p, `115%` 208p, `125%` 192p), and optional HUD expansion / margin fill.
-  - **Clean Scrolling**: eliminates horizontal scroll-seam artifacts in both 4:3 and widescreen with zero simulation divergence.
-  - **WideActors** (`kirby_wide_actors.c`): expanded actor spawning, 16-bit metasprite shadow OAM, Warp Star bounds, and culling windows for widescreen margins.
-  - **Smooth Sprites** (`kirby_sprite_interpolator.c`): smooth fade-in/fade-out dissolve interpolation for sprite spawns and edge despawns.
-  - **Planar Water Reflections** (`kirby_reflections.c`): real-time planar water reflections driven by the game's Bank `0x12` collision table and pre-IRQ sprite layer.
-  - **Directional Spatial Stereo SFX** (`kirby_spatial_sfx.c`): stereo panning for sound effects based on on-screen actor/event positions.
-  - **No-Slowdown Mode (CPU Overclock)**: eliminates original hardware slowdown without altering audio pitch, video timing, or MMC3 raster splits.
-  - **Jump Buffer & Coyote Time** (`kirby_jump_assist.c`): optional platforming assists (off by default for 100% stock NES determinism).
+  - **Widescreen (16:9 / 21:9 / Fit)** (`kirby_widescreen_renderer.c`) with 100% bit-exact 4:3 simulation determinism, zoom modes (`100%` 240p, `115%` 208p, `125%` 192p), configurable out-of-bounds margin styles, and optional HUD expansion.
+  - **Clean Scrolling**: Eliminates horizontal scroll-seam artifacts in both 4:3 and widescreen with zero simulation divergence.
+  - **WideActors** (`kirby_wide_actors.c`): Expanded actor spawning, 16-bit metasprite shadow OAM, Warp Star bounds, and culling windows for widescreen margins.
+  - **Smooth Sprites** (`kirby_sprite_interpolator.c`): Smooth fade-in/fade-out dissolve interpolation for sprite spawns and edge despawns.
+  - **Planar Water Reflections** (`kirby_reflections.c`): Real-time planar water reflections driven by the game's Bank `0x12` collision table and pre-IRQ sprite layer.
+  - **Directional Spatial Stereo SFX** (`kirby_spatial_sfx.c`): Stereo panning for sound effects based on on-screen actor/event positions.
+  - **No-Slowdown Mode (CPU Overclock)**: Eliminates original hardware slowdown without altering audio pitch, video timing, or MMC3 raster splits.
+  - **Jump Buffer & Coyote Time** (`kirby_jump_assist.c`): Optional platforming assists (off by default for 100% stock NES determinism).
 
 ---
 
-## Requirements
+## Performance
+
+Measured over 1,000 gameplay frames (300-frame warmup) on Linux x86_64 using `tests/inputs/vv_gameplay.inp` (full breakdown in [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md)):
+
+| Build / Stage | Avg FPS | Frame Time | Speedup vs. Baseline |
+| :--- | :---: | :---: | :---: |
+| Initial Baseline | 286.0 FPS | 3.496 ms | 1.00× |
+| **Current — SDL2 (`kirby_recomp`)** | **1,139.1 FPS** | **0.878 ms** | **3.98×** |
+| **Current — Headless (`kirby_recomp_headless`)** | **1,376.3 FPS** | **0.727 ms** | **4.81×** |
+
+---
+
+## Easy Setup (RecompLauncher)
+
+This project ships a [`recomplauncher.json`](recomplauncher.json) manifest and portable [`kirby-recomp.sh`](kirby-recomp.sh) entrypoint for [RecompLauncher](https://github.com/elripalda/RecompLauncher):
+
+- **Verified Copies:** Automatically verifies `Kirby's Adventure (USA).nes` (PRG0, `786,448` bytes, CRC32 `0x4F20B058`).
+- **One-Click Prepare:** Recompiles and patches the game locally inside `{data}/build/` directly from your ROM without modifying `{install}`.
+- **Launcher Settings & Data Isolation:** Honors `RECOMPLAUNCHER_DATA` for `config.ini`, `saves/`, `savestates/`, and `keybinds.ini`, exposing all 17 Display, Enhancement, and Audio settings directly in the launcher UI.
+
+---
+
+## Requirements (Building from Source)
 
 - **Linux x86_64** (Ubuntu / Debian or compatible)
 - **GCC / Clang** supporting C11
 - **GNU Make**
 - **Python 3** (used by `apply_patches.sh` / `patches/patch_generated.py`)
 - **SDL2 development libraries** (`libsdl2-dev` or `libSDL2-2.0.so.0`) — not required for `make headless`
-- A legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0 — full iNES `.nes` file: 786,448 bytes, CRC32 `0x4F20B058`; headerless No-Intro CRC32 `0xD7794AFC`)
+- A legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0 — full iNES `.nes` file: `786,448` bytes, CRC32 `0x4F20B058`; headerless No-Intro CRC32 `0xD7794AFC`)
 
 ---
 
-## Building
+## Building from Source
 
 1. Clone with submodules initialized:
    ```bash
-   git submodule update --init --recursive
+   git clone --recursive https://github.com/baiconhair/kirby-adventure-recomp.git
+   cd kirby-adventure-recomp
    ```
+   *(If you are only building on Linux, you only need the `nesrecomp` submodule: `git submodule update --init nesrecomp`.)*
 
 2. Place your legally dumped `Kirby's Adventure (USA).nes` in the project root (or pass `ROM=...`) and generate the recompiled C sources + apply all enhancement hooks:
    ```bash
@@ -63,14 +140,17 @@ This project executes the game's actual 6502 logic natively on the host CPU with
 
 ### Additional Build Targets
 
-- `make headless -j$(nproc)`: Builds `kirby_recomp_headless` with zero SDL2 dependency.
-- `make pgo`: Builds `kirby_recomp` with 2-stage Profile-Guided Optimization using `tests/inputs/vv_gameplay.inp`.
-- `make apply-patches`: Re-applies and verifies all `generated/` enhancement hooks idempotently.
-- `make android`: Builds the Android debug APK (`android/app/build/outputs/apk/debug/`). Requires JDK 17 + Android SDK/NDK 26.1 configured via environment variables (`JAVA_HOME`, `ANDROID_HOME`, `ANDROID_NDK_HOME`) or a local `toolchain/` directory (see `android_env.sh`).
+| Target | Description |
+| :--- | :--- |
+| `make headless -j$(nproc)` | Builds `kirby_recomp_headless` with zero SDL2 dependency |
+| `make pgo` | Builds `kirby_recomp` with 2-stage Profile-Guided Optimization using `tests/inputs/vv_gameplay.inp` |
+| `make apply-patches` | Re-applies and verifies all `generated/` enhancement hooks idempotently |
+| `make package-linux` | Builds the portable RecompLauncher tarball in `build/` (without ROM or `generated/`) |
+| `make android` | Builds the Android debug APK (`android/app/build/outputs/apk/debug/`); requires JDK 17 + Android SDK/NDK 26.1 (`android_env.sh`) and `android/app/jni/SDL2` submodule |
 
 ---
 
-## Running
+## Running & Controls
 
 Launch the game using the helper script:
 ```bash
@@ -82,10 +162,8 @@ Or run the binary directly:
 ./kirby_recomp "Kirby's Adventure (USA).nes"
 ```
 
-### Controls
-
 | Action | Keyboard | Gamepad |
-|---|---|---|
+| :--- | :--- | :--- |
 | **D-Pad** | Arrow Keys | D-Pad / Left Analog Stick |
 | **A (Jump / Fly)** | `Z` | A / B |
 | **B (Inhale / Spit)** | `X` | X / Y |
@@ -98,42 +176,28 @@ Keybindings can be customized in `keybinds.ini`.
 
 ## Enhancements & CLI Options
 
-### Widescreen, Clean Scrolling, WideActors & Smooth Sprites
+| Feature | CLI Flag | `config.ini` Key | Default |
+| :--- | :--- | :--- | :---: |
+| **Widescreen** | `--widescreen [16:9\|21:9\|fit]` | `[Display] Widescreen` | `0` (4:3) |
+| **Margin Style** | `--margin-style <off\|fade\|border\|mist\|raw>` | `[Enhancements] MarginStyle` | `fade` |
+| **Expand HUD** | `--expand-hud [0\|1]` | `[Enhancements] ExpandHud` | `1` |
+| **Clean Scrolling** | `--clean-scrolling [0\|1]` | `[Enhancements] CleanScrolling` | `1` |
+| **WideActors** | `--wide-actors [0\|1]` | `[Enhancements] WideActors` | `0` |
+| **Smooth Sprites** | `--smooth-sprites [0\|1]` | `[Enhancements] SmoothSprites` | `1` |
+| **Water Reflections** | `--water-reflections [0\|1]` / `--no-reflections` | `[Enhancements] Reflections` | `0` |
+| **Spatial Stereo SFX** | `--stereo-sfx [0\|1]`, `--stereo-sfx-width <0..100>` | `[Audio] StereoSfx`, `StereoSfxWidth` | `0`, `75` |
+| **Fast APU** | `--fast-apu [0\|1]` | `[Audio] FastApu` | `0` |
+| **No-Slowdown (Overclock)** | `--overclock <pct>` (`0` disables) | `[Enhancements] NoSlowdown`, `OverclockPercent` | `0`, `100` |
+| **Jump Buffer** | `--jump-buffer [0..15]` / `--no-jump-buffer` | `[Enhancements] JumpBuffer` | `0` |
+| **Coyote Time** | `--coyote-time [0..15]` / `--no-coyote-time` | `[Enhancements] CoyoteTime` | `0` |
 
-- **Widescreen**: `--widescreen [16:9|21:9|fit]` (default `16:9`) or `NESRECOMP_WIDESCREEN=1`.
-- **Margin Style (Out-of-Bounds Fill)**: `--margin-style <off|fade|border|mist|raw>` (or `0..4`) or `MarginStyle = fade` under `[Enhancements]` in `config.ini` to control how out-of-bounds lateral margins are rendered in widescreen.
-- **Expand HUD**: `--expand-hud [0|1]` (default `1`) or `ExpandHud = 1` under `[Enhancements]` in `config.ini` to extend the HUD border into widescreen margins.
-- **Clean Scrolling**: `--clean-scrolling [0|1]` (default `1`) or `CleanScrolling = 1` under `[Enhancements]` in `config.ini`.
-- **WideActors**: `--wide-actors [0|1]`, `NESRECOMP_WIDE_ACTORS=1`, or `WideActors = 1` under `[Enhancements]` in `config.ini`.
-- **Smooth Sprites**: `--smooth-sprites [0|1]`, `NESRECOMP_SMOOTH_SPRITES=1`, or `SmoothSprites = 1` under `[Enhancements]` in `config.ini`.
-- **Fast APU**: `--fast-apu [0|1]` or `FastApu = 1` under `[Audio]`/`[Enhancements]` in `config.ini`.
+<details>
+<summary><b>Environment Overrides & Telemetry Flags</b></summary>
 
-### Planar Water Reflections
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `RECOMPLAUNCHER_DATA`.
+- **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.
 
-- **CLI Flags**: `--water-reflections [0|1]` / `--reflections`, `--no-water-reflections` / `--no-reflections` (default `0`).
-- **Configuration (`config.ini`)**: `Reflections = 0` (or `WaterReflections`) under `[Enhancements]`.
-
-### Directional Spatial Stereo SFX
-
-- **CLI Flags**: `--stereo-sfx [0|1]` (default `0`), `--no-stereo-sfx`, `--stereo-sfx-width <0..100>` (default `75`).
-- **Configuration (`config.ini`)**: `StereoSfx = 0` and `StereoSfxWidth = 75` under `[Audio]`.
-
-### No-Slowdown Mode (CPU Overclock)
-
-Provides extra CPU cycles per frame inside a post-NMI frozen-time window so intensive scenes run at full speed without altering APU pitch, video timing, or MMC3 raster splits.
-
-- **Configuration (`config.ini`)**: `NoSlowdown = 1`, `OverclockPercent = 100` under `[Enhancements]`.
-- **CLI Flags**: `--overclock <pct>` (`0` disables, `100` = +29,781 bonus cycles), `--lag-report <path|->`, `--settings [1|0|toggle]`.
-- **Environment Override**: `NESRECOMP_OVERCLOCK=<pct>`.
-
-### Jump Buffer & Coyote Time
-
-Optional platforming assists (disabled by default for 100% stock NES determinism):
-- **Jump Buffer**: Remembers an **A** button press up to $N$ frames (`0..15`) before landing and jumps immediately upon touching the ground.
-- **Coyote Time**: Keeps grounded jump active for $K$ frames (`0..15`) after running off a ledge.
-- **Configuration (`config.ini`)**: `JumpBuffer = 0`, `CoyoteTime = 0` under `[Enhancements]`.
-- **CLI Flags**: `--jump-buffer [frames]` / `--jump-buffer=<0..15>`, `--coyote-time [frames]` / `--coyote-time=<0..15>`.
-- **Environment Overrides**: `NESRECOMP_JUMP_BUFFER=<0..15>`, `NESRECOMP_COYOTE_TIME=<0..15>`.
+</details>
 
 ---
 
