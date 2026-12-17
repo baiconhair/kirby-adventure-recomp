@@ -4,8 +4,8 @@ Unified, idempotent patcher for NESRecomp-generated Kirby's Adventure C sources.
 
 Applies and verifies all enhancement hooks over cleanly regenerated sources:
   1. WideActors (metasprite 16-bit OAM shadow, in-function metasprite tail-call
-     to goto, expanded D9C8/D9Dx/bank17-85C5 culling, edge streaming, room init,
-     native spawn filter)
+     to goto, expanded D9C8/D9Dx/bank17-85C5/bank28-8162 culling, edge
+     streaming, room init, native spawn filter)
   2. Spatial Stereo SFX (dispatch hooks in kirby_dispatch.c)
   3. Jump Buffer & Coyote Time (state transition, entity loop, post-script hooks)
 """
@@ -204,6 +204,37 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
             )
         else:
             new_parts.append(m.group(1))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # 5b. Bank 28 hub door horizontal culling at label_8162
+    b28_8162_pattern = (
+        r"(label_8162:;\n)"
+        r"([ \t]*/\*\s*\$8162:\s*F0\s*\*/\s*nes_instruction_boundary\(0x8162,\s*2\);\s*"
+        r"if\s*\(g_cpu\.Z\)\s*\{\s*maybe_trigger_vblank\(1\);\s*goto\s*label_816C;\s*\})"
+    )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(b28_8162_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        stats["b28_8162_applied"] += 1
+        new_parts.append(
+            f"{m.group(1)}"
+            "    if (g_wide_actors_enabled) {\n"
+            "        int pad_px = kirby_wide_actors_get_pad_px();\n"
+            "        int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));\n"
+            "        int right_max = (pad_px > 0) ? (295 + pad_px) : 255;\n"
+            "        if (sx16 < -128 - pad_px || sx16 > right_max) {\n"
+            "            maybe_trigger_vblank(1);\n"
+            "            goto label_817B;\n"
+            "        } else {\n"
+            "            maybe_trigger_vblank(1);\n"
+            "            goto label_816C;\n"
+            "        }\n"
+            "    }\n"
+            f"{m.group(2)}"
+        )
         pos = m.end()
     new_parts.append(content[pos:])
     content = "".join(new_parts)
@@ -420,15 +451,17 @@ def verify_all_present(gen_dir: str) -> list:
 
     bank16_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank16*.c")))
     bank17_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank17*.c")))
+    bank28_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank28*.c")))
     bank31_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank31*.c")))
     disp_path = os.path.join(gen_dir, "kirby_dispatch.c")
     decls_path = os.path.join(gen_dir, "kirby_full_decls.h")
 
-    if not bank31_files or not bank17_files or not bank16_files or not os.path.isfile(disp_path) or not os.path.isfile(decls_path):
+    if not bank31_files or not bank28_files or not bank17_files or not bank16_files or not os.path.isfile(disp_path) or not os.path.isfile(decls_path):
         return [f"Missing generated C sources in '{gen_dir}' (run 'make generate' first)"]
 
     b16_text = "\n".join(open(f).read() for f in bank16_files)
     b17_text = "\n".join(open(f).read() for f in bank17_files)
+    b28_text = "\n".join(open(f).read() for f in bank28_files)
     b31_text = "\n".join(open(f).read() for f in bank31_files)
     disp_text = open(disp_path).read()
     decls_text = open(decls_path).read()
@@ -445,6 +478,8 @@ def verify_all_present(gen_dir: str) -> list:
          "goto label_DD4A;" in b31_text and "goto label_DD9C;" in b31_text),
         ("WideActors D9C8/D9Dx culling (-40 - pad_px)", b31_text.count("sx16 < -40 - pad_px || sx16 > 295 + pad_px") >= 10),
         ("WideActors bank17 Warp Star bounds (func_85C5_b17)", "dx < -40 - pad_px || dx > 295 + pad_px" in b17_text),
+        ("WideActors bank28 hub door culling (label_8162)",
+         b28_text.count("sx16 < -128 - pad_px || sx16 > right_max") >= 15),
         ("WideActors streaming edge hook (label_E9B5)", "kirby_wide_actors_stream_wide_edge(" in b31_text),
         ("WideActors room init hook (label_E902)", "kirby_wide_actors_hook_room_init();" in b31_text),
         ("WideActors native spawn filter (label_E9BB)", "kirby_wide_actors_allow_native_spawn()" in b31_text),
@@ -485,6 +520,7 @@ def main() -> int:
         "cull_d9c8_applied": 0,
         "cull_d9dx_applied": 0,
         "b17_85c5_applied": 0,
+        "b28_8162_applied": 0,
         "stream_applied": 0,
         "room_init_applied": 0,
         "e9bb_applied": 0,
@@ -497,6 +533,7 @@ def main() -> int:
     target_files = sorted(
         glob.glob(os.path.join(gen_dir, "kirby_full_bank16*.c"))
         + glob.glob(os.path.join(gen_dir, "kirby_full_bank17*.c"))
+        + glob.glob(os.path.join(gen_dir, "kirby_full_bank28*.c"))
         + glob.glob(os.path.join(gen_dir, "kirby_full_bank31*.c"))
     )
 
@@ -506,7 +543,7 @@ def main() -> int:
             content = fp.read()
         orig = content
         base = os.path.basename(fpath)
-        if "bank17" in base or "bank31" in base:
+        if "bank17" in base or "bank28" in base or "bank31" in base:
             content = patch_wide_actors_file(content, stats)
         if "bank16" in base or "bank31" in base:
             content = patch_jump_assist_file(content, stats)
@@ -530,7 +567,7 @@ def main() -> int:
         print(
             f"[Patches] Applied {total_applied} hook(s) across {files_modified} bank file(s) + dispatch "
             f"(wide-actors: meta={stats['metasprites_applied']}, goto={stats['tail_gotos_applied']}, "
-            f"cull={stats['cull_d9c8_applied']}+{stats['cull_d9dx_applied']}, b17={stats['b17_85c5_applied']}, "
+            f"cull={stats['cull_d9c8_applied']}+{stats['cull_d9dx_applied']}, b17={stats['b17_85c5_applied']}, b28={stats['b28_8162_applied']}, "
             f"stream={stats['stream_applied']}, room={stats['room_init_applied']}, e9bb={stats['e9bb_applied']}; "
             f"spatial-sfx={stats['sfx_applied']}; "
             f"jump-assist={stats['ja_acee_applied']}+{stats['ja_cce5_applied']}+{stats['ja_cd91_applied']})"
