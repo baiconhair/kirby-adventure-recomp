@@ -11,6 +11,7 @@
 #include "apu.h"
 #include "kirby_spatial_sfx.h"
 #include "kirby_jump_assist.h"
+#include "kirby_room_state.h"
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -389,20 +390,16 @@ int game_compose_zoom_frame(const uint32_t *src, uint32_t *dst, int width, int *
     int vis_h = nes_video_visible_height();
     static float s_smooth_crop_y = 0.0f;
     static int s_in_zoom_stage = 0;
-    static uint8_t s_last_room_id = 0;
+    static uint16_t s_last_room_id = 0xFFFF;
 
     if (vis_h >= 240) {
         s_in_zoom_stage = 0;
         return 0;
     }
 
-    /* Gating conditions: strictly in-stage gameplay */
-    if (mapper_get_mirroring() != 3) { s_in_zoom_stage = 0; return 0; }
-    if (!(g_ppumask & 0x08)) { s_in_zoom_stage = 0; return 0; }
-    uint8_t num_screens = g_sram[0x67EE - 0x6000];
-    if (num_screens == 0 || num_screens > 32) { s_in_zoom_stage = 0; return 0; }
-    uint8_t room_id = g_ram[0x055E];
-    if (room_id == 0) { s_in_zoom_stage = 0; return 0; }
+    /* Gating conditions: strictly in-stage / hub gameplay (World 1 hub is room 0x0000) */
+    if (!kirby_is_in_active_room()) { s_in_zoom_stage = 0; return 0; }
+    uint16_t room_id = kirby_current_room_id();
 
     /* Determine Kirby's screen Y position from OAM slots 0..3 */
     int kirby_active = 0;

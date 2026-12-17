@@ -1,6 +1,7 @@
 #include "kirby_widescreen_renderer.h"
 #include "kirby_column_oracle.h"
 #include "kirby_sprite_interpolator.h"
+#include "kirby_room_state.h"
 #include "nes_runtime.h"
 #include "nes_video.h"
 #include "mapper.h"
@@ -265,13 +266,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     if (out_h != 240) return 0;
     if (out_w <= 256 && !s_clean_scrolling_enabled) return 0;
 
-    /* Gating conditions: strictly in-stage gameplay */
-    if (mapper_get_mirroring() != 3) return 0;
-    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    /* Gating conditions: strictly in-stage / hub gameplay (World 1 hub is room 0x0000) */
+    if (!kirby_is_in_active_room()) return 0;
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
-    if (num_screens == 0 || num_screens > 32) return 0;
-    uint8_t room_id = g_ram[0x055E];
-    if (room_id == 0) return 0; /* Title, intro, menus are room 0 */
 
     /* 1. Stock 256x240 frame is already rendered directly into out at native_x0 */
     (void)native;
