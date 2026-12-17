@@ -1,4 +1,5 @@
 #include "kirby_spatial_sfx.h"
+#include "kirby_room_state.h"
 #include "apu.h"
 #include "config.h"
 #include "mapper.h"
@@ -34,7 +35,7 @@ static uint8_t s_pre_prio[SPATIAL_SFX_SLOTS];
 /* Per-hardware-channel (Pulse1, Pulse2, Tri, Noise, DMC) slew state */
 static float   s_ch_pan[SPATIAL_SFX_SLOTS];
 static uint8_t s_ch_owned[SPATIAL_SFX_SLOTS];
-static uint8_t s_last_room_id = 0;
+static uint16_t s_last_room_id = 0xFFFF;
 
 static int clamp_width(int width_pct) {
     if (width_pct < 0) return 0;
@@ -43,13 +44,7 @@ static int clamp_width(int width_pct) {
 }
 
 static int spatial_is_in_stage(void) {
-    if (mapper_get_mirroring() != 3) return 0;
-    if (!(g_ppumask & 0x08)) return 0;
-    uint8_t num_screens = g_sram[0x67EE - 0x6000];
-    if (num_screens == 0 || num_screens > 32) return 0;
-    uint8_t room_id = g_ram[0x055E];
-    if (room_id == 0) return 0;
-    return 1;
+    return kirby_is_in_active_room();
 }
 
 static int32_t read_slot_world_x(int slot) {
@@ -189,7 +184,7 @@ void kirby_spatial_sfx_post_tick(void) {
         return;
     }
 
-    uint8_t room_id = g_ram[0x055E];
+    uint16_t room_id = kirby_current_room_id();
     if (room_id != s_last_room_id) {
         /* Keep SFX alive across room transitions, just freeze stale entity links */
         for (int s = 0; s < SPATIAL_SFX_SLOTS; s++) {

@@ -1,5 +1,6 @@
 #include "kirby_sprite_interpolator.h"
 #include "kirby_wide_actors.h"
+#include "kirby_room_state.h"
 #include "nes_runtime.h"
 #include "nes_video.h"
 #include "mapper.h"
@@ -57,7 +58,7 @@ static int            s_enabled = 0;
 static TrackedCluster s_tracked[MAX_CLUSTERS];
 static EnemyGhost     s_ghosts[MAX_GHOSTS];
 static float          s_slot_alpha[64];
-static uint8_t        s_prev_room_id = 0;
+static uint16_t       s_prev_room_id = 0xFFFF;
 static uint8_t        s_prev_num_screens = 0;
 static int            s_first_room_frame = 4;
 
@@ -76,7 +77,7 @@ static void clear_all_state(void) {
 
 void kirby_sprite_interpolator_init(void) {
     clear_all_state();
-    s_prev_room_id = 0;
+    s_prev_room_id = 0xFFFF;
     s_prev_num_screens = 0;
     s_first_room_frame = 4;
     ppu_renderer_set_sprite_alpha_hook(kirby_sprite_interpolator_get_alpha, NULL);
@@ -92,13 +93,7 @@ int kirby_sprite_interpolator_is_enabled(void) {
 
 static int is_in_stage(void) {
     if (!s_enabled) return 0;
-    if (mapper_get_mirroring() != 3) return 0;
-    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
-    uint8_t num_screens = g_sram[0x67EE - 0x6000];
-    if (num_screens == 0 || num_screens > 32) return 0;
-    uint8_t room_id = g_ram[0x055E];
-    if (room_id == 0) return 0; /* Title, intro, map screens are 0 */
-    return 1;
+    return kirby_is_in_active_room();
 }
 
 static float cluster_current_alpha(const TrackedCluster *tc) {
@@ -150,13 +145,13 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
 
     if (!is_in_stage()) {
         clear_all_state();
-        s_prev_room_id = 0;
+        s_prev_room_id = 0xFFFF;
         s_prev_num_screens = 0;
         s_first_room_frame = 4;
         return;
     }
 
-    uint8_t room_id = g_ram[0x055E];
+    uint16_t room_id = kirby_current_room_id();
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
     if (room_id != s_prev_room_id || num_screens != s_prev_num_screens) {
         clear_all_state();

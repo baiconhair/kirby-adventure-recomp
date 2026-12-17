@@ -1,4 +1,5 @@
 #include "kirby_wide_actors.h"
+#include "kirby_room_state.h"
 #include "nes_runtime.h"
 #include "nes_video.h"
 #include "mapper.h"
@@ -293,16 +294,16 @@ void kirby_wide_actors_update(uint64_t frame_count) {
         return;
     }
 
-    uint16_t room_key = ((uint16_t)g_ram[0x055A] << 8) | g_ram[0x055E];
-    if (room_key == 0 || !(g_ppumask & 0x08) || mapper_get_mirroring() != 3) {
+    if (!kirby_is_in_active_room()) {
         /* Tela em transição de porta, morte ou fora de fase: limpa travas de spawn */
         reset_wide_spawn_locks();
         s_tracked_room_key = 0xFFFFFFFFu;
         return;
     }
-    if ((uint32_t)room_key != s_tracked_room_key) {
+    uint32_t room_key = ((uint32_t)g_ram[0x055A] << 16) | kirby_current_room_id();
+    if (room_key != s_tracked_room_key) {
         reset_wide_spawn_locks();
-        s_tracked_room_key = (uint32_t)room_key;
+        s_tracked_room_key = room_key;
     }
 
     /* Promove spawns nativos pendentes somente se efetivamente ativos em slot 0x09..0x11 */

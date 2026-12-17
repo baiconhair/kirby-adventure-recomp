@@ -1,4 +1,5 @@
 #include "kirby_column_oracle.h"
+#include "kirby_room_state.h"
 #include "nes_runtime.h"
 #include "mapper.h"
 #include <stdio.h>
@@ -63,11 +64,7 @@ static uint64_t s_matched_attrs = 0;
 static uint64_t s_mismatched_attrs = 0;
 
 void kirby_column_oracle_check_frame(uint64_t frame_count) {
-    if (mapper_get_mirroring() != 3) return;
-    if (!(g_ppumask & 0x08)) return; /* Background rendering must be enabled */
-    uint8_t num_screens = g_sram[0x67EE - 0x6000];
-    if (num_screens == 0 || num_screens > 32) return;
-    if (g_ram[0x055E] == 0) return; /* Not in level */
+    if (!kirby_is_in_active_room()) return;
 
     uint8_t bg_mode = g_ram[0x051E];
     uint16_t world_x_raw = (bg_mode >= 1 && bg_mode <= 6)

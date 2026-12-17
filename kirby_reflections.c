@@ -1,6 +1,7 @@
 #include "kirby_reflections.h"
 #include "kirby_widescreen_renderer.h"
 #include "kirby_sprite_interpolator.h"
+#include "kirby_room_state.h"
 #include "nes_runtime.h"
 #include "nes_video.h"
 #include "mapper.h"
@@ -111,12 +112,7 @@ int kirby_reflections_rendered_pixels(void) {
 
 static int is_in_stage(void) {
     if (!s_enabled) return 0;
-    if (mapper_get_mirroring() != 3) return 0;
-    if (!(g_ppumask & 0x08)) return 0;
-    uint8_t num_screens = g_sram[0x67EE - 0x6000];
-    if (num_screens == 0 || num_screens > 32) return 0;
-    if (g_ram[0x055E] == 0) return 0;
-    return 1;
+    return kirby_is_in_active_room();
 }
 
 /* Decodes metatile collision attribute at world pixel (wx, wy), matching func_EF90/func_ECF1. */
@@ -171,11 +167,17 @@ static uint32_t fnv1a_bytes(uint32_t h, const uint8_t *p, int n) {
     return h;
 }
 
-static int room_has_water_cached(uint8_t room_id, uint8_t num_screens,
+static int room_has_water_cached(uint16_t room_id, uint8_t num_screens,
                                  uint8_t total_screens, uint8_t bg_mode) {
     uint32_t sig = 2166136261u;
-    uint8_t hdr[4] = { room_id, num_screens, total_screens, bg_mode };
-    sig = fnv1a_bytes(sig, hdr, 4);
+    uint8_t hdr[5] = {
+        (uint8_t)(room_id & 0xFF),
+        (uint8_t)(room_id >> 8),
+        num_screens,
+        total_screens,
+        bg_mode
+    };
+    sig = fnv1a_bytes(sig, hdr, 5);
     sig = fnv1a_bytes(sig, &g_sram[0x67F6 - 0x6000], 64);
     sig = fnv1a_bytes(sig, &g_sram[0x7F00 - 0x6000], 256);
 
@@ -373,7 +375,7 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
 
     ensure_sin_lut();
 
-    uint8_t room_id = g_ram[0x055E];
+    uint16_t room_id = kirby_current_room_id();
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
     uint8_t total_screens = g_sram[0x67ED - 0x6000];
     uint8_t bg_mode = g_ram[0x051E];
