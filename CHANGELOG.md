@@ -2,10 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.1.0] - 2026-12-16 (Experimental / WiP)
+## [0.2.0] - 2026-12-17 (Experimental / WiP)
+
+This update brings full **RecompLauncher** support—making it easy to verify your ROM, build automatically on Linux, and tweak all 17 display, audio, and gameplay enhancements straight from the launcher—alongside major widescreen fixes for **World 1's hub** (which now renders properly in widescreen and zoom with hub doors and sprites intact in the side margins) and a much leaner repository download.
 
 ### Added
-- **Static 6502 → C11 Recompilation** of *Kirby's Adventure (USA)* (PRG0, CRC32 `0xD7794AFC`) using NESRecomp with MMC3 Mapper 4 `$D805` trampoline support, indirect continuations, and `$C0BE` `absorb_jsr_ret`.
+- **RecompLauncher Full Support**: added `recomplauncher.json` (format 1, verified PRG0 ROM dump check `0x4F20B058` / `786,448` bytes, 17 launcher-managed settings, and save/config backup paths) and portable single-entrypoint `kirby-recomp.sh` (`--prepare` with UTF-8 progress + direct Play mode).
+- **Automated Linux Release Packaging**: added `make package-linux` and `.github/workflows/release.yml` to build and attach `KirbyAdventureRecomp-<tag>-Linux-x64.tar.xz` automatically on tagged releases (source + prebuilt `NESRecomp`, no ROM or `generated/`).
+- **Shared Room-State Helper (`kirby_room_state.h`)**: unified 16-bit room ID and `$055F` sentinel detection shared across widescreen, sprite interpolation, reflections, spatial SFX, WideActors, and the column oracle.
+- **Visual Showcase README**: updated `README.md` with badges, 16:9 hero banner, 2×2 visual showcase gallery (Water Reflections, WideActors, Expanded HUD), performance summary, and RecompLauncher setup guide.
+
+### Fixed
+- **World 1 Hub Widescreen & Zoom**: fixed room detection via `kirby_is_in_active_room()` so World 1's hub renders properly in widescreen and zoom modes across all subsystems.
+- **WideActors Hub Doors & Metasprites**: expanded Bank 28 hub door culling for widescreen lateral margins and patched the `func_DCEC` metasprite emitter for 16-bit widescreen OAM (`patches/patch_generated.py`).
+- **RecompLauncher Data Isolation (`nesrecomp`)**: `nesrecomp_exe_dir()` now prioritizes `RECOMPLAUNCHER_DATA` so `config.ini`, `saves/`, `savestates/`, `keybinds.ini`, and logs stay inside `{data}`, and automatically skips the internal GUI launcher when `RECOMPLAUNCHER=1`.
+
+### Changed
+- **SDL2 Submodule**: replaced the 79 MB vendored `android/app/jni/SDL2` copy with a Git submodule pinned to `libsdl-org/SDL` (`release-2.30.8`) and added `.gitattributes` for cleaner repository stats.
+- **Stricter Compiler Flags**: scoped `-Wno-implicit-function-declaration -Wno-implicit-int` strictly to `generated/` objects in both `Makefile` and `android/app/CMakeLists.txt`.
+- **Documentation Sync**: documented both full iNES (`0x4F20B058`) and headerless (`0xD7794AFC`) ROM CRC32s in `README.md` and synced `BENCHMARK_BASELINE.md` with `tests/inputs/vv_gameplay.inp` and current determinism hashes.
+
+---
+
+## [0.1.0] - 2026-12-16 (Experimental / WiP)
+
+First public experimental pre-release of **Kirby's Adventure Recomp**, running *Kirby's Adventure (USA)* natively on Linux x86_64 and Android with zero CPU emulation. Alongside bit-exact stock NES gameplay at over 1,100 FPS, it introduces optional modern enhancements including 16:9/21:9 widescreen, Clean Scrolling, WideActors, Smooth Sprites, planar water reflections, directional stereo SFX, No-Slowdown mode, and Jump Buffer / Coyote Time.
+
+### Added
+- **Static 6502 → C11 Recompilation** of *Kirby's Adventure (USA)* (PRG0 — full iNES CRC32 `0x4F20B058`, headerless `0xD7794AFC`) using NESRecomp with MMC3 Mapper 4 `$D805` trampoline support, indirect continuations, and `$C0BE` `absorb_jsr_ret`.
 - **Reproducible Generation & Patching Pipeline**: `make recompiler`, `make generate ROM="..."`, and unified idempotent `patches/patch_generated.py` (invoked by `apply_patches.sh`).
 - **Widescreen Renderer (16:9 / 21:9 / Fit)** with 100% bit-exact 4:3 simulation determinism, zoom modes (`100%` / `115%` / `125%`), and optional HUD expansion & margin fill.
 - **Clean Scrolling**: mitigates horizontal scrolling seam artifacts in both 4:3 and widescreen while preserving bit-exact simulation determinism.
