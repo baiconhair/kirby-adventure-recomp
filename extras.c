@@ -383,7 +383,11 @@ void game_on_init(void) {
         if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
             nes_video_set_aspect_mode(NES_ASPECT_16_9);
         } else {
-            nes_video_set_aspect_mode((NesAspectMode)g_nes_config.aspect_mode);
+            NesAspectMode mode = (NesAspectMode)g_nes_config.aspect_mode;
+            if (mode == NES_ASPECT_STOCK && g_nes_config.widescreen) {
+                mode = NES_ASPECT_16_9;
+            }
+            nes_video_set_aspect_mode(mode);
         }
     }
 }
