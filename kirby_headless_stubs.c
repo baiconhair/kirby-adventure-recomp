@@ -4,8 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-#include <unistd.h>
+#ifdef _WIN32
+#  define WIN32_LEAN_AND_MEAN
+#  include <windows.h>
+#else
+#  include <time.h>
+#  include <unistd.h>
+#endif
 
 int SDL_Init(Uint32 flags) { (void)flags; return 0; }
 int SDL_InitSubSystem(Uint32 flags) { (void)flags; return 0; }
@@ -16,6 +21,27 @@ const char *SDL_GetError(void) { return ""; }
 SDL_bool SDL_SetHint(const char *name, const char *value) { (void)name; (void)value; return SDL_TRUE; }
 
 /* Timing */
+#ifdef _WIN32
+Uint64 SDL_GetPerformanceCounter(void) {
+    LARGE_INTEGER li;
+    QueryPerformanceCounter(&li);
+    return (Uint64)li.QuadPart;
+}
+
+Uint64 SDL_GetPerformanceFrequency(void) {
+    LARGE_INTEGER li;
+    QueryPerformanceFrequency(&li);
+    return li.QuadPart ? (Uint64)li.QuadPart : 1ULL;
+}
+
+Uint32 SDL_GetTicks(void) {
+    return (Uint32)((SDL_GetPerformanceCounter() * 1000ULL) / SDL_GetPerformanceFrequency());
+}
+
+void SDL_Delay(Uint32 ms) {
+    Sleep(ms);
+}
+#else
 Uint64 SDL_GetPerformanceCounter(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -33,6 +59,7 @@ Uint32 SDL_GetTicks(void) {
 void SDL_Delay(Uint32 ms) {
     usleep((useconds_t)ms * 1000);
 }
+#endif
 
 /* Window & Display */
 int SDL_GetCurrentDisplayMode(int displayIndex, SDL_DisplayMode *mode) {

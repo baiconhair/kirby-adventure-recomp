@@ -1,0 +1,78 @@
+name: Windows MinGW CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows-mingw:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Initialize nesrecomp submodule
+        shell: bash
+        run: git submodule update --init nesrecomp
+
+      - name: Set up MSYS2 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-python
+
+      - name: Build NESRecomp.exe
+        run: mingw32-make -j$(nproc) TARGET_OS=windows recompiler
+
+      - name: Compile runner and game sources (CI stub link check)
+        run: mingw32-make -j$(nproc) TARGET_OS=windows ci-link-check
+
+      - name: Stage and verify Windows RecompLauncher package
+        run: |
+          mingw32-make TARGET_OS=windows package-windows VERSION=ci-test
+          python3 -c "
+          import json, zipfile
+          zpath = 'build/KirbyAdventureRecomp-ci-test-Windows-x64.zip'
+          with zipfile.ZipFile(zpath) as zf:
+              names = zf.namelist()
+              prefix = 'KirbyAdventureRecomp-ci-test-Windows-x64/'
+              required = [
+                  prefix + 'nesrecomp/NESRecomp.exe',
+                  prefix + 'nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll',
+                  prefix + 'nesrecomp/runner/external/SDL2/lib/x64/SDL2.lib',
+                  prefix + 'kirby-recomp.cmd',
+                  prefix + 'kirby-recomp.ps1',
+                  prefix + 'recomplauncher.json',
+                  prefix + 'patches/patch_generated.py',
+              ]
+              for r in required:
+                  assert r in names, f'Missing {r} in zip'
+              forbidden = [n for n in names if '/generated/' in n or n.endswith('.nes')]
+              assert not forbidden, f'Forbidden files in zip: {forbidden}'
+              cfg = json.loads(zf.read(prefix + 'recomplauncher.json').decode('utf-8'))
+              assert cfg['prepare']['program'] == ['kirby-recomp.cmd']
+              assert cfg['prepare']['done'] == ['{data}/build/kirby_recomp.exe']
+              assert cfg['start']['program'] == ['kirby-recomp.cmd']
+          print('Verified Windows package zip successfully.')
+          "
+
+      - name: Verify Windows entrypoint script exits cleanly on missing ROM
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+          $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "kirby-recomp.cmd", "--prepare", "--game", "nonexistent.nes" -NoNewWindow -Wait -PassThru
+          if ($p.ExitCode -ne 2) {
+            throw "Expected exit code 2 for missing ROM, got $($p.ExitCode)"
+          }

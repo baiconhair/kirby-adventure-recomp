@@ -1,6 +1,9 @@
 # Build artifacts and binaries
 kirby_recomp
+kirby_recomp.exe
 kirby_recomp_headless
+kirby_recomp_headless.exe
+SDL2.dll
 build/
 toolchain/
 *.o
@@ -22,6 +25,7 @@ summary.txt
 
 # Recompiler binary in submodule and generated C sources (rebuilt via make generate)
 nesrecomp/NESRecomp
+nesrecomp/NESRecomp.exe
 generated/
 
 # Generated CSV audits

@@ -2,9 +2,9 @@
 
 # Kirby's Adventure (USA) — Native Static Recompilation
 
-**A native C11 static recompilation of *Kirby's Adventure (USA)* for Linux x86_64 and Android**, built on the [NESRecomp](https://github.com/baiconhair/nesrecomp) framework.
+**A native C11 static recompilation of *Kirby's Adventure (USA)* for Linux x86_64, Windows x64, and Android**, built on the [NESRecomp](https://github.com/baiconhair/nesrecomp) framework.
 
-[![Platform](https://img.shields.io/badge/Platform-Linux%20x64%20%7C%20Android-2ea44f?style=for-the-badge)](https://github.com/baiconhair/kirby-adventure-recomp)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20x64%20%7C%20Windows%20x64%20%7C%20Android-2ea44f?style=for-the-badge)](https://github.com/baiconhair/kirby-adventure-recomp)
 [![Performance](https://img.shields.io/badge/Performance-1%2C139%2B%20FPS%20SDL%20%7C%201%2C376%2B%20Headless-00b8d4?style=for-the-badge)](BENCHMARK_BASELINE.md)
 [![RecompLauncher](https://img.shields.io/badge/RecompLauncher-Ready-7c4dff?style=for-the-badge)](recomplauncher.json)
 [![Status](https://img.shields.io/badge/Status-Experimental%20%2F%20WiP-f59e0b?style=for-the-badge)](#)
@@ -70,6 +70,7 @@
 - **High Performance**: **1,139.1 FPS (SDL)** / **1,376.3 FPS (Headless)** uncapped (**4.81×** over initial baseline), with selective LTO, optional Fast APU audio batching, and 2-stage PGO (`make pgo`).
 - **Multi-Platform**:
   - **Linux x86_64** with SDL2 rendering/audio and automatic gamepad support (Xbox, PlayStation, Switch, generic USB).
+  - **Windows x64 (MinGW-w64, Experimental)** with bundled SDL2 libraries (`kirby_recomp.exe` + `SDL2.dll`) and RecompLauncher wrapper (`kirby-recomp.cmd` / `kirby-recomp.ps1`).
   - **Headless** build (`kirby_recomp_headless`) with zero SDL2 dependency for automated testing and benchmarking.
   - **Android** port (`android/`) with SDL2, JNI bridge, sleek touch overlay, and in-game QuickMenu carousel for all enhancements.
   - Battery-backed SRAM saving (`saves/kirbys_adventure_usa.srm`).
@@ -99,7 +100,7 @@ Measured over 1,000 gameplay frames (300-frame warmup) on Linux x86_64 using `te
 
 ## Easy Setup (RecompLauncher)
 
-This project ships a [`recomplauncher.json`](recomplauncher.json) manifest and portable [`kirby-recomp.sh`](kirby-recomp.sh) entrypoint for [RecompLauncher](https://github.com/elripalda/RecompLauncher):
+This project ships a [`recomplauncher.json`](recomplauncher.json) manifest and portable entrypoints ([`kirby-recomp.sh`](kirby-recomp.sh) for Linux, [`kirby-recomp.cmd`](kirby-recomp.cmd) / [`kirby-recomp.ps1`](kirby-recomp.ps1) for Windows) for [RecompLauncher](https://github.com/elripalda/RecompLauncher):
 
 - **Verified Copies:** Automatically verifies `Kirby's Adventure (USA).nes` (PRG0, `786,448` bytes, CRC32 `0x4F20B058`).
 - **One-Click Prepare:** Recompiles and patches the game locally inside `{data}/build/` directly from your ROM without modifying `{install}`.
@@ -109,11 +110,11 @@ This project ships a [`recomplauncher.json`](recomplauncher.json) manifest and p
 
 ## Requirements (Building from Source)
 
-- **Linux x86_64** (Ubuntu / Debian or compatible)
-- **GCC / Clang** supporting C11
-- **GNU Make**
+- **Linux x86_64** (Ubuntu / Debian or compatible) or **Windows x64** (MSYS2 UCRT64 / MinGW-w64)
+- **GCC / Clang** supporting C11 (`x86_64-w64-mingw32-gcc` when cross-compiling for Windows from Linux)
+- **GNU Make** (`make` on Linux, `mingw32-make` on Windows)
 - **Python 3** (used by `apply_patches.sh` / `patches/patch_generated.py`)
-- **SDL2 development libraries** (`libsdl2-dev` or `libSDL2-2.0.so.0`) — not required for `make headless`
+- **SDL2 development libraries** (`libsdl2-dev` or `libSDL2-2.0.so.0` on Linux; Windows x64 `SDL2.lib` / `SDL2.dll` are bundled under `nesrecomp/runner/external/SDL2/`) — not required for `make headless`
 - A legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0 — full iNES `.nes` file: `786,448` bytes, CRC32 `0x4F20B058`; headerless No-Intro CRC32 `0xD7794AFC`)
 
 ---
@@ -146,6 +147,8 @@ This project ships a [`recomplauncher.json`](recomplauncher.json) manifest and p
 | `make pgo` | Builds `kirby_recomp` with 2-stage Profile-Guided Optimization using `tests/inputs/vv_gameplay.inp` |
 | `make apply-patches` | Re-applies and verifies all `generated/` enhancement hooks idempotently |
 | `make package-linux` | Builds the portable RecompLauncher tarball in `build/` (without ROM or `generated/`) |
+| `make TARGET_OS=windows package-windows` | Builds the portable Windows x64 RecompLauncher `.zip` in `build/` (without ROM or `generated/`) |
+| `make TARGET_OS=windows` | Cross-compiles `kirby_recomp.exe` from Linux using `x86_64-w64-mingw32-gcc` (or builds natively in MSYS2 UCRT64 with `mingw32-make TARGET_OS=windows`) |
 | `make android` | Builds the Android debug APK (`android/app/build/outputs/apk/debug/`); requires JDK 17 + Android SDK/NDK 26.1 (`android_env.sh`) and `android/app/jni/SDL2` submodule |
 
 ---

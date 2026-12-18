@@ -6,7 +6,11 @@
 #include "nes_video.h"
 #include "mapper.h"
 #include <string.h>
-#include <strings.h>
+#ifdef _WIN32
+#  define strcasecmp _stricmp
+#else
+#  include <strings.h>
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 
