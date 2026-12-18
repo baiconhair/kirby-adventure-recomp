@@ -39,6 +39,18 @@ jobs:
       - name: Compile runner and game sources (CI stub link check)
         run: mingw32-make -j$(nproc) TARGET_OS=windows ci-link-check
 
+      - name: Verify binaries do not require external MinGW runtime DLLs
+        run: |
+          for bin in nesrecomp/NESRecomp.exe build/obj/kirby_recomp_ci.exe; do
+            echo "Checking DLL imports of $bin..."
+            dlls=$(objdump -p "$bin" | grep -i "DLL Name:" | awk '{print tolower($3)}')
+            echo "$dlls"
+            if echo "$dlls" | grep -qE "libgcc_s|libwinpthread|libstdc\+\+"; then
+              echo "ERROR: $bin depends on external MinGW runtime DLL!" >&2
+              exit 1
+            fi
+          done
+
       - name: Stage and verify Windows RecompLauncher package
         run: |
           mingw32-make TARGET_OS=windows package-windows VERSION=ci-test
@@ -68,11 +80,69 @@ jobs:
           print('Verified Windows package zip successfully.')
           "
 
-      - name: Verify Windows entrypoint script exits cleanly on missing ROM
-        shell: pwsh
+      - name: Verify cmd.exe Make build (no sh.exe) and PowerShell 5.1 stdin-pipe behavior
+        shell: powershell
         run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
-          $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "kirby-recomp.cmd", "--prepare", "--game", "nonexistent.nes" -NoNewWindow -Wait -PassThru
-          if ($p.ExitCode -ne 2) {
-            throw "Expected exit code 2 for missing ROM, got $($p.ExitCode)"
+          $ErrorActionPreference = "Stop"
+          $env:PATH = "C:\msys64\ucrt64\bin;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+
+          & mingw32-make -j4 TARGET_OS=windows ci-link-check OBJ_DIR=build/obj_cmd
+          if ($LASTEXITCODE -ne 0) {
+            throw "mingw32-make under cmd.exe (without sh.exe) failed with exit code $LASTEXITCODE"
+          }
+
+          $testRoot = "C:\Temp\Recomp Library"
+          if (Test-Path -LiteralPath $testRoot) {
+            Remove-Item -LiteralPath $testRoot -Recurse -Force
+          }
+          New-Item -ItemType Directory -Force -Path $testRoot | Out-Null
+
+          try {
+            $zipPath = (Resolve-Path "build\KirbyAdventureRecomp-ci-test-Windows-x64.zip").Path
+            Expand-Archive -LiteralPath $zipPath -DestinationPath $testRoot -Force
+            $extracted = Join-Path $testRoot "KirbyAdventureRecomp-ci-test-Windows-x64"
+            $installWithApostrophe = Join-Path $testRoot "Kirby's Adventure Recomp"
+            Rename-Item -LiteralPath $extracted -NewName "Kirby's Adventure Recomp"
+
+            $dataDir = Join-Path $testRoot "Data Dir"
+            $cmdFile = Join-Path $installWithApostrophe "kirby-recomp.cmd"
+
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = "cmd.exe"
+            $psi.Arguments = "/c `"`"$cmdFile`" --prepare --game nonexistent.nes --data `"$dataDir`"`""
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardInput = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.CreateNoWindow = $true
+
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            # Deliberately keep StandardInput open (simulating RecompLauncher GUI parent)
+            $outTask = $proc.StandardOutput.ReadToEndAsync()
+            $errTask = $proc.StandardError.ReadToEndAsync()
+
+            if (-not $proc.WaitForExit(30000)) {
+              $proc.Kill()
+              throw "kirby-recomp.cmd hung for >30s with open redirected stdin!"
+            }
+
+            $stdout = $outTask.Result
+            $stderr = $errTask.Result
+            Write-Host "STDOUT:`n$stdout"
+            Write-Host "STDERR:`n$stderr"
+
+            if ($proc.ExitCode -ne 2) {
+              throw "Expected exit code 2 for missing ROM, got $($proc.ExitCode)"
+            }
+            if ($stdout -notmatch "progress 0\.05") {
+              throw "Missing progress 0.05 output"
+            }
+            $logPath = Join-Path $dataDir "prepare.log"
+            if (-not (Test-Path -LiteralPath $logPath)) {
+              throw "Expected prepare.log at $logPath"
+            }
+          } finally {
+            if (Test-Path -LiteralPath $testRoot) {
+              Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
           }

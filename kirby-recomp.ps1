@@ -2,11 +2,12 @@
 #
 # Modes:
 #   Prepare (Easy Setup):
-#     powershell -ExecutionPolicy Bypass -File kirby-recomp.ps1 --prepare --game <rom.nes> --data <data_dir>
+#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 --prepare --game <rom.nes> --data <data_dir>
 #   Play (Start):
-#     powershell -ExecutionPolicy Bypass -File kirby-recomp.ps1 --game <rom.nes> --data <data_dir> [extra args...]
+#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 --game <rom.nes> --data <data_dir> [extra args...]
 
 $ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $InstallDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Mode = "start"
@@ -42,177 +43,397 @@ if ([string]::IsNullOrWhiteSpace($DataDir)) {
     $DataDir = Join-Path $InstallDir "recompdata"
 }
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
-$DataDir = (Resolve-Path $DataDir).Path
+$DataDir = (Resolve-Path -LiteralPath $DataDir).Path
 
 $BuildDir = Join-Path $DataDir "build"
 $BinPath = Join-Path $BuildDir "kirby_recomp.exe"
+$LogFile = Join-Path $DataDir "prepare.log"
 
-function Find-WorkingPython {
+function Write-Log([string]$Message) {
+    try {
+        $ts = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+        Add-Content -LiteralPath $LogFile -Value "[$ts] $Message" -Encoding UTF8 -ErrorAction SilentlyContinue
+    } catch {}
+}
+
+function Write-ProgressLine([string]$Pct, [string]$Message) {
+    $line = "progress $Pct $Message"
+    [Console]::Out.WriteLine($line)
+    [Console]::Out.Flush()
+    Write-Log $line
+}
+
+function Get-ExtraToolDirs {
+    $dirs = New-Object System.Collections.Generic.List[string]
+    foreach ($d in @(
+        "C:\msys64\ucrt64\bin",
+        "C:\msys64\mingw64\bin",
+        "C:\msys64\clang64\bin",
+        "C:\w64devkit\bin"
+    )) {
+        if (Test-Path -LiteralPath $d -PathType Container) {
+            $dirs.Add($d)
+        }
+    }
+    $pyRoots = @()
+    if ($env:LOCALAPPDATA) {
+        $pyRoots += (Join-Path $env:LOCALAPPDATA "Programs\Python")
+    }
+    if ($env:ProgramFiles) {
+        $pyRoots += $env:ProgramFiles
+    }
+    $pyRoots += "C:\"
+    foreach ($root in $pyRoots) {
+        if (Test-Path -LiteralPath $root -PathType Container) {
+            Get-ChildItem -LiteralPath $root -Directory -Filter "Python3*" -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending |
+                ForEach-Object { $dirs.Add($_.FullName) }
+        }
+    }
+    return $dirs
+}
+
+function Test-WorkingPython([string]$ExePath) {
+    if ([string]::IsNullOrWhiteSpace($ExePath) -or -not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
+        return $false
+    }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $null = & $ExePath -c "import sys" 2>&1
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
+function Find-WorkingPython([string[]]$ExtraDirs) {
     foreach ($cand in @("python3", "python")) {
         $cmd = Get-Command $cand -ErrorAction SilentlyContinue
-        if ($cmd) {
-            try {
-                & $cmd.Source -c "import sys" 2>$null | Out-Null
-                if ($LASTEXITCODE -eq 0) {
-                    return $cmd.Source
-                }
-            } catch {}
+        if ($cmd -and (Test-WorkingPython $cmd.Source)) {
+            return $cmd.Source
+        }
+    }
+    foreach ($dir in $ExtraDirs) {
+        foreach ($exe in @("python3.exe", "python.exe")) {
+            $p = Join-Path $dir $exe
+            if (Test-WorkingPython $p) {
+                return $p
+            }
         }
     }
     return $null
 }
 
-function Find-Command($names) {
-    foreach ($name in $names) {
+function Find-Tool([string[]]$Names, [string[]]$ExtraDirs) {
+    foreach ($name in $Names) {
         $cmd = Get-Command $name -ErrorAction SilentlyContinue
-        if ($cmd) { return $cmd.Source }
+        if ($cmd -and (Test-Path -LiteralPath $cmd.Source -PathType Leaf)) {
+            return $cmd.Source
+        }
+    }
+    foreach ($dir in $ExtraDirs) {
+        foreach ($name in $Names) {
+            $fileName = if ($name.EndsWith(".exe")) { $name } else { "$name.exe" }
+            $p = Join-Path $dir $fileName
+            if (Test-Path -LiteralPath $p -PathType Leaf) {
+                return $p
+            }
+        }
     }
     return $null
 }
 
+function Get-SpaceFreeBaseTemp {
+    $baseTmp = [System.IO.Path]::GetTempPath().TrimEnd('\')
+    if ($baseTmp -match '\s') {
+        try {
+            $fso = New-Object -ComObject Scripting.FileSystemObject
+            $short = $fso.GetFolder($baseTmp).ShortPath
+            if (-not [string]::IsNullOrWhiteSpace($short) -and -not ($short -match '\s') -and (Test-Path -LiteralPath $short)) {
+                return $short
+            }
+        } catch {}
+    } else {
+        return $baseTmp
+    }
+
+    $candidates = @()
+    if ($env:SystemDrive) { $candidates += "$($env:SystemDrive)\Temp" }
+    if ($env:ProgramData) { $candidates += (Join-Path $env:ProgramData "kirby-recomp-tmp") }
+    foreach ($cand in $candidates) {
+        if ($cand -match '\s') { continue }
+        try {
+            New-Item -ItemType Directory -Force -Path $cand | Out-Null
+            return $cand
+        } catch {}
+    }
+    return $baseTmp
+}
+
+function Invoke-LoggedProcess([string]$ExePath, [string[]]$ArgList, [string]$WorkingDir) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $tail = New-Object System.Collections.Generic.Queue[string]
+    if ($WorkingDir) { Push-Location -LiteralPath $WorkingDir }
+    try {
+        & $ExePath @ArgList 2>&1 | ForEach-Object {
+            $line = if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                $_.Exception.Message
+            } else {
+                [string]$_
+            }
+            Write-Log $line
+            $tail.Enqueue($line)
+            while ($tail.Count -gt 30) { [void]$tail.Dequeue() }
+        }
+        $code = $LASTEXITCODE
+    } finally {
+        if ($WorkingDir) { Pop-Location }
+        $ErrorActionPreference = $prevEap
+    }
+    if ($code -ne 0) {
+        foreach ($l in $tail) {
+            [Console]::Error.WriteLine($l)
+        }
+    }
+    return $code
+}
+
 if ($Mode -eq "prepare") {
-    Write-Output "progress 0.05 Checking build tools and ROM..."
+    try {
+        Set-Content -LiteralPath $LogFile -Value "" -Encoding UTF8 -ErrorAction SilentlyContinue
+    } catch {}
+    Write-Log "Starting Kirby's Adventure Recomp Windows prepare"
+    Write-Log "InstallDir=$InstallDir"
+    Write-Log "DataDir=$DataDir"
+
+    Write-ProgressLine "0.05" "Checking build tools and ROM..."
     if ([string]::IsNullOrWhiteSpace($RomPath) -or -not (Test-Path -LiteralPath $RomPath -PathType Leaf)) {
         $shown = if ([string]::IsNullOrWhiteSpace($RomPath)) { "<none>" } else { $RomPath }
+        Write-Log "Error: ROM file not found: $shown"
         [Console]::Error.WriteLine("Error: ROM file not found: $shown")
         exit 2
     }
     $RomPath = (Resolve-Path -LiteralPath $RomPath).Path
+    Write-Log "RomPath=$RomPath"
 
-    $PythonBin = Find-WorkingPython
+    $ExtraDirs = Get-ExtraToolDirs
+
+    $PythonBin = Find-WorkingPython $ExtraDirs
     if (-not $PythonBin) {
-        [Console]::Error.WriteLine("Error: Python 3 was not found in PATH. Install Python 3 or MSYS2 (mingw-w64-ucrt-x86_64-python).")
+        $msg = "Error: Python 3 was not found in PATH. Install Python 3 or MSYS2 (mingw-w64-ucrt-x86_64-python)."
+        Write-Log $msg
+        [Console]::Error.WriteLine($msg)
         exit 3
     }
 
-    $MakeBin = Find-Command @("mingw32-make", "make")
+    $MakeBin = Find-Tool @("mingw32-make", "make") $ExtraDirs
     if (-not $MakeBin) {
-        [Console]::Error.WriteLine("Error: GNU Make (mingw32-make or make) was not found in PATH. Install MSYS2 MinGW-w64 or w64devkit.")
+        $msg = "Error: GNU Make (mingw32-make or make) was not found in PATH. Install MSYS2 MinGW-w64 or w64devkit."
+        Write-Log $msg
+        [Console]::Error.WriteLine($msg)
         exit 3
     }
 
-    $CcBin = if ($env:CC) { $env:CC } else { Find-Command @("gcc", "x86_64-w64-mingw32-gcc", "clang") }
+    $CcBin = $null
+    if ($env:CC) {
+        $CcBin = Find-Tool @($env:CC) $ExtraDirs
+    }
     if (-not $CcBin) {
-        [Console]::Error.WriteLine("Error: a C11 MinGW-w64 compiler (gcc or clang) was not found in PATH. Install MSYS2 MinGW-w64 or w64devkit.")
+        $CcBin = Find-Tool @("gcc", "x86_64-w64-mingw32-gcc", "clang") $ExtraDirs
+    }
+    if (-not $CcBin) {
+        $msg = "Error: a C11 MinGW-w64 compiler (gcc or clang) was not found in PATH. Install MSYS2 MinGW-w64 or w64devkit."
+        Write-Log $msg
+        [Console]::Error.WriteLine($msg)
         exit 3
     }
+
+    Write-Log "PythonBin=$PythonBin"
+    Write-Log "MakeBin=$MakeBin"
+    Write-Log "CcBin=$CcBin"
+
+    # Prepend verified tool directories to PATH (Python first to beat WindowsApps stub,
+    # compiler/make next so MinGW runtime DLLs and binutils are always resolved) and pass
+    # bare executable names to Make to avoid backslash/space quoting issues.
+    $prependDirs = @(
+        (Split-Path -Parent $CcBin),
+        (Split-Path -Parent $MakeBin),
+        (Split-Path -Parent $PythonBin)
+    ) | Select-Object -Unique
+    $env:PATH = ($prependDirs -join ";") + ";" + $env:PATH
+    $CcMakeName = Split-Path -Leaf $CcBin
+    $PythonMakeName = Split-Path -Leaf $PythonBin
+
+    # Isolate Make from any inherited jobserver flags.
+    $env:MAKEFLAGS = $null
+    $env:MFLAGS = $null
 
     New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
 
-    # GNU Make and MinGW GCC's LTO wrapper (lto-wrapper) cannot handle spaces in
-    # target/prerequisite or TEMP/TMPDIR paths (e.g. "...\Recomp Library\...").
-    # Route build paths through a space-free NTFS junction and compiler temp
-    # files through a space-free temp folder.
-    $WorkRoot = $null
-    $WorkBuildLink = $null
-    $SafeBuildDir = $BuildDir
+    $BaseTmp = Get-SpaceFreeBaseTemp
+    $WorkRoot = Join-Path $BaseTmp ("kirby-recomp-build-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+    $WorkTmp = Join-Path $WorkRoot "tmp"
+    $WorkBuildDir = Join-Path $WorkRoot "b"
+    $WorkInstallLink = $null
+    $SafeInstallDir = $InstallDir
 
-    $BaseTmp = [System.IO.Path]::GetTempPath().TrimEnd('\')
-    if ($BaseTmp -match '\s') {
-        $ShortTmp = (& cmd.exe /c "for %I in (`"$BaseTmp`") do @echo %~sI" 2>$null).Trim()
-        if (-not [string]::IsNullOrWhiteSpace($ShortTmp) -and -not ($ShortTmp -match '\s') -and (Test-Path -LiteralPath $ShortTmp)) {
-            $BaseTmp = $ShortTmp
-        } else {
-            $FallbackTmp = "$($env:SystemDrive)\Temp"
-            try {
-                New-Item -ItemType Directory -Force -Path $FallbackTmp | Out-Null
-                $BaseTmp = $FallbackTmp
-            } catch {}
+    New-Item -ItemType Directory -Force -Path $WorkTmp | Out-Null
+    New-Item -ItemType Directory -Force -Path $WorkBuildDir | Out-Null
+    $env:TMPDIR = $WorkTmp
+    $env:TEMP = $WorkTmp
+    $env:TMP = $WorkTmp
+
+    if ($InstallDir -match "[\s']") {
+        try {
+            $WorkInstallLink = Join-Path $WorkRoot "s"
+            New-Item -ItemType Junction -Path $WorkInstallLink -Target $InstallDir | Out-Null
+            $SafeInstallDir = $WorkInstallLink
+        } catch {
+            $WorkInstallLink = $null
+            $SafeInstallDir = $InstallDir
         }
     }
 
-    if (-not ($BaseTmp -match '\s')) {
-        $WorkRoot = Join-Path $BaseTmp ("kirby-recomp-build-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
-        $WorkTmp = Join-Path $WorkRoot "tmp"
-        New-Item -ItemType Directory -Force -Path $WorkTmp | Out-Null
-        $env:TMPDIR = $WorkTmp
-        $env:TEMP = $WorkTmp
-        $env:TMP = $WorkTmp
-
-        if ($BuildDir -match '\s') {
-            try {
-                $WorkBuildLink = Join-Path $WorkRoot "b"
-                New-Item -ItemType Junction -Path $WorkBuildLink -Target $BuildDir | Out-Null
-                $SafeBuildDir = $WorkBuildLink
-            } catch {
-                $WorkBuildLink = $null
-                $SafeBuildDir = $BuildDir
-            }
-        }
-    }
+    Write-Log "WorkRoot=$WorkRoot SafeInstallDir=$SafeInstallDir"
 
     try {
-        $RecompilerBin = Join-Path $InstallDir "nesrecomp\NESRecomp.exe"
+        $RecompilerBin = Join-Path $SafeInstallDir "nesrecomp\NESRecomp.exe"
         if (-not (Test-Path -LiteralPath $RecompilerBin -PathType Leaf)) {
-            Write-Output "progress 0.15 Building NESRecomp static recompiler..."
-            $RecompilerMakePath = (Join-Path $SafeBuildDir "NESRecomp.exe") -replace '\\', '/'
-            $RecompilerBin = Join-Path $BuildDir "NESRecomp.exe"
-            & $MakeBin -C $InstallDir TARGET_OS=windows "CC=$CcBin" "PYTHON=$PythonBin" "RECOMPILER=$RecompilerMakePath" recompiler
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-ProgressLine "0.15" "Building NESRecomp static recompiler..."
+            $RecompilerMakePath = (Join-Path $WorkBuildDir "NESRecomp.exe") -replace '\\', '/'
+            $RecompilerBin = Join-Path $WorkBuildDir "NESRecomp.exe"
+            $rc = Invoke-LoggedProcess $MakeBin @(
+                "-C", $SafeInstallDir,
+                "TARGET_OS=windows",
+                "CC=$CcMakeName",
+                "PYTHON=$PythonMakeName",
+                "RECOMPILER=$RecompilerMakePath",
+                "recompiler"
+            ) $null
+            if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc }) }
         }
 
-        Write-Output "progress 0.30 Recompiling 6502 ROM into C11 translation units..."
-        $GenDir = Join-Path $BuildDir "generated"
+        Write-ProgressLine "0.30" "Recompiling 6502 ROM into C11 translation units..."
+        $GenDir = Join-Path $WorkBuildDir "generated"
         if (Test-Path -LiteralPath $GenDir) {
             Remove-Item -LiteralPath $GenDir -Recurse -Force
         }
-        $GameToml = Join-Path $InstallDir "game.toml"
-        Push-Location $BuildDir
-        try {
-            & $RecompilerBin $RomPath --game $GameToml
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        } finally {
-            Pop-Location
-        }
+        $GameToml = Join-Path $SafeInstallDir "game.toml"
+        $rc = Invoke-LoggedProcess $RecompilerBin @($RomPath, "--game", $GameToml) $WorkBuildDir
+        if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc }) }
 
-        Write-Output "progress 0.50 Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
-        $PatchScript = Join-Path $InstallDir "patches\patch_generated.py"
-        & $PythonBin $PatchScript --dir $GenDir
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Write-ProgressLine "0.50" "Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
+        $PatchScript = Join-Path $SafeInstallDir "patches\patch_generated.py"
+        $rc = Invoke-LoggedProcess $PythonBin @($PatchScript, "--dir", $GenDir) $null
+        if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc }) }
 
         $Jobs = [Environment]::ProcessorCount
         if (-not $Jobs -or $Jobs -lt 1) { $Jobs = 4 }
+        if ($Jobs -gt 16) { $Jobs = 16 }
 
-        Write-Output "progress 0.60 Compiling native Windows binary ($Jobs threads)..."
-        $GenMakePath = (Join-Path $SafeBuildDir "generated") -replace '\\', '/'
-        $ObjMakePath = (Join-Path $SafeBuildDir "obj") -replace '\\', '/'
-        $BinMakePath = (Join-Path $SafeBuildDir "kirby_recomp.exe") -replace '\\', '/'
-        & $MakeBin -C $InstallDir "-j$Jobs" `
-            TARGET_OS=windows `
-            "CC=$CcBin" `
-            "PYTHON=$PythonBin" `
-            "GEN_DIR=$GenMakePath" `
-            "OBJ_DIR=$ObjMakePath" `
-            "TARGET=$BinMakePath" `
-            all
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $BankCount = @(Get-ChildItem -LiteralPath $GenDir -Filter "kirby_full_bank*.c" -ErrorAction SilentlyContinue).Count
+        $TotalSteps = $BankCount + 47
+        $DoneSteps = 0
+
+        Write-ProgressLine "0.60" "Compiling native Windows binary ($Jobs threads, $TotalSteps units)..."
+        $GenMakePath = $GenDir -replace '\\', '/'
+        $ObjMakePath = (Join-Path $WorkBuildDir "obj") -replace '\\', '/'
+        $BinMakePath = (Join-Path $WorkBuildDir "kirby_recomp.exe") -replace '\\', '/'
+
+        $makeArgs = @(
+            "-C", $SafeInstallDir,
+            "-j$Jobs",
+            "TARGET_OS=windows",
+            "CC=$CcMakeName",
+            "PYTHON=$PythonMakeName",
+            "GEN_DIR=$GenMakePath",
+            "OBJ_DIR=$ObjMakePath",
+            "TARGET=$BinMakePath",
+            "all"
+        )
+
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $tail = New-Object System.Collections.Generic.Queue[string]
+        try {
+            & $MakeBin @makeArgs 2>&1 | ForEach-Object {
+                $line = if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                    $_.Exception.Message
+                } else {
+                    [string]$_
+                }
+                Write-Log $line
+                $tail.Enqueue($line)
+                while ($tail.Count -gt 40) { [void]$tail.Dequeue() }
+
+                if ($line -match '^"?Compiling ') {
+                    $DoneSteps += 1
+                    $frac = [Math]::Min($DoneSteps / [Math]::Max($TotalSteps, 1), 1.0)
+                    $pct = (0.60 + 0.32 * $frac).ToString("F2", [System.Globalization.CultureInfo]::InvariantCulture)
+                    Write-ProgressLine $pct "Compiling native Windows binary ($DoneSteps/$TotalSteps)..."
+                } elseif ($line -match '^"?Linking ') {
+                    Write-ProgressLine "0.93" "Linking kirby_recomp.exe..."
+                }
+            }
+            $rc = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+
+        if ($rc -ne 0) {
+            foreach ($l in $tail) {
+                [Console]::Error.WriteLine($l)
+            }
+            [Console]::Error.WriteLine("Build failed (exit code $rc). Full log saved to: $LogFile")
+            exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc })
+        }
+
+        $BuiltExe = Join-Path $WorkBuildDir "kirby_recomp.exe"
+        if (-not (Test-Path -LiteralPath $BuiltExe -PathType Leaf)) {
+            $msg = "Error: build completed without producing $BuiltExe. See $LogFile"
+            Write-Log $msg
+            [Console]::Error.WriteLine($msg)
+            exit 1
+        }
+
+        Write-ProgressLine "0.95" "Copying executable and runtime files..."
+        Copy-Item -LiteralPath $BuiltExe -Destination $BinPath -Force
+
+        $BuiltDll = Join-Path $WorkBuildDir "SDL2.dll"
+        $FallbackDll = Join-Path $SafeInstallDir "nesrecomp\runner\external\SDL2\lib\x64\SDL2.dll"
+        $DstDll = Join-Path $BuildDir "SDL2.dll"
+        if (Test-Path -LiteralPath $BuiltDll -PathType Leaf) {
+            Copy-Item -LiteralPath $BuiltDll -Destination $DstDll -Force
+        } elseif (Test-Path -LiteralPath $FallbackDll -PathType Leaf) {
+            Copy-Item -LiteralPath $FallbackDll -Destination $DstDll -Force
+        }
     } finally {
-        if ($WorkBuildLink -and (Test-Path -LiteralPath $WorkBuildLink)) {
-            [System.IO.Directory]::Delete($WorkBuildLink, $false)
+        # Delete the NTFS junction directly BEFORE recursive cleanup so PowerShell 5.1
+        # never traverses into $InstallDir.
+        if ($WorkInstallLink -and (Test-Path -LiteralPath $WorkInstallLink)) {
+            try { [System.IO.Directory]::Delete($WorkInstallLink, $false) } catch {}
         }
         if ($WorkRoot -and (Test-Path -LiteralPath $WorkRoot)) {
             Remove-Item -LiteralPath $WorkRoot -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
 
-    $SdlDllSrc = Join-Path $InstallDir "nesrecomp\runner\external\SDL2\lib\x64\SDL2.dll"
-    $SdlDllDst = Join-Path $BuildDir "SDL2.dll"
-    if ((Test-Path -LiteralPath $SdlDllSrc) -and -not (Test-Path -LiteralPath $SdlDllDst)) {
-        Copy-Item -LiteralPath $SdlDllSrc -Destination $SdlDllDst -Force
+    # Remove any legacy intermediate folders inside $BuildDir from older releases.
+    foreach ($legacyDir in @("obj", "generated")) {
+        $p = Join-Path $BuildDir $legacyDir
+        if (Test-Path -LiteralPath $p) {
+            Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 
-    Write-Output "progress 0.95 Cleaning intermediate build objects..."
-    $ObjDir = Join-Path $BuildDir "obj"
-    if (Test-Path -LiteralPath $ObjDir) {
-        Remove-Item -LiteralPath $ObjDir -Recurse -Force
-    }
-    if (Test-Path -LiteralPath $GenDir) {
-        Remove-Item -LiteralPath $GenDir -Recurse -Force
-    }
     New-Item -ItemType Directory -Force -Path (Join-Path $DataDir "saves") | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $DataDir "savestates") | Out-Null
 
-    Write-Output "progress 1.00 Kirby's Adventure Recomp is ready to play."
+    Write-ProgressLine "1.00" "Kirby's Adventure Recomp is ready to play."
     exit 0
 }
 
@@ -231,9 +452,16 @@ $env:RECOMPLAUNCHER_DATA = $DataDir
 $env:NESRECOMP_NO_LAUNCHER = "1"
 New-Item -ItemType Directory -Force -Path (Join-Path $DataDir "saves") | Out-Null
 
-if (-not [string]::IsNullOrWhiteSpace($RomPath)) {
-    & $BinPath $RomPath @ExtraArgs
-} else {
-    & $BinPath @ExtraArgs
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+    if (-not [string]::IsNullOrWhiteSpace($RomPath)) {
+        & $BinPath $RomPath @ExtraArgs
+    } else {
+        & $BinPath @ExtraArgs
+    }
+    $exitCode = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $prevEap
 }
-exit $LASTEXITCODE
+exit $exitCode

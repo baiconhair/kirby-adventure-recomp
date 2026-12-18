@@ -1,14 +1,9 @@
 ifeq ($(OS),Windows_NT)
     TARGET_OS ?= windows
-    ifeq ($(findstring sh,$(notdir $(SHELL))),)
-        MKDIR_P = $(PYTHON) -c "import pathlib,sys; pathlib.Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)"
-    else
-        MKDIR_P = mkdir -p
-    endif
 else
     TARGET_OS ?= linux
-    MKDIR_P = mkdir -p
 endif
+MKDIR_P = mkdir -p "$(1)"
 
 ifeq ($(TARGET_OS),windows)
     ifeq ($(OS),Windows_NT)
@@ -22,10 +17,16 @@ ifeq ($(TARGET_OS),windows)
     endif
     PYTHON ?= python3
     PLATFORM_CFLAGS := -DSDL_MAIN_HANDLED
+    LTO_FLAGS ?=
+    GEN_OPT_FLAGS ?= -O1
+    RECOMPILER_LDFLAGS := -static
 else
     CC ?= gcc
     PYTHON ?= python3
     PLATFORM_CFLAGS :=
+    LTO_FLAGS ?= -flto=auto
+    GEN_OPT_FLAGS ?=
+    RECOMPILER_LDFLAGS :=
 endif
 
 CFLAGS ?= -O2 -std=c11 -D_GNU_SOURCE \
@@ -38,11 +39,10 @@ GENERATED_CFLAGS := -Wno-implicit-function-declaration -Wno-implicit-int
 
 # Selective LTO and PGO: applied only to RUNNER_SRCS and GAME_SRCS
 # to prevent linker RAM exhaustion and compilation blowup on the 102 bank object files.
-LTO_FLAGS ?= -flto=auto
 PGO_FLAGS ?=
 
 CFLAGS_LTO   := $(CFLAGS) $(PLATFORM_CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
-CFLAGS_NOLTO := $(CFLAGS) $(PLATFORM_CFLAGS) $(GENERATED_CFLAGS)
+CFLAGS_NOLTO := $(CFLAGS) $(PLATFORM_CFLAGS) $(GENERATED_CFLAGS) $(GEN_OPT_FLAGS)
 
 GEN_DIR ?= generated
 OBJ_DIR ?= build/obj
@@ -55,7 +55,7 @@ INCLUDES := -I. \
             -Inesrecomp/runner/external/SDL2/include
 
 ifeq ($(TARGET_OS),windows)
-    LIBS := -Lnesrecomp/runner/external/SDL2/lib/x64 -lSDL2 -lcomdlg32 -ldbghelp -lm
+    LIBS := -static-libgcc -Lnesrecomp/runner/external/SDL2/lib/x64 -lSDL2 -lcomdlg32 -ldbghelp -lm
 else
     LIBS := -l:libSDL2-2.0.so.0 -lm -lpthread
 endif
@@ -148,7 +148,7 @@ HEADLESS_SRCS := $(RUNNER_SRCS) $(filter-out $(GEN_DIR)/%,$(GAME_SRCS)) kirby_he
 HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(OBJ_DIR)/headless/generated/kirby_dispatch.o $(FULL_OBJ) $(BANK_OBJS)
 CFLAGS_HEADLESS := $(CFLAGS) $(PLATFORM_CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
 ifeq ($(TARGET_OS),windows)
-    HEADLESS_LIBS := -lcomdlg32 -ldbghelp -lm
+    HEADLESS_LIBS := -static-libgcc -lcomdlg32 -ldbghelp -lm
 else
     HEADLESS_LIBS := -lm -lpthread
 endif
@@ -159,7 +159,7 @@ all: ensure-patches $(TARGET)
 
 $(RECOMPILER): $(RECOMPILER_SRCS)
 	@echo "Building NESRecomp static recompiler..."
-	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Inesrecomp/recompiler/src $(RECOMPILER_SRCS) -o $@
+	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Inesrecomp/recompiler/src $(RECOMPILER_SRCS) $(RECOMPILER_LDFLAGS) -o $@
 	@echo "Built $@"
 
 recompiler: $(RECOMPILER)
@@ -177,14 +177,14 @@ generate: $(RECOMPILER)
 
 apply-patches:
 ifeq ($(TARGET_OS),windows)
-	@$(PYTHON) patches/patch_generated.py --dir=$(GEN_DIR)
+	@$(PYTHON) patches/patch_generated.py "--dir=$(GEN_DIR)"
 else
 	@./apply_patches.sh "--dir=$(GEN_DIR)"
 endif
 
 ensure-patches:
 ifeq ($(TARGET_OS),windows)
-	@$(PYTHON) patches/patch_generated.py --quiet --dir=$(GEN_DIR)
+	@$(PYTHON) patches/patch_generated.py --quiet "--dir=$(GEN_DIR)"
 else
 	@./apply_patches.sh --quiet "--dir=$(GEN_DIR)"
 endif
@@ -193,10 +193,13 @@ android: ensure-patches
 	@. ./android_env.sh && ./android/gradlew -p android assembleDebug
 
 $(TARGET): $(ALL_OBJS)
-	@echo "Linking $@ (Selective LTO: $(LTO_FLAGS))..."
-	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(ALL_OBJS) $(LIBS) -o $@
+	@echo "Linking $@ ($(if $(LTO_FLAGS),Selective LTO: $(LTO_FLAGS),no LTO))..."
 ifeq ($(TARGET_OS),windows)
+	$(if $(wildcard $(patsubst %/,%,$(OBJ_DIR))),$(file >$(OBJ_DIR)/link.rsp,$(ALL_OBJS)))
+	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) @$(OBJ_DIR)/link.rsp $(LIBS) -o $@
 	@$(PYTHON) -c "import shutil; shutil.copy2('nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll', '$(dir $@)SDL2.dll')"
+else
+	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(ALL_OBJS) $(LIBS) -o $@
 endif
 	@echo "Build successful: $@"
 
@@ -204,38 +207,55 @@ headless: ensure-patches $(HEADLESS_TARGET)
 
 $(HEADLESS_TARGET): $(HEADLESS_OBJS)
 	@echo "Linking $@ (Headless, no libSDL2)..."
+ifeq ($(TARGET_OS),windows)
+	$(if $(wildcard $(patsubst %/,%,$(OBJ_DIR))),$(file >$(OBJ_DIR)/headless_link.rsp,$(HEADLESS_OBJS)))
+	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) @$(OBJ_DIR)/headless_link.rsp $(HEADLESS_LIBS) -o $@
+else
 	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(HEADLESS_OBJS) $(HEADLESS_LIBS) -o $@
+endif
 	@echo "Build successful: $@"
 
 $(FULL_OBJ) $(BANK_OBJS): | ensure-patches
 
 $(FULL_OBJ): $(GEN_DIR)/kirby_full.c
-	@$(MKDIR_P) $(dir $@)
+ifneq ($(TARGET_OS),windows)
+	@$(call MKDIR_P,$(dir $@))
+endif
 	@echo "Compiling $< (split-parts master)..."
 	@$(CC) $(CFLAGS_NOLTO) -DNESRECOMP_SPLIT_PARTS_EXTERNAL $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/generated/kirby_dispatch.o: $(GEN_DIR)/kirby_dispatch.c
-	@$(MKDIR_P) $(dir $@)
+ifneq ($(TARGET_OS),windows)
+	@$(call MKDIR_P,$(dir $@))
+endif
 	@echo "Compiling $< (with selective LTO)..."
 	@$(CC) $(CFLAGS_LTO) $(GENERATED_CFLAGS) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/generated/kirby_full_bank%.o: $(GEN_DIR)/kirby_full_bank%.c
-	@$(MKDIR_P) $(dir $@)
+ifneq ($(TARGET_OS),windows)
+	@$(call MKDIR_P,$(dir $@))
+endif
 	@echo "Compiling $<..."
 	@$(CC) $(CFLAGS_NOLTO) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/headless/generated/kirby_dispatch.o: $(GEN_DIR)/kirby_dispatch.c
-	@$(MKDIR_P) $(dir $@)
+ifneq ($(TARGET_OS),windows)
+	@$(call MKDIR_P,$(dir $@))
+endif
 	@echo "Compiling $< (headless)..."
 	@$(CC) $(CFLAGS_HEADLESS) $(GENERATED_CFLAGS) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/headless/%.o: %.c
-	@$(MKDIR_P) $(dir $@)
+ifneq ($(TARGET_OS),windows)
+	@$(call MKDIR_P,$(dir $@))
+endif
 	@echo "Compiling $< (headless)..."
 	@$(CC) $(CFLAGS_HEADLESS) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/%.o: %.c
-	@$(MKDIR_P) $(dir $@)
+ifneq ($(TARGET_OS),windows)
+	@$(call MKDIR_P,$(dir $@))
+endif
 	@echo "Compiling $< (with selective LTO)..."
 	@$(CC) $(CFLAGS_LTO) $(INCLUDES) -c $< -o $@
 
@@ -303,16 +323,30 @@ CI_STUB_OBJ := $(OBJ_DIR)/tests/ci_generated_stub.o
 CI_GAME_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(filter-out $(GEN_DIR)/%,$(GAME_SRCS)))
 CI_TARGET ?= $(OBJ_DIR)/kirby_recomp_ci$(if $(filter windows,$(TARGET_OS)),.exe,)
 
+ifeq ($(TARGET_OS),windows)
+OBJ_DIRS := $(sort $(dir $(ALL_OBJS) $(HEADLESS_OBJS) $(CI_STUB_OBJ)))
+
+$(OBJ_DIR)/.dirs_ready:
+	@$(PYTHON) -c "import pathlib,sys; [pathlib.Path(d).mkdir(parents=True, exist_ok=True) for d in sys.argv[2:]]; pathlib.Path(sys.argv[1]).write_text('ok')" $@ $(OBJ_DIRS)
+
+$(ALL_OBJS) $(HEADLESS_OBJS) $(CI_STUB_OBJ): | $(OBJ_DIR)/.dirs_ready
+endif
+
 $(CI_STUB_OBJ): tests/ci_generated_stub.c
-	@$(MKDIR_P) $(dir $@)
+ifneq ($(TARGET_OS),windows)
+	@$(call MKDIR_P,$(dir $@))
+endif
 	@echo "Compiling $< (CI stub)..."
 	@$(CC) $(CFLAGS_LTO) $(INCLUDES) -c $< -o $@
 
 ci-link-check: $(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ)
 	@echo "Linking $(CI_TARGET) (CI stub link check)..."
-	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ) $(LIBS) -o $(CI_TARGET)
 ifeq ($(TARGET_OS),windows)
+	$(if $(wildcard $(patsubst %/,%,$(OBJ_DIR))),$(file >$(OBJ_DIR)/ci_link.rsp,$(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ)))
+	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) @$(OBJ_DIR)/ci_link.rsp $(LIBS) -o $(CI_TARGET)
 	@$(PYTHON) -c "import shutil; shutil.copy2('nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll', '$(dir $(CI_TARGET))SDL2.dll')"
+else
+	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ) $(LIBS) -o $(CI_TARGET)
 endif
 	@echo "CI link check successful: $(CI_TARGET)"
 
