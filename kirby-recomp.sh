@@ -50,16 +50,52 @@ mkdir -p "$DATA_DIR"
 
 BUILD_DIR="$DATA_DIR/build"
 BIN_PATH="$BUILD_DIR/kirby_recomp"
+LOG_FILE="$DATA_DIR/prepare.log"
+
+log_line() {
+    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE" 2>/dev/null || true
+}
+
+emit_progress() {
+    local pct="$1"
+    local msg="$2"
+    printf 'progress %s %s\n' "$pct" "$msg"
+    log_line "progress $pct $msg"
+}
+
+run_logged() {
+    local rc=0
+    set +e
+    "$@" >> "$LOG_FILE" 2>&1
+    rc=$?
+    set -e
+    if [ "$rc" -ne 0 ]; then
+        tail -n 40 "$LOG_FILE" >&2 || true
+        echo "Step failed (exit code $rc). Full log saved to: $LOG_FILE" >&2
+        if [ "$rc" -eq 2 ] || [ "$rc" -eq 3 ]; then
+            exit 1
+        fi
+        exit "$rc"
+    fi
+}
 
 if [ "$MODE" = "prepare" ]; then
-    echo "progress 0.05 Checking build tools and ROM..."
+    : > "$LOG_FILE" 2>/dev/null || true
+    log_line "Starting Kirby's Adventure Recomp Linux prepare"
+    log_line "INSTALL_DIR=$INSTALL_DIR"
+    log_line "DATA_DIR=$DATA_DIR"
+
+    emit_progress "0.05" "Checking build tools and ROM..."
     if [ -z "$ROM_PATH" ] || [ ! -f "$ROM_PATH" ]; then
+        log_line "Error: ROM file not found: ${ROM_PATH:-<none>}"
         echo "Error: ROM file not found: ${ROM_PATH:-<none>}" >&2
         exit 2
     fi
+    log_line "ROM_PATH=$ROM_PATH"
 
     for tool in make python3; do
         if ! command -v "$tool" >/dev/null 2>&1; then
+            log_line "Error: required build tool '$tool' was not found in PATH."
             echo "Error: required build tool '$tool' was not found in PATH." >&2
             exit 3
         fi
@@ -72,11 +108,14 @@ if [ "$MODE" = "prepare" ]; then
         elif command -v clang >/dev/null 2>&1; then
             CC_BIN="clang"
         else
+            log_line "Error: a C11 compiler (gcc or clang) is required."
             echo "Error: a C11 compiler (gcc or clang) is required to build Kirby's Adventure Recomp." >&2
             exit 3
         fi
     fi
+    log_line "CC_BIN=$CC_BIN"
 
+    unset MAKEFLAGS MFLAGS || true
     mkdir -p "$BUILD_DIR"
 
     # GNU Make and GCC's LTO wrapper (lto-wrapper) cannot handle spaces in
@@ -94,35 +133,66 @@ if [ "$MODE" = "prepare" ]; then
 
     RECOMPILER_BIN="$INSTALL_DIR/nesrecomp/NESRecomp"
     if [ ! -x "$RECOMPILER_BIN" ]; then
-        echo "progress 0.15 Building NESRecomp static recompiler..."
+        emit_progress "0.15" "Building NESRecomp static recompiler..."
         RECOMPILER_BIN="$SAFE_BUILD/NESRecomp"
-        make -C "$INSTALL_DIR" CC="$CC_BIN" RECOMPILER="$RECOMPILER_BIN" recompiler
+        run_logged make -C "$INSTALL_DIR" CC="$CC_BIN" RECOMPILER="$RECOMPILER_BIN" recompiler
     fi
 
-    echo "progress 0.30 Recompiling 6502 ROM into C11 translation units..."
+    emit_progress "0.30" "Recompiling 6502 ROM into C11 translation units..."
     rm -rf "$BUILD_DIR/generated"
     (
         cd "$BUILD_DIR"
-        "$RECOMPILER_BIN" "$ROM_PATH" --game "$INSTALL_DIR/game.toml"
+        run_logged "$RECOMPILER_BIN" "$ROM_PATH" --game "$INSTALL_DIR/game.toml"
     )
 
-    echo "progress 0.50 Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
-    python3 "$INSTALL_DIR/patches/patch_generated.py" --dir "$BUILD_DIR/generated"
+    emit_progress "0.50" "Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
+    run_logged python3 "$INSTALL_DIR/patches/patch_generated.py" --dir "$BUILD_DIR/generated"
 
     JOBS="$(nproc 2>/dev/null || echo 4)"
-    echo "progress 0.60 Compiling native binary ($JOBS threads)..."
-    make -C "$INSTALL_DIR" -j"$JOBS" \
-        CC="$CC_BIN" \
-        GEN_DIR="$SAFE_BUILD/generated" \
-        OBJ_DIR="$SAFE_BUILD/obj" \
-        TARGET="$SAFE_BUILD/kirby_recomp" \
-        all
+    BANK_COUNT="$(find "$BUILD_DIR/generated" -maxdepth 1 -name 'kirby_full_bank*.c' | wc -l | tr -d ' ')"
+    TOTAL_STEPS=$((BANK_COUNT + 47))
+    DONE_STEPS=0
 
-    echo "progress 0.95 Cleaning intermediate build objects..."
+    emit_progress "0.60" "Compiling native binary ($JOBS threads, $TOTAL_STEPS units)..."
+    while IFS= read -r line; do
+        log_line "$line"
+        case "$line" in
+            Compiling\ *)
+                DONE_STEPS=$((DONE_STEPS + 1))
+                PCT="$(LC_ALL=C awk -v d="$DONE_STEPS" -v t="$TOTAL_STEPS" 'BEGIN { f = (t > 0 ? d / t : 1); if (f > 1) f = 1; printf "%.2f", 0.60 + 0.32 * f }')"
+                emit_progress "$PCT" "Compiling native binary ($DONE_STEPS/$TOTAL_STEPS)..."
+                ;;
+            Linking\ *)
+                emit_progress "0.93" "Linking kirby_recomp..."
+                ;;
+        esac
+    done < <(
+        set +e
+        make -C "$INSTALL_DIR" -j"$JOBS" \
+            CC="$CC_BIN" \
+            GEN_OPT_FLAGS="-O1" \
+            GEN_DIR="$SAFE_BUILD/generated" \
+            OBJ_DIR="$SAFE_BUILD/obj" \
+            TARGET="$SAFE_BUILD/kirby_recomp" \
+            all 2>&1
+        echo $? > "$WORK_LINK/make.rc"
+    )
+
+    MAKE_RC="$(cat "$WORK_LINK/make.rc" 2>/dev/null || echo 1)"
+    if [ "$MAKE_RC" -ne 0 ]; then
+        tail -n 40 "$LOG_FILE" >&2 || true
+        echo "Build failed (exit code $MAKE_RC). Full log saved to: $LOG_FILE" >&2
+        if [ "$MAKE_RC" -eq 2 ] || [ "$MAKE_RC" -eq 3 ]; then
+            exit 1
+        fi
+        exit "$MAKE_RC"
+    fi
+
+    emit_progress "0.95" "Cleaning intermediate build objects..."
     rm -rf "$BUILD_DIR/obj" "$BUILD_DIR/generated"
     mkdir -p "$DATA_DIR/saves" "$DATA_DIR/savestates"
 
-    echo "progress 1.00 Kirby's Adventure Recomp is ready to play."
+    emit_progress "1.00" "Kirby's Adventure Recomp is ready to play."
     exit 0
 fi
 
