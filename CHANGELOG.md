@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.1] - 2026-12-18 (Experimental / WiP)
+
+This release introduces initial **Windows x64** support (including automated Windows packaging for RecompLauncher) and fixes an Easy Setup bug on Linux when the game is installed inside folders with spaces in their name (such as RecompLauncher's default `Recomp Library` folder), alongside fresh animated 16:9 gameplay GIFs in the README.
+
+### Added
+- **Windows x64 Build & RecompLauncher Support**: added MinGW-w64 / MSYS2 (`TARGET_OS=windows`) support in `Makefile`, `kirby-recomp.cmd` / `kirby-recomp.ps1` Easy Setup & Play wrappers, `make package-windows` (generating `KirbyAdventureRecomp-<tag>-Windows-x64.zip` with bundled `SDL2.dll` and Windows-tailored `recomplauncher.json`), and Windows CI workflows (`.github/workflows/ci-windows.yml`, `.github/workflows/release.yml`, `tests/ci_generated_stub.c`).
+- **Animated Gameplay Showcase (`README.md`)**: replaced static hero and gallery shots with optimized 16:9 pixel-art GIFs (Butter Building double 3D rotating towers with Fireball and Grape Garden action).
+
+### Fixed
+- **RecompLauncher Linux Easy Setup in Paths with Spaces**: `kirby-recomp.sh` now routes GNU Make's `GEN_DIR`, `OBJ_DIR`, `TARGET`, and `RECOMPILER` paths through a space-free temporary symlink in `/tmp` (cleaned up on exit), fixing Easy Setup failures in folders like `.../Recomp Library/kirby-adventure-recomp`, and `Makefile` quotes `"--dir=$(GEN_DIR)"`.
+- **Missing Header in Portable Linux Tarball**: included `nesrecomp/common/` in `make package-linux` (and `make package-windows`) so `nes_video.c` compiles cleanly from unpacked release archives.
+- **Windows Portability Fixes**: resolved Windows/MinGW build compatibility in `extras.c`, `kirby_widescreen_renderer.c`, and `kirby_headless_stubs.c`.
+
+---
+
 ## [0.2.0] - 2026-12-17 (Experimental / WiP)
 
 This update brings full **RecompLauncher** support—making it easy to verify your ROM, build automatically on Linux, and tweak all 17 display, audio, and gameplay enhancements straight from the launcher—alongside major widescreen fixes for **World 1's hub** (which now renders properly in widescreen and zoom with hub doors and sprites intact in the side margins) and a much leaner repository download.
