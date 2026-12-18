@@ -256,7 +256,7 @@ class KirbyActivity : SDLActivity() {
         card.addView(icon)
 
         val title = TextView(this).apply {
-            text = "Bem-vindo ao Kirby's Adventure Recomp"
+            text = "Welcome to Kirby's Adventure Recomp"
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -265,7 +265,7 @@ class KirbyActivity : SDLActivity() {
         card.addView(title)
 
         val desc = TextView(this).apply {
-            text = "Esta versão executa o código 6502 recompilado nativamente em ARM64. Para iniciar, selecione sua cópia legal da ROM Kirby's Adventure (USA).nes."
+            text = "This build runs the recompiled 6502 code natively on ARM64. To get started, select your legal copy of the Kirby's Adventure (USA).nes ROM."
             textSize = 11f
             setTextColor(Color.parseColor("#D1D5DB"))
             gravity = Gravity.CENTER
@@ -291,24 +291,24 @@ class KirbyActivity : SDLActivity() {
             }
         }
         infoBox.addView(TextView(this).apply {
-            text = "• Formato esperado: iNES (.nes) PRG0 / PRG1"
+            text = "• Expected format: iNES (.nes) PRG0 / PRG1"
             textSize = 10.5f
             setTextColor(Color.parseColor("#F472B6"))
         })
         infoBox.addView(TextView(this).apply {
-            text = "• CRC32 verificado: 0xD7794AFC"
+            text = "• Verified CRC32: 0xD7794AFC"
             textSize = 10.5f
             setTextColor(Color.parseColor("#34D399"))
         })
         infoBox.addView(TextView(this).apply {
-            text = "• Armazenamento: Copiado p/ pasta interna privada após 1º uso"
+            text = "• Storage: Copied to private app storage after first use"
             textSize = 10.5f
             setTextColor(Color.parseColor("#38BDF8"))
         })
         card.addView(infoBox)
 
         val btnPick = Button(this).apply {
-            text = "📁 Selecionar arquivo .NES (Android SAF)"
+            text = "📁 Select .NES file (Android SAF)"
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -361,13 +361,13 @@ class KirbyActivity : SDLActivity() {
                 }
                 romPickerView?.let { mLayout.removeView(it) }
                 romPickerView = null
-                Toast.makeText(this, "ROM validada com sucesso! Iniciando jogo...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "ROM validated successfully! Starting game...", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "CRC32 inválido! Selecione a ROM 'Kirby's Adventure (USA).nes' (CRC32 0xD7794AFC)", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Invalid CRC32! Please select 'Kirby's Adventure (USA).nes' (CRC32 0xD7794AFC)", Toast.LENGTH_LONG).show()
                 temp.delete()
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "Erro ao ler arquivo da ROM: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Failed to read ROM file: ${e.message}", Toast.LENGTH_LONG).show()
             temp.delete()
         }
     }
@@ -377,7 +377,7 @@ class KirbyActivity : SDLActivity() {
         val sramPath = KirbyBridge.nativeGetSramPath()
         val sramFile = if (!sramPath.isNullOrEmpty()) File(sramPath) else File(filesDir, "saves/kirbys_adventure_usa.srm")
         if (!sramFile.exists()) {
-            Toast.makeText(this, "Nenhum arquivo .SRM encontrado para exportar.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No .SRM file found to export.", Toast.LENGTH_SHORT).show()
             return
         }
         try {
@@ -386,9 +386,9 @@ class KirbyActivity : SDLActivity() {
                     inp.copyTo(out)
                 }
             }
-            Toast.makeText(this, "Save .SRM exportado com sucesso!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, ".SRM save exported successfully!", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(this, "Falha ao exportar SRM: ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Failed to export .SRM: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -401,16 +401,16 @@ class KirbyActivity : SDLActivity() {
                 }
             }
             if (temp.length() != 8192L) {
-                Toast.makeText(this, "Arquivo inválido! O arquivo .SRM do Kirby deve conter exatamente 8192 bytes.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Invalid file! Kirby's .SRM save must be exactly 8192 bytes.", Toast.LENGTH_LONG).show()
                 return
             }
             if (KirbyBridge.nativeImportSrm(temp.absolutePath)) {
-                Toast.makeText(this, "Save .SRM importado com sucesso! Reiniciando sessão...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, ".SRM save imported successfully! Restarting session...", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "Falha ao importar Save .SRM.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Failed to import .SRM save.", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "Erro ao importar SRM: ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Failed to import .SRM: ${e.message}", Toast.LENGTH_SHORT).show()
         } finally {
             temp.delete()
         }

@@ -152,9 +152,9 @@ class TouchOverlayView @JvmOverloads constructor(
         dpadCenter.set(padX + dpadHitRadius, h - (padY + dpadHitRadius))
 
         // Action Buttons at bottom-right
-        // B (Atacar) is lower-left of the thumb arc
+        // B (Attack) is lower-left of the thumb arc
         btnBCenter.set(w - (padX + actionHitRadius * 2.8f), h - (padY + actionHitRadius * 1.1f))
-        // A (Pular) is upper-right of the thumb arc
+        // A (Jump) is upper-right of the thumb arc
         btnACenter.set(w - (padX + actionHitRadius * 1.05f), h - (padY + actionHitRadius * 2.3f))
 
         // Select at top-left
@@ -421,12 +421,12 @@ class TouchOverlayView @JvmOverloads constructor(
         drawDpad(canvas, alphaInt)
 
         // ==================== 2. DRAW ACTION BUTTONS (B and A) ====================
-        drawActionButton(canvas, btnBCenter, actionVisualRadius, iconB, "Atacar", (btnBits and KirbyBridge.BTN_B) != 0, alphaInt)
-        drawActionButton(canvas, btnACenter, actionVisualRadius, iconA, "Pular", (btnBits and KirbyBridge.BTN_A) != 0, alphaInt)
+        drawActionButton(canvas, btnBCenter, actionVisualRadius, iconB, "Attack", (btnBits and KirbyBridge.BTN_B) != 0, alphaInt)
+        drawActionButton(canvas, btnACenter, actionVisualRadius, iconA, "Jump", (btnBits and KirbyBridge.BTN_A) != 0, alphaInt)
 
         // ==================== 3. DRAW UTILITY BUTTONS (Select & Start) ====================
-        drawUtilButton(canvas, btnSelectCenter, utilVisualRadius, iconSelect, "Descartar", selectPointerId != null, alphaInt)
-        drawStartButton(canvas, btnStartCenter, utilVisualRadius, iconStart, "Pausar · Menu", startPointerId != null, alphaInt)
+        drawUtilButton(canvas, btnSelectCenter, utilVisualRadius, iconSelect, "Drop", selectPointerId != null, alphaInt)
+        drawStartButton(canvas, btnStartCenter, utilVisualRadius, iconStart, "Pause · Menu", startPointerId != null, alphaInt)
     }
 
     private fun drawDpad(canvas: Canvas, alphaInt: Int) {
