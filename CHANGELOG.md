@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.4] - 2026-12-18 (Experimental / WiP)
+
+This hotfix resolves a Windows **RecompLauncher** Easy Setup failure where compilation stopped immediately (`The syntax of the command is incorrect.`), prevents setup hangs when launched from a GUI app, produces standalone Windows binaries without extra MinGW runtime DLL dependencies, and brings faster Easy Setup compilation, live progress updates, and diagnostic logging to both **Windows and Linux**.
+
+### Fixed
+- **Windows `mingw32-make` Directory Creation (`Makefile`)**: replaced the fragile `$(SHELL)` detection (`mkdir -p` failing under `cmd.exe` with `The syntax of the command is incorrect.`) with a single shell-agnostic `$(OBJ_DIR)/.dirs_ready` target using Python.
+- **Windows Link & LTO Stability (`Makefile`)**: disabled `-flto=auto` by default on `TARGET_OS=windows` to prevent `mingw32-make` / `lto-wrapper` deadlocks and link stalls, added `@link.rsp` response-file linking to avoid `cmd.exe`'s 8,191-character command-line limit, and linked with `-static` (`NESRecomp.exe`) / `-static-libgcc` (`kirby_recomp.exe`) so no external MinGW runtime DLLs are required.
+- **Windows & Linux Easy Setup Wrappers (`kirby-recomp.cmd`, `kirby-recomp.ps1`, `kirby-recomp.sh`)**: added `-NonInteractive -InputFormat None` and `< NUL` to prevent PowerShell 5.1 stdin-pipe hangs under GUI launchers, isolated intermediate builds in a space-free `%TEMP%` directory on Windows (avoiding OneDrive locks and spaces/apostrophes in paths), auto-detected common MSYS2/w64devkit/Python locations, and prevented build errors from colliding with RecompLauncher's exit codes `2`/`3`.
+
+### Changed & Performance
+- **Faster Easy Setup & Live Progress (`Makefile`, `kirby-recomp.ps1`, `kirby-recomp.sh`)**: compiled the 102 generated bank files with `-O1` during RecompLauncher Easy Setup on both Windows and Linux (preserving `-O2` for runner/game/dispatch and `-O2 -flto=auto` for manual Linux `make` builds), added real-time per-file compilation progress (`0.60`–`0.93`) and `{data}/prepare.log` diagnostics on both platforms, and expanded `.github/workflows/ci-windows.yml` to verify `cmd.exe`-only builds (no `sh.exe` in `PATH`), DLL imports, and redirected-stdin behavior on `windows-latest`.
+
+---
+
 ## [0.2.3] - 2026-12-18 (Experimental / WiP)
 
 This update fixes a configuration bug where widescreen and widescreen-dependent settings chosen in **RecompLauncher** were ignored on launch, lets you use **keyboard and gamepad at the same time** without switching settings, and adds **21:9 Ultrawide** and **Fit Window** aspect ratio choices directly in the launcher UI.
