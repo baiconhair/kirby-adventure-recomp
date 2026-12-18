@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.2] - 2026-12-18 (Experimental / WiP)
+
+This hotfix resolves a final-step link failure during RecompLauncher's Easy Setup on Linux (and prevents the same issue on Windows) when the game is installed inside a folder with spaces in its path—such as RecompLauncher's default `Recomp Library` directory.
+
+### Fixed
+- **RecompLauncher Easy Setup LTO Link in Paths with Spaces (Linux)**: `kirby-recomp.sh` now overrides `TMPDIR`, `TMP`, and `TEMP` to a space-free temporary directory inside `/tmp` during `--prepare`, preventing GCC's `lto-wrapper` from failing when RecompLauncher sets `TMPDIR` inside `.../Recomp Library/.../.recomplauncher-tmp`.
+- **RecompLauncher Easy Setup Path & Temp Isolation (Windows)**: `kirby-recomp.ps1` now routes MinGW `mingw32-make` build paths through a space-free NTFS directory junction and overrides `TMPDIR`/`TEMP`/`TMP` to a space-free scratch folder during `--prepare`, preventing both GNU Make and MinGW `lto-wrapper` failures in directories with spaces.
+
+---
+
 ## [0.2.1] - 2026-12-18 (Experimental / WiP)
 
 This release introduces initial **Windows x64** support (including automated Windows packaging for RecompLauncher) and fixes an Easy Setup bug on Linux when the game is installed inside folders with spaces in their name (such as RecompLauncher's default `Recomp Library` folder), alongside fresh animated 16:9 gameplay GIFs in the README.

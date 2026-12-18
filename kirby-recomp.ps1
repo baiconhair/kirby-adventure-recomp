@@ -99,50 +99,101 @@ if ($Mode -eq "prepare") {
 
     New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
 
-    $RecompilerBin = Join-Path $InstallDir "nesrecomp\NESRecomp.exe"
-    if (-not (Test-Path -LiteralPath $RecompilerBin -PathType Leaf)) {
-        Write-Output "progress 0.15 Building NESRecomp static recompiler..."
-        $RecompilerBin = Join-Path $BuildDir "NESRecomp.exe"
-        $RecompilerMakePath = $RecompilerBin -replace '\\', '/'
-        & $MakeBin -C $InstallDir TARGET_OS=windows "CC=$CcBin" "PYTHON=$PythonBin" "RECOMPILER=$RecompilerMakePath" recompiler
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    # GNU Make and MinGW GCC's LTO wrapper (lto-wrapper) cannot handle spaces in
+    # target/prerequisite or TEMP/TMPDIR paths (e.g. "...\Recomp Library\...").
+    # Route build paths through a space-free NTFS junction and compiler temp
+    # files through a space-free temp folder.
+    $WorkRoot = $null
+    $WorkBuildLink = $null
+    $SafeBuildDir = $BuildDir
+
+    $BaseTmp = [System.IO.Path]::GetTempPath().TrimEnd('\')
+    if ($BaseTmp -match '\s') {
+        $ShortTmp = (& cmd.exe /c "for %I in (`"$BaseTmp`") do @echo %~sI" 2>$null).Trim()
+        if (-not [string]::IsNullOrWhiteSpace($ShortTmp) -and -not ($ShortTmp -match '\s') -and (Test-Path -LiteralPath $ShortTmp)) {
+            $BaseTmp = $ShortTmp
+        } else {
+            $FallbackTmp = "$($env:SystemDrive)\Temp"
+            try {
+                New-Item -ItemType Directory -Force -Path $FallbackTmp | Out-Null
+                $BaseTmp = $FallbackTmp
+            } catch {}
+        }
     }
 
-    Write-Output "progress 0.30 Recompiling 6502 ROM into C11 translation units..."
-    $GenDir = Join-Path $BuildDir "generated"
-    if (Test-Path -LiteralPath $GenDir) {
-        Remove-Item -LiteralPath $GenDir -Recurse -Force
+    if (-not ($BaseTmp -match '\s')) {
+        $WorkRoot = Join-Path $BaseTmp ("kirby-recomp-build-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+        $WorkTmp = Join-Path $WorkRoot "tmp"
+        New-Item -ItemType Directory -Force -Path $WorkTmp | Out-Null
+        $env:TMPDIR = $WorkTmp
+        $env:TEMP = $WorkTmp
+        $env:TMP = $WorkTmp
+
+        if ($BuildDir -match '\s') {
+            try {
+                $WorkBuildLink = Join-Path $WorkRoot "b"
+                New-Item -ItemType Junction -Path $WorkBuildLink -Target $BuildDir | Out-Null
+                $SafeBuildDir = $WorkBuildLink
+            } catch {
+                $WorkBuildLink = $null
+                $SafeBuildDir = $BuildDir
+            }
+        }
     }
-    $GameToml = Join-Path $InstallDir "game.toml"
-    Push-Location $BuildDir
+
     try {
-        & $RecompilerBin $RomPath --game $GameToml
+        $RecompilerBin = Join-Path $InstallDir "nesrecomp\NESRecomp.exe"
+        if (-not (Test-Path -LiteralPath $RecompilerBin -PathType Leaf)) {
+            Write-Output "progress 0.15 Building NESRecomp static recompiler..."
+            $RecompilerMakePath = (Join-Path $SafeBuildDir "NESRecomp.exe") -replace '\\', '/'
+            $RecompilerBin = Join-Path $BuildDir "NESRecomp.exe"
+            & $MakeBin -C $InstallDir TARGET_OS=windows "CC=$CcBin" "PYTHON=$PythonBin" "RECOMPILER=$RecompilerMakePath" recompiler
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+
+        Write-Output "progress 0.30 Recompiling 6502 ROM into C11 translation units..."
+        $GenDir = Join-Path $BuildDir "generated"
+        if (Test-Path -LiteralPath $GenDir) {
+            Remove-Item -LiteralPath $GenDir -Recurse -Force
+        }
+        $GameToml = Join-Path $InstallDir "game.toml"
+        Push-Location $BuildDir
+        try {
+            & $RecompilerBin $RomPath --game $GameToml
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } finally {
+            Pop-Location
+        }
+
+        Write-Output "progress 0.50 Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
+        $PatchScript = Join-Path $InstallDir "patches\patch_generated.py"
+        & $PythonBin $PatchScript --dir $GenDir
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        $Jobs = [Environment]::ProcessorCount
+        if (-not $Jobs -or $Jobs -lt 1) { $Jobs = 4 }
+
+        Write-Output "progress 0.60 Compiling native Windows binary ($Jobs threads)..."
+        $GenMakePath = (Join-Path $SafeBuildDir "generated") -replace '\\', '/'
+        $ObjMakePath = (Join-Path $SafeBuildDir "obj") -replace '\\', '/'
+        $BinMakePath = (Join-Path $SafeBuildDir "kirby_recomp.exe") -replace '\\', '/'
+        & $MakeBin -C $InstallDir "-j$Jobs" `
+            TARGET_OS=windows `
+            "CC=$CcBin" `
+            "PYTHON=$PythonBin" `
+            "GEN_DIR=$GenMakePath" `
+            "OBJ_DIR=$ObjMakePath" `
+            "TARGET=$BinMakePath" `
+            all
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } finally {
-        Pop-Location
+        if ($WorkBuildLink -and (Test-Path -LiteralPath $WorkBuildLink)) {
+            [System.IO.Directory]::Delete($WorkBuildLink, $false)
+        }
+        if ($WorkRoot -and (Test-Path -LiteralPath $WorkRoot)) {
+            Remove-Item -LiteralPath $WorkRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
-
-    Write-Output "progress 0.50 Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
-    $PatchScript = Join-Path $InstallDir "patches\patch_generated.py"
-    & $PythonBin $PatchScript --dir $GenDir
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-    $Jobs = [Environment]::ProcessorCount
-    if (-not $Jobs -or $Jobs -lt 1) { $Jobs = 4 }
-
-    Write-Output "progress 0.60 Compiling native Windows binary ($Jobs threads)..."
-    $GenMakePath = $GenDir -replace '\\', '/'
-    $ObjMakePath = (Join-Path $BuildDir "obj") -replace '\\', '/'
-    $BinMakePath = $BinPath -replace '\\', '/'
-    & $MakeBin -C $InstallDir "-j$Jobs" `
-        TARGET_OS=windows `
-        "CC=$CcBin" `
-        "PYTHON=$PythonBin" `
-        "GEN_DIR=$GenMakePath" `
-        "OBJ_DIR=$ObjMakePath" `
-        "TARGET=$BinMakePath" `
-        all
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $SdlDllSrc = Join-Path $InstallDir "nesrecomp\runner\external\SDL2\lib\x64\SDL2.dll"
     $SdlDllDst = Join-Path $BuildDir "SDL2.dll"

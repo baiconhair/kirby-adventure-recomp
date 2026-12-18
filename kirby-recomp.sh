@@ -79,13 +79,18 @@ if [ "$MODE" = "prepare" ]; then
 
     mkdir -p "$BUILD_DIR"
 
-    # GNU Make cannot handle spaces in target/prerequisite paths (e.g.
-    # ".../Recomp Library/..."). Route Make's output/generated paths through
-    # a space-free temporary symlink in /tmp that points directly to $BUILD_DIR.
+    # GNU Make and GCC's LTO wrapper (lto-wrapper) cannot handle spaces in
+    # target/prerequisite or TMPDIR paths (e.g. ".../Recomp Library/...").
+    # Route Make's build paths and compiler temporary files through a
+    # space-free directory in /tmp.
     WORK_LINK="$(mktemp -d /tmp/kirby-recomp-build.XXXXXX)"
     trap 'rm -rf "$WORK_LINK"' EXIT
     ln -s "$BUILD_DIR" "$WORK_LINK/b"
+    mkdir -p "$WORK_LINK/tmp"
     SAFE_BUILD="$WORK_LINK/b"
+    export TMPDIR="$WORK_LINK/tmp"
+    export TMP="$WORK_LINK/tmp"
+    export TEMP="$WORK_LINK/tmp"
 
     RECOMPILER_BIN="$INSTALL_DIR/nesrecomp/NESRecomp"
     if [ ! -x "$RECOMPILER_BIN" ]; then
