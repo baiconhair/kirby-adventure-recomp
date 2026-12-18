@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.3] - 2026-12-18 (Experimental / WiP)
+
+This update fixes a configuration bug where widescreen and widescreen-dependent settings chosen in **RecompLauncher** were ignored on launch, lets you use **keyboard and gamepad at the same time** without switching settings, and adds **21:9 Ultrawide** and **Fit Window** aspect ratio choices directly in the launcher UI.
+
+### Added
+- **Simultaneous Keyboard + Gamepad Input (`nesrecomp`)**: added bitmask source mode `3` (`Keyboard + Gamepad`) for Player 1 across `config.c`, `main_runner.c`, and `controller.c`, and made it the default so both keyboard and a connected gamepad work immediately at the same time.
+- **RecompLauncher Aspect Ratio & Input Controls (`recomplauncher.json`)**: expanded the widescreen selector into **Aspect Ratio / Widescreen** (`4:3`, `16:9`, `21:9 Ultrawide`, `Fit Window`) writing both `Display/Widescreen` and `Display/AspectMode`, and exposed **Player 1 Input** (`Keyboard + Gamepad`, `Keyboard Only`, `Gamepad Only`) under `Input`.
+
+### Fixed
+- **RecompLauncher Widescreen Setting Ignored (`extras.c`)**: `game_on_init()` now promotes `NES_ASPECT_STOCK` to `NES_ASPECT_16_9` whenever `Display/Widescreen=1` is set without an explicit `Display/AspectMode`, ensuring RecompLauncher's widescreen toggle (and dependent options like `MarginStyle`, `ExpandHud`, and `WideActors`) take effect immediately.
+- **`keybinds.ini` Path Isolation (`nesrecomp`)**: `derive_ini_path()` in `nesrecomp/runner/src/keybinds.c` now honors `RECOMPLAUNCHER_DATA` so `keybinds.ini` is stored in `{data}/keybinds.ini` rather than `{data}/build/keybinds.ini`.
+
+---
+
 ## [0.2.2] - 2026-12-18 (Experimental / WiP)
 
 This hotfix resolves a final-step link failure during RecompLauncher's Easy Setup on Linux (and prevents the same issue on Windows) when the game is installed inside a folder with spaces in its path—such as RecompLauncher's default `Recomp Library` directory.
