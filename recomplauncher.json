@@ -316,7 +316,7 @@
       "help": "Smooth dissolve fade-in/fade-out for sprite spawns and edge despawns.",
       "group": "Enhancements",
       "defaults": {
-        "Enhancements/SmoothSprites": "1"
+        "Enhancements/SmoothSprites": "0"
       },
       "choices": [
         {

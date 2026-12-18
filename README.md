@@ -186,7 +186,7 @@ Keybindings can be customized in `keybinds.ini`.
 | **Expand HUD** | `--expand-hud [0\|1]` | `[Enhancements] ExpandHud` | `1` |
 | **Clean Scrolling** | `--clean-scrolling [0\|1]` | `[Enhancements] CleanScrolling` | `1` |
 | **WideActors** | `--wide-actors [0\|1]` | `[Enhancements] WideActors` | `0` |
-| **Smooth Sprites** | `--smooth-sprites [0\|1]` | `[Enhancements] SmoothSprites` | `1` |
+| **Smooth Sprites** | `--smooth-sprites [0\|1]` | `[Enhancements] SmoothSprites` | `0` |
 | **Water Reflections** | `--water-reflections [0\|1]` / `--no-reflections` | `[Enhancements] Reflections` | `0` |
 | **Spatial Stereo SFX** | `--stereo-sfx [0\|1]`, `--stereo-sfx-width <0..100>` | `[Audio] StereoSfx`, `StereoSfxWidth` | `0`, `75` |
 | **Fast APU** | `--fast-apu [0\|1]` | `[Audio] FastApu` | `0` |
