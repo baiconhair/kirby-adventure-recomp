@@ -68,23 +68,40 @@
   "settings": [
     {
       "id": "widescreen",
-      "label": "Widescreen (16:9)",
-      "help": "Expand the viewport to 16:9 with 100% bit-exact 4:3 simulation determinism.",
+      "label": "Aspect Ratio / Widescreen",
+      "help": "Expand the viewport to 16:9, 21:9, or Fit Window with 100% bit-exact 4:3 simulation determinism.",
       "group": "Display",
       "defaults": {
-        "Display/Widescreen": "0"
+        "Display/Widescreen": "0",
+        "Display/AspectMode": "0"
       },
       "choices": [
         {
           "label": "Off (4:3)",
           "set": {
-            "Display/Widescreen": "0"
+            "Display/Widescreen": "0",
+            "Display/AspectMode": "0"
           }
         },
         {
-          "label": "On (16:9)",
+          "label": "16:9 Widescreen",
           "set": {
-            "Display/Widescreen": "1"
+            "Display/Widescreen": "1",
+            "Display/AspectMode": "1"
+          }
+        },
+        {
+          "label": "21:9 Ultrawide",
+          "set": {
+            "Display/Widescreen": "1",
+            "Display/AspectMode": "2"
+          }
+        },
+        {
+          "label": "Fit Window",
+          "set": {
+            "Display/Widescreen": "1",
+            "Display/AspectMode": "4"
           }
         }
       ]
@@ -466,6 +483,35 @@
         "step": 5,
         "format": "%d"
       }
+    },
+    {
+      "id": "player1_input",
+      "label": "Player 1 Input",
+      "help": "Choose whether Player 1 reads from Keyboard, Gamepad, or both simultaneously.",
+      "group": "Input",
+      "defaults": {
+        "Input/Player1Source": "3"
+      },
+      "choices": [
+        {
+          "label": "Keyboard + Gamepad",
+          "set": {
+            "Input/Player1Source": "3"
+          }
+        },
+        {
+          "label": "Keyboard Only",
+          "set": {
+            "Input/Player1Source": "1"
+          }
+        },
+        {
+          "label": "Gamepad Only",
+          "set": {
+            "Input/Player1Source": "2"
+          }
+        }
+      ]
     }
   ],
   "exit_codes": {
