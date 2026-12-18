@@ -1,4 +1,33 @@
-CC ?= gcc
+ifeq ($(OS),Windows_NT)
+    TARGET_OS ?= windows
+    ifeq ($(findstring sh,$(notdir $(SHELL))),)
+        MKDIR_P = $(PYTHON) -c "import pathlib,sys; pathlib.Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)"
+    else
+        MKDIR_P = mkdir -p
+    endif
+else
+    TARGET_OS ?= linux
+    MKDIR_P = mkdir -p
+endif
+
+ifeq ($(TARGET_OS),windows)
+    ifeq ($(OS),Windows_NT)
+        ifeq ($(origin CC),default)
+            CC := gcc
+        endif
+    else
+        ifeq ($(origin CC),default)
+            CC := x86_64-w64-mingw32-gcc
+        endif
+    endif
+    PYTHON ?= python3
+    PLATFORM_CFLAGS := -DSDL_MAIN_HANDLED
+else
+    CC ?= gcc
+    PYTHON ?= python3
+    PLATFORM_CFLAGS :=
+endif
+
 CFLAGS ?= -O2 -std=c11 -D_GNU_SOURCE \
           -DNESRECOMP_ENABLE_MODS=0 \
           -DNESRECOMP_TRACE=0 \
@@ -12,8 +41,8 @@ GENERATED_CFLAGS := -Wno-implicit-function-declaration -Wno-implicit-int
 LTO_FLAGS ?= -flto=auto
 PGO_FLAGS ?=
 
-CFLAGS_LTO   := $(CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
-CFLAGS_NOLTO := $(CFLAGS) $(GENERATED_CFLAGS)
+CFLAGS_LTO   := $(CFLAGS) $(PLATFORM_CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
+CFLAGS_NOLTO := $(CFLAGS) $(PLATFORM_CFLAGS) $(GENERATED_CFLAGS)
 
 GEN_DIR ?= generated
 OBJ_DIR ?= build/obj
@@ -25,7 +54,11 @@ INCLUDES := -I. \
             -Inesrecomp/recompiler/src \
             -Inesrecomp/runner/external/SDL2/include
 
-LIBS := -l:libSDL2-2.0.so.0 -lm -lpthread
+ifeq ($(TARGET_OS),windows)
+    LIBS := -Lnesrecomp/runner/external/SDL2/lib/x64 -lSDL2 -lcomdlg32 -ldbghelp -lm
+else
+    LIBS := -l:libSDL2-2.0.so.0 -lm -lpthread
+endif
 
 RUNNER_SRCS := \
     nesrecomp/runner/src/main_runner.c \
@@ -85,9 +118,15 @@ FULL_OBJ    := $(OBJ_DIR)/generated/kirby_full.o
 
 ALL_OBJS    := $(RUNNER_OBJS) $(GAME_OBJS) $(FULL_OBJ) $(BANK_OBJS)
 
-TARGET ?= kirby_recomp
-HEADLESS_TARGET ?= kirby_recomp_headless
-RECOMPILER ?= nesrecomp/NESRecomp
+ifeq ($(TARGET_OS),windows)
+    TARGET ?= kirby_recomp.exe
+    HEADLESS_TARGET ?= kirby_recomp_headless.exe
+    RECOMPILER ?= nesrecomp/NESRecomp.exe
+else
+    TARGET ?= kirby_recomp
+    HEADLESS_TARGET ?= kirby_recomp_headless
+    RECOMPILER ?= nesrecomp/NESRecomp
+endif
 ROM ?= Kirby's Adventure (USA).nes
 
 RECOMPILER_SRCS := \
@@ -107,10 +146,14 @@ RECOMPILER_SRCS := \
 # Headless build definitions (stubs only, no libSDL2 dependency)
 HEADLESS_SRCS := $(RUNNER_SRCS) $(filter-out $(GEN_DIR)/%,$(GAME_SRCS)) kirby_headless_stubs.c
 HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(OBJ_DIR)/headless/generated/kirby_dispatch.o $(FULL_OBJ) $(BANK_OBJS)
-CFLAGS_HEADLESS := $(CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
-HEADLESS_LIBS := -lm -lpthread
+CFLAGS_HEADLESS := $(CFLAGS) $(PLATFORM_CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
+ifeq ($(TARGET_OS),windows)
+    HEADLESS_LIBS := -lcomdlg32 -ldbghelp -lm
+else
+    HEADLESS_LIBS := -lm -lpthread
+endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check
 
 all: ensure-patches $(TARGET)
 
@@ -129,14 +172,22 @@ generate: $(RECOMPILER)
 	fi
 	@echo "Regenerating generated/ from $(ROM)..."
 	@rm -rf generated
-	@./$(RECOMPILER) "$(ROM)" --game game.toml
-	@./apply_patches.sh
+	@"$(RECOMPILER)" "$(ROM)" --game game.toml
+	@$(MAKE) TARGET_OS=$(TARGET_OS) GEN_DIR=generated PYTHON=$(PYTHON) apply-patches
 
 apply-patches:
-	@./apply_patches.sh --dir=$(GEN_DIR)
+ifeq ($(TARGET_OS),windows)
+	@$(PYTHON) patches/patch_generated.py --dir=$(GEN_DIR)
+else
+	@./apply_patches.sh "--dir=$(GEN_DIR)"
+endif
 
 ensure-patches:
-	@./apply_patches.sh --quiet --dir=$(GEN_DIR)
+ifeq ($(TARGET_OS),windows)
+	@$(PYTHON) patches/patch_generated.py --quiet --dir=$(GEN_DIR)
+else
+	@./apply_patches.sh --quiet "--dir=$(GEN_DIR)"
+endif
 
 android: ensure-patches
 	@. ./android_env.sh && ./android/gradlew -p android assembleDebug
@@ -144,6 +195,9 @@ android: ensure-patches
 $(TARGET): $(ALL_OBJS)
 	@echo "Linking $@ (Selective LTO: $(LTO_FLAGS))..."
 	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(ALL_OBJS) $(LIBS) -o $@
+ifeq ($(TARGET_OS),windows)
+	@$(PYTHON) -c "import shutil; shutil.copy2('nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll', '$(dir $@)SDL2.dll')"
+endif
 	@echo "Build successful: $@"
 
 headless: ensure-patches $(HEADLESS_TARGET)
@@ -156,32 +210,32 @@ $(HEADLESS_TARGET): $(HEADLESS_OBJS)
 $(FULL_OBJ) $(BANK_OBJS): | ensure-patches
 
 $(FULL_OBJ): $(GEN_DIR)/kirby_full.c
-	@mkdir -p $(dir $@)
+	@$(MKDIR_P) $(dir $@)
 	@echo "Compiling $< (split-parts master)..."
 	@$(CC) $(CFLAGS_NOLTO) -DNESRECOMP_SPLIT_PARTS_EXTERNAL $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/generated/kirby_dispatch.o: $(GEN_DIR)/kirby_dispatch.c
-	@mkdir -p $(dir $@)
+	@$(MKDIR_P) $(dir $@)
 	@echo "Compiling $< (with selective LTO)..."
 	@$(CC) $(CFLAGS_LTO) $(GENERATED_CFLAGS) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/generated/kirby_full_bank%.o: $(GEN_DIR)/kirby_full_bank%.c
-	@mkdir -p $(dir $@)
+	@$(MKDIR_P) $(dir $@)
 	@echo "Compiling $<..."
 	@$(CC) $(CFLAGS_NOLTO) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/headless/generated/kirby_dispatch.o: $(GEN_DIR)/kirby_dispatch.c
-	@mkdir -p $(dir $@)
+	@$(MKDIR_P) $(dir $@)
 	@echo "Compiling $< (headless)..."
 	@$(CC) $(CFLAGS_HEADLESS) $(GENERATED_CFLAGS) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/headless/%.o: %.c
-	@mkdir -p $(dir $@)
+	@$(MKDIR_P) $(dir $@)
 	@echo "Compiling $< (headless)..."
 	@$(CC) $(CFLAGS_HEADLESS) $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/%.o: %.c
-	@mkdir -p $(dir $@)
+	@$(MKDIR_P) $(dir $@)
 	@echo "Compiling $< (with selective LTO)..."
 	@$(CC) $(CFLAGS_LTO) $(INCLUDES) -c $< -o $@
 
@@ -213,6 +267,9 @@ package-linux: $(RECOMPILER)
 	@cp "$(RECOMPILER)" "$(PACKAGE_STAGE)/nesrecomp/NESRecomp"
 	@chmod +x "$(PACKAGE_STAGE)/nesrecomp/NESRecomp"
 	@cp -a nesrecomp/runner/include nesrecomp/runner/src "$(PACKAGE_STAGE)/nesrecomp/runner/"
+	@if [ -d nesrecomp/common ]; then \
+		cp -a nesrecomp/common "$(PACKAGE_STAGE)/nesrecomp/"; \
+	fi
 	@if [ -d nesrecomp/runner/external/SDL2/include ]; then \
 		mkdir -p "$(PACKAGE_STAGE)/nesrecomp/runner/external/SDL2"; \
 		cp -a nesrecomp/runner/external/SDL2/include "$(PACKAGE_STAGE)/nesrecomp/runner/external/SDL2/"; \
@@ -220,6 +277,44 @@ package-linux: $(RECOMPILER)
 	@cp nesrecomp/recompiler/src/*.c nesrecomp/recompiler/src/*.h "$(PACKAGE_STAGE)/nesrecomp/recompiler/src/"
 	@tar -C build/pkg -cJf "build/$(PACKAGE_NAME).tar.xz" "$(PACKAGE_NAME)"
 	@echo "Created portable RecompLauncher package: build/$(PACKAGE_NAME).tar.xz"
+
+WIN_PACKAGE_NAME := KirbyAdventureRecomp-$(VERSION)-Windows-x64
+WIN_PACKAGE_STAGE := build/pkg/$(WIN_PACKAGE_NAME)
+
+package-windows: $(RECOMPILER)
+	@echo "Staging portable Windows RecompLauncher package: $(WIN_PACKAGE_NAME)..."
+	@rm -rf "$(WIN_PACKAGE_STAGE)"
+	@mkdir -p "$(WIN_PACKAGE_STAGE)/patches" "$(WIN_PACKAGE_STAGE)/nesrecomp/runner" "$(WIN_PACKAGE_STAGE)/nesrecomp/recompiler/src" "$(WIN_PACKAGE_STAGE)/nesrecomp/runner/external/SDL2/lib/x64"
+	@cp kirby-recomp.cmd kirby-recomp.ps1 Makefile game.toml keybinds.ini LICENSE README.md CHANGELOG.md "$(WIN_PACKAGE_STAGE)/"
+	@cp extras.c kirby_*.c kirby_*.h "$(WIN_PACKAGE_STAGE)/"
+	@cp patches/patch_generated.py "$(WIN_PACKAGE_STAGE)/patches/"
+	@cp "$(RECOMPILER)" "$(WIN_PACKAGE_STAGE)/nesrecomp/NESRecomp.exe"
+	@cp -a nesrecomp/runner/include nesrecomp/runner/src "$(WIN_PACKAGE_STAGE)/nesrecomp/runner/"
+	@if [ -d nesrecomp/common ]; then \
+		cp -a nesrecomp/common "$(WIN_PACKAGE_STAGE)/nesrecomp/"; \
+	fi
+	@cp -a nesrecomp/runner/external/SDL2/include "$(WIN_PACKAGE_STAGE)/nesrecomp/runner/external/SDL2/"
+	@cp nesrecomp/runner/external/SDL2/lib/x64/SDL2.lib nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll "$(WIN_PACKAGE_STAGE)/nesrecomp/runner/external/SDL2/lib/x64/"
+	@cp nesrecomp/recompiler/src/*.c nesrecomp/recompiler/src/*.h "$(WIN_PACKAGE_STAGE)/nesrecomp/recompiler/src/"
+	@$(PYTHON) -c "import json, pathlib, zipfile; cfg = json.loads(pathlib.Path('recomplauncher.json').read_text(encoding='utf-8')); cfg['prepare']['program'] = ['kirby-recomp.cmd']; cfg['prepare']['done'] = ['{data}/build/kirby_recomp.exe']; cfg['start']['program'] = ['kirby-recomp.cmd']; cfg['exit_codes']['3'] = 'Missing required Windows build tools (MinGW-w64 gcc/clang, mingw32-make/make, or python3).'; pathlib.Path('$(WIN_PACKAGE_STAGE)/recomplauncher.json').write_text(json.dumps(cfg, indent=2) + '\n', encoding='utf-8'); stage = pathlib.Path('$(WIN_PACKAGE_STAGE)'); out = pathlib.Path('build/$(WIN_PACKAGE_NAME).zip'); out.parent.mkdir(parents=True, exist_ok=True); zf = zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED); [zf.write(p, p.relative_to(stage.parent)) for p in sorted(stage.rglob('*')) if p.is_file()]; zf.close()"
+	@echo "Created portable RecompLauncher package: build/$(WIN_PACKAGE_NAME).zip"
+
+CI_STUB_OBJ := $(OBJ_DIR)/tests/ci_generated_stub.o
+CI_GAME_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(filter-out $(GEN_DIR)/%,$(GAME_SRCS)))
+CI_TARGET ?= $(OBJ_DIR)/kirby_recomp_ci$(if $(filter windows,$(TARGET_OS)),.exe,)
+
+$(CI_STUB_OBJ): tests/ci_generated_stub.c
+	@$(MKDIR_P) $(dir $@)
+	@echo "Compiling $< (CI stub)..."
+	@$(CC) $(CFLAGS_LTO) $(INCLUDES) -c $< -o $@
+
+ci-link-check: $(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ)
+	@echo "Linking $(CI_TARGET) (CI stub link check)..."
+	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ) $(LIBS) -o $(CI_TARGET)
+ifeq ($(TARGET_OS),windows)
+	@$(PYTHON) -c "import shutil; shutil.copy2('nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll', '$(dir $(CI_TARGET))SDL2.dll')"
+endif
+	@echo "CI link check successful: $(CI_TARGET)"
 
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda

@@ -79,10 +79,18 @@ if [ "$MODE" = "prepare" ]; then
 
     mkdir -p "$BUILD_DIR"
 
+    # GNU Make cannot handle spaces in target/prerequisite paths (e.g.
+    # ".../Recomp Library/..."). Route Make's output/generated paths through
+    # a space-free temporary symlink in /tmp that points directly to $BUILD_DIR.
+    WORK_LINK="$(mktemp -d /tmp/kirby-recomp-build.XXXXXX)"
+    trap 'rm -rf "$WORK_LINK"' EXIT
+    ln -s "$BUILD_DIR" "$WORK_LINK/b"
+    SAFE_BUILD="$WORK_LINK/b"
+
     RECOMPILER_BIN="$INSTALL_DIR/nesrecomp/NESRecomp"
     if [ ! -x "$RECOMPILER_BIN" ]; then
         echo "progress 0.15 Building NESRecomp static recompiler..."
-        RECOMPILER_BIN="$BUILD_DIR/NESRecomp"
+        RECOMPILER_BIN="$SAFE_BUILD/NESRecomp"
         make -C "$INSTALL_DIR" CC="$CC_BIN" RECOMPILER="$RECOMPILER_BIN" recompiler
     fi
 
@@ -100,9 +108,9 @@ if [ "$MODE" = "prepare" ]; then
     echo "progress 0.60 Compiling native binary ($JOBS threads)..."
     make -C "$INSTALL_DIR" -j"$JOBS" \
         CC="$CC_BIN" \
-        GEN_DIR="$BUILD_DIR/generated" \
-        OBJ_DIR="$BUILD_DIR/obj" \
-        TARGET="$BIN_PATH" \
+        GEN_DIR="$SAFE_BUILD/generated" \
+        OBJ_DIR="$SAFE_BUILD/obj" \
+        TARGET="$SAFE_BUILD/kirby_recomp" \
         all
 
     echo "progress 0.95 Cleaning intermediate build objects..."
