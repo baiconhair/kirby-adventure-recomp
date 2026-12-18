@@ -24,6 +24,7 @@ jobs:
         run: git submodule update --init nesrecomp
 
       - name: Set up MSYS2 (UCRT64)
+        id: msys2
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -84,7 +85,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          $env:PATH = "C:\msys64\ucrt64\bin;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          $ucrtBin = Join-Path "${{ steps.msys2.outputs.msys2-location }}" "ucrt64\bin"
+          $env:PATH = "$ucrtBin;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
 
           & mingw32-make -j4 TARGET_OS=windows ci-link-check OBJ_DIR=build/obj_cmd
           if ($LASTEXITCODE -ne 0) {
