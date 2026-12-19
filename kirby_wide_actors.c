@@ -63,6 +63,23 @@ static inline int is_boss_or_special_trigger(uint8_t type) {
     return 0;
 }
 
+static inline int is_item_entity(uint8_t type) {
+    return (type >= 0x35 && type < 0x38) ||
+           (type == 0x49) ||
+           (type >= 0x91 && type <= 0x92) ||
+           (type >= 0xF0);
+}
+
+/* Entities that must never be speculatively locked by viewport re-seed:
+ * - Bosses, minibosses, arena triggers (0xB0..0xDF)
+ * - Items / Warp Stars / special objects (is_item_entity)
+ * - Permanent pickups/switches tracked by func_EA9B (0x17..0x19) */
+static inline int is_protected_from_reseed(uint8_t type) {
+    return is_boss_or_special_trigger(type) ||
+           is_item_entity(type) ||
+           (type >= 0x17 && type < 0x1A);
+}
+
 static int is_entity_active_in_slots(uint8_t e, int max_slot) {
     for (int x = 0x09; x < max_slot; x++) {
         if ((g_sram[(0x6128 + x) - 0x6000] & 0x80) == 0 && g_ram[0x0576 + x] == e) {
@@ -81,8 +98,16 @@ static int16_t s_pending_native_wy[256];
 static uint32_t s_tracked_room_key = 0xFFFFFFFFu;
 static int s_in_wide_spawner = 0;
 static uint64_t s_current_frame = 0;
+typedef enum {
+    RESEED_NONE = 0,
+    RESEED_ACTIVE_ONLY = 1,
+    RESEED_FULL_VIEWPORT = 2
+} WideActorsReseedMode;
+
 static uint64_t s_last_update_frame = 0;
-static int s_need_reseed_locks = 0;
+static WideActorsReseedMode s_reseed_mode = RESEED_NONE;
+static int s_reseed_cam_x = 0;
+static int s_reseed_cam_y = 0;
 
 static uint64_t s_wa_margin_sprites_left = 0;
 static uint64_t s_wa_margin_sprites_right = 0;
@@ -104,7 +129,9 @@ void kirby_wide_actors_init(void) {
     s_in_wide_spawner = 0;
     s_current_frame = 0;
     s_last_update_frame = 0;
-    s_need_reseed_locks = 0;
+    s_reseed_mode = RESEED_NONE;
+    s_reseed_cam_x = 0;
+    s_reseed_cam_y = 0;
     s_wa_margin_sprites_left = 0;
     s_wa_margin_sprites_right = 0;
     s_wa_margin_frames = 0;
@@ -149,8 +176,10 @@ static int is_room_loaded_for_locks(void) {
 }
 
 static void reseed_locks_from_current_viewport(void) {
-    s_need_reseed_locks = 0;
-    s_wa_savestate_reseeds++;
+    WideActorsReseedMode mode = s_reseed_mode;
+    s_reseed_mode = RESEED_NONE;
+    if (mode == RESEED_NONE) return;
+
     int pad_px = kirby_wide_actors_get_pad_px();
     if (pad_px <= 0) return;
 
@@ -160,31 +189,23 @@ static void reseed_locks_from_current_viewport(void) {
     if (total_v_screens == 0) total_v_screens = 1;
     int max_screen_idx = g_ram[0x057E];
 
-    int cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
-    int cam_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8));
+    if (mode == RESEED_FULL_VIEWPORT) {
+        s_wa_savestate_reseeds++;
+    }
 
-    int vp_min_x = cam_x - pad_px;
-    int vp_max_x = cam_x + 256 + pad_px;
-    int vp_min_y = cam_y;
-    int vp_max_y = cam_y + 184;
-
-    int start_sx = vp_min_x / 256;
-    if (start_sx < 0) start_sx = 0;
-    int end_sx = vp_max_x / 256;
-    if (end_sx >= num_screens) end_sx = num_screens - 1;
-
-    int start_sy = vp_min_y / 256;
-    if (start_sy < 0) start_sy = 0;
-    int end_sy = vp_max_y / 256;
-    if (end_sy >= (int)total_v_screens) end_sy = (int)total_v_screens - 1;
+    int base_x = (s_reseed_cam_x >= 0) ? (s_reseed_cam_x & ~15) : 0;
+    int vp_min_x = base_x - pad_px + 16;  /* 16k + 16 - 16P: includes 16k+24-16P, excludes 16k+8-16P */
+    int vp_max_x = base_x + 256 + pad_px; /* 16k + 256 + 16P: includes 16k+248+16P, excludes 16k+264+16P */
+    int vp_min_y = s_reseed_cam_y + 16;
+    int vp_max_y = s_reseed_cam_y + 184 - 16;
 
     uint16_t ed_ptr = (uint16_t)g_ram[0xED] | ((uint16_t)g_ram[0xEE] << 8);
     uint16_t ef_ptr = (uint16_t)g_ram[0xEF] | ((uint16_t)g_ram[0xF0] << 8);
     uint16_t f1_ptr = (uint16_t)g_ram[0xF1] | ((uint16_t)g_ram[0xF2] << 8);
 
-    for (int cur_y_screen = start_sy; cur_y_screen <= end_sy; cur_y_screen++) {
+    for (int cur_y_screen = 0; cur_y_screen < (int)total_v_screens; cur_y_screen++) {
         uint8_t row_off = g_sram[(0x676D + cur_y_screen - 0x6000) & 0x1FFF];
-        for (int target_screen = start_sx; target_screen <= end_sx; target_screen++) {
+        for (int target_screen = 0; target_screen < num_screens; target_screen++) {
             int screen_idx = target_screen + (int)row_off;
             if (screen_idx < 0 || screen_idx >= max_screen_idx) continue;
 
@@ -200,7 +221,8 @@ static void reseed_locks_from_current_viewport(void) {
 
                 if (is_entity_active_in_slots((uint8_t)y, 0x12)) {
                     mark_entity_spawned_in_wide_view((uint8_t)y, wx, wy);
-                } else if (!is_boss_or_special_trigger(enemy_type) &&
+                } else if (mode == RESEED_FULL_VIEWPORT &&
+                           !is_protected_from_reseed(enemy_type) &&
                            wx >= vp_min_x && wx <= vp_max_x &&
                            wy >= vp_min_y && wy <= vp_max_y) {
                     mark_entity_spawned_in_wide_view((uint8_t)y, wx, wy);
@@ -213,7 +235,9 @@ static void reseed_locks_from_current_viewport(void) {
 void kirby_wide_actors_on_room_load(void) {
     if (!g_wide_actors_enabled) return;
     reset_wide_spawn_locks();
-    s_need_reseed_locks = 0;
+    s_reseed_mode = RESEED_NONE;
+    s_reseed_cam_x = 0;
+    s_reseed_cam_y = 0;
     s_tracked_room_key = ((uint32_t)g_ram[0x055A] << 16) | kirby_current_room_id();
     s_wa_room_resets++;
 }
@@ -239,7 +263,7 @@ int kirby_wide_actors_allow_native_spawn(void) {
     if (!g_wide_actors_enabled || s_in_wide_spawner) {
         return 1; /* Chamada vinda do próprio spawn_column_internal ou modo 4:3 */
     }
-    if (s_need_reseed_locks) {
+    if (s_reseed_mode != RESEED_NONE) {
         reseed_locks_from_current_viewport();
     }
     uint8_t e = g_cpu.Y;
@@ -315,10 +339,7 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
                 continue;
             }
 
-            int is_item = (enemy_type >= 0x35 && enemy_type < 0x38) ||
-                          (enemy_type == 0x49) ||
-                          (enemy_type >= 0x91 && enemy_type <= 0x92) ||
-                          (enemy_type >= 0xF0);
+            int is_item = is_item_entity(enemy_type);
             int max_slot = is_item ? 0x12 : 0x10;
             if (count_free_slots(max_slot) < 1) {
                 continue;
@@ -389,7 +410,7 @@ void kirby_wide_actors_hook_room_init(void) {
     if (!g_wide_actors_enabled) return;
     int pad_px = kirby_wide_actors_get_pad_px();
     if (pad_px <= 0) return;
-    if (s_need_reseed_locks) {
+    if (s_reseed_mode != RESEED_NONE) {
         reseed_locks_from_current_viewport();
     }
 
@@ -416,7 +437,7 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
     if (!g_wide_actors_enabled) return;
     int pad_px = kirby_wide_actors_get_pad_px();
     if (pad_px <= 0) return;
-    if (s_need_reseed_locks) {
+    if (s_reseed_mode != RESEED_NONE) {
         reseed_locks_from_current_viewport();
     }
 
@@ -433,7 +454,9 @@ void kirby_wide_actors_update(uint64_t frame_count) {
     s_current_frame = frame_count;
     if (!g_wide_actors_enabled) {
         reset_wide_spawn_locks();
-        s_need_reseed_locks = 0;
+        s_reseed_mode = RESEED_NONE;
+        s_reseed_cam_x = 0;
+        s_reseed_cam_y = 0;
         s_tracked_room_key = 0xFFFFFFFFu;
         return;
     }
@@ -441,21 +464,20 @@ void kirby_wide_actors_update(uint64_t frame_count) {
     if (!is_room_loaded_for_locks()) {
         /* Tela em transição de porta, morte ou fora de fase: limpa travas de spawn */
         reset_wide_spawn_locks();
-        s_need_reseed_locks = 0;
+        s_reseed_mode = RESEED_NONE;
+        s_reseed_cam_x = 0;
+        s_reseed_cam_y = 0;
         s_tracked_room_key = 0xFFFFFFFFu;
         return;
     }
     uint32_t room_key = ((uint32_t)g_ram[0x055A] << 16) | kirby_current_room_id();
-    if (savestate_jump) {
+    if (savestate_jump || room_key != s_tracked_room_key) {
+        int had_tracked_room = (s_tracked_room_key != 0xFFFFFFFFu);
         reset_wide_spawn_locks();
         s_tracked_room_key = room_key;
-        s_need_reseed_locks = 1;
-    } else if (room_key != s_tracked_room_key) {
-        /* Room changed without on_room_load (e.g., savestate within 30 frames or
-         * mid-room reload): reset stale locks and schedule viewport re-seed. */
-        reset_wide_spawn_locks();
-        s_tracked_room_key = room_key;
-        s_need_reseed_locks = 1;
+        s_reseed_cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
+        s_reseed_cam_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8));
+        s_reseed_mode = had_tracked_room ? RESEED_FULL_VIEWPORT : RESEED_ACTIVE_ONLY;
     }
     /* While paused ($051E == 0x07) or blanked (!(g_ppumask & 0x08)), preserve locks
      * without running viewport unlock checks or OAM telemetry. */
