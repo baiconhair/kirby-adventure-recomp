@@ -173,21 +173,68 @@ function Get-SpaceFreeBaseTemp {
     return $baseTmp
 }
 
-function Invoke-LoggedProcess([string]$ExePath, [string[]]$ArgList, [string]$WorkingDir) {
+function Split-OutputLines($Record) {
+    $raw = if ($Record -is [System.Management.Automation.ErrorRecord]) {
+        $Record.Exception.Message
+    } else {
+        [string]$Record
+    }
+    if ($null -eq $raw) { return @() }
+    return ($raw -split "`r?`n")
+}
+
+function Write-FailureDiagnostics(
+    [string]$StepName,
+    [string]$ExePath,
+    [string[]]$ArgList,
+    [int]$ExitCode,
+    [System.Collections.Generic.List[string]]$Lines
+) {
+    [Console]::Error.WriteLine("=== Setup Step Failed ===")
+    [Console]::Error.WriteLine("Step: $StepName (exit code $ExitCode)")
+    [Console]::Error.WriteLine("InstallDir: $InstallDir")
+    [Console]::Error.WriteLine("DataDir: $DataDir")
+    [Console]::Error.WriteLine("RomPath: $RomPath")
+    [Console]::Error.WriteLine("SafeInstallDir: $SafeInstallDir")
+    [Console]::Error.WriteLine("WorkRoot: $WorkRoot")
+    [Console]::Error.WriteLine("Tools: CC=$CcBin | Make=$MakeBin | Python=$PythonBin")
+    [Console]::Error.WriteLine("Command: $ExePath")
+    for ($k = 0; $k -lt $ArgList.Count; $k++) {
+        [Console]::Error.WriteLine("  arg[$k]: $($ArgList[$k])")
+    }
+    if ($Lines -and $Lines.Count -gt 0) {
+        [Console]::Error.WriteLine("--- Output ($($Lines.Count) line(s)) ---")
+        if ($Lines.Count -le 100) {
+            foreach ($l in $Lines) { [Console]::Error.WriteLine($l) }
+        } else {
+            for ($k = 0; $k -lt 30; $k++) { [Console]::Error.WriteLine($Lines[$k]) }
+            [Console]::Error.WriteLine("... ($($Lines.Count - 90) line(s) omitted) ...")
+            for ($k = $Lines.Count - 60; $k -lt $Lines.Count; $k++) { [Console]::Error.WriteLine($Lines[$k]) }
+        }
+    }
+    [Console]::Error.WriteLine("Full log: $LogFile")
+}
+
+function Invoke-LoggedProcess(
+    [string]$StepName,
+    [string]$ExePath,
+    [string[]]$ArgList,
+    [string]$WorkingDir
+) {
+    Write-Log "STEP=$StepName Exec=$ExePath WorkingDir=$WorkingDir"
+    for ($k = 0; $k -lt $ArgList.Count; $k++) {
+        Write-Log "  arg[$k]=$(([string]$ArgList[$k]))"
+    }
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $tail = New-Object System.Collections.Generic.Queue[string]
+    $lines = New-Object System.Collections.Generic.List[string]
     if ($WorkingDir) { Push-Location -LiteralPath $WorkingDir }
     try {
         & $ExePath @ArgList 2>&1 | ForEach-Object {
-            $line = if ($_ -is [System.Management.Automation.ErrorRecord]) {
-                $_.Exception.Message
-            } else {
-                [string]$_
+            foreach ($line in (Split-OutputLines $_)) {
+                Write-Log $line
+                $lines.Add($line)
             }
-            Write-Log $line
-            $tail.Enqueue($line)
-            while ($tail.Count -gt 30) { [void]$tail.Dequeue() }
         }
         $code = $LASTEXITCODE
     } finally {
@@ -195,9 +242,7 @@ function Invoke-LoggedProcess([string]$ExePath, [string[]]$ArgList, [string]$Wor
         $ErrorActionPreference = $prevEap
     }
     if ($code -ne 0) {
-        foreach ($l in $tail) {
-            [Console]::Error.WriteLine($l)
-        }
+        Write-FailureDiagnostics $StepName $ExePath $ArgList $code $lines
     }
     return $code
 }
@@ -306,7 +351,7 @@ if ($Mode -eq "prepare") {
             Write-ProgressLine "0.15" "Building NESRecomp static recompiler..."
             $RecompilerMakePath = (Join-Path $WorkBuildDir "NESRecomp.exe") -replace '\\', '/'
             $RecompilerBin = Join-Path $WorkBuildDir "NESRecomp.exe"
-            $rc = Invoke-LoggedProcess $MakeBin @(
+            $rc = Invoke-LoggedProcess "Build NESRecomp" $MakeBin @(
                 "-C", $SafeInstallDir,
                 "TARGET_OS=windows",
                 "CC=$CcMakeName",
@@ -323,12 +368,18 @@ if ($Mode -eq "prepare") {
             Remove-Item -LiteralPath $GenDir -Recurse -Force
         }
         $GameToml = Join-Path $SafeInstallDir "game.toml"
-        $rc = Invoke-LoggedProcess $RecompilerBin @($RomPath, "--game", $GameToml) $WorkBuildDir
+        if (-not (Test-Path -LiteralPath $GameToml -PathType Leaf)) {
+            Write-FailureDiagnostics "NESRecomp" $RecompilerBin @($RomPath, "--game", $GameToml) 1 (
+                [System.Collections.Generic.List[string]]@("Error: game.toml not found at $GameToml")
+            )
+            exit 1
+        }
+        $rc = Invoke-LoggedProcess "NESRecomp" $RecompilerBin @($RomPath, "--game", $GameToml) $WorkBuildDir
         if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc }) }
 
         Write-ProgressLine "0.50" "Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
         $PatchScript = Join-Path $SafeInstallDir "patches\patch_generated.py"
-        $rc = Invoke-LoggedProcess $PythonBin @($PatchScript, "--dir", $GenDir) $null
+        $rc = Invoke-LoggedProcess "Patch Generated Sources" $PythonBin @($PatchScript, "--dir", $GenDir) $null
         if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc }) }
 
         $Jobs = [Environment]::ProcessorCount
@@ -356,27 +407,27 @@ if ($Mode -eq "prepare") {
             "all"
         )
 
+        Write-Log "STEP=Compile Exec=$MakeBin"
+        for ($k = 0; $k -lt $makeArgs.Count; $k++) {
+            Write-Log "  arg[$k]=$(([string]$makeArgs[$k]))"
+        }
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
-        $tail = New-Object System.Collections.Generic.Queue[string]
+        $buildLines = New-Object System.Collections.Generic.List[string]
         try {
             & $MakeBin @makeArgs 2>&1 | ForEach-Object {
-                $line = if ($_ -is [System.Management.Automation.ErrorRecord]) {
-                    $_.Exception.Message
-                } else {
-                    [string]$_
-                }
-                Write-Log $line
-                $tail.Enqueue($line)
-                while ($tail.Count -gt 40) { [void]$tail.Dequeue() }
+                foreach ($line in (Split-OutputLines $_)) {
+                    Write-Log $line
+                    $buildLines.Add($line)
 
-                if ($line -match '^"?Compiling ') {
-                    $DoneSteps += 1
-                    $frac = [Math]::Min($DoneSteps / [Math]::Max($TotalSteps, 1), 1.0)
-                    $pct = (0.60 + 0.32 * $frac).ToString("F2", [System.Globalization.CultureInfo]::InvariantCulture)
-                    Write-ProgressLine $pct "Compiling native Windows binary ($DoneSteps/$TotalSteps)..."
-                } elseif ($line -match '^"?Linking ') {
-                    Write-ProgressLine "0.93" "Linking kirby_recomp.exe..."
+                    if ($line -match '^"?Compiling ') {
+                        $DoneSteps += 1
+                        $frac = [Math]::Min($DoneSteps / [Math]::Max($TotalSteps, 1), 1.0)
+                        $pct = (0.60 + 0.32 * $frac).ToString("F2", [System.Globalization.CultureInfo]::InvariantCulture)
+                        Write-ProgressLine $pct "Compiling native Windows binary ($DoneSteps/$TotalSteps)..."
+                    } elseif ($line -match '^"?Linking ') {
+                        Write-ProgressLine "0.93" "Linking kirby_recomp.exe..."
+                    }
                 }
             }
             $rc = $LASTEXITCODE
@@ -385,10 +436,7 @@ if ($Mode -eq "prepare") {
         }
 
         if ($rc -ne 0) {
-            foreach ($l in $tail) {
-                [Console]::Error.WriteLine($l)
-            }
-            [Console]::Error.WriteLine("Build failed (exit code $rc). Full log saved to: $LogFile")
+            Write-FailureDiagnostics "Compile kirby_recomp.exe" $MakeBin $makeArgs $rc $buildLines
             exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc })
         }
 

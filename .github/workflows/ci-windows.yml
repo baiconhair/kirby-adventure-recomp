@@ -143,6 +143,52 @@ jobs:
             if (-not (Test-Path -LiteralPath $logPath)) {
               throw "Expected prepare.log at $logPath"
             }
+
+            # Also verify kirby-recomp.cmd -> kirby-recomp.ps1 -> NESRecomp.exe passes
+            # ROM path (with spaces + apostrophe) and --game cleanly and prints full
+            # diagnostics to stderr on failure (instead of NESRecomp print_usage()).
+            $dummyRom = Join-Path $testRoot "Kirby's Adventure (USA).nes"
+            [System.IO.File]::WriteAllBytes($dummyRom, (New-Object byte[] 32))
+            $dataDir2 = Join-Path $testRoot "Data Dir 2"
+
+            $psi2 = New-Object System.Diagnostics.ProcessStartInfo
+            $psi2.FileName = "cmd.exe"
+            $psi2.Arguments = "/c `"`"$cmdFile`" --prepare --game `"$dummyRom`" --data `"$dataDir2`"`""
+            $psi2.UseShellExecute = $false
+            $psi2.RedirectStandardInput = $true
+            $psi2.RedirectStandardOutput = $true
+            $psi2.RedirectStandardError = $true
+            $psi2.CreateNoWindow = $true
+
+            $proc2 = [System.Diagnostics.Process]::Start($psi2)
+            $outTask2 = $proc2.StandardOutput.ReadToEndAsync()
+            $errTask2 = $proc2.StandardError.ReadToEndAsync()
+
+            if (-not $proc2.WaitForExit(30000)) {
+              $proc2.Kill()
+              throw "kirby-recomp.cmd hung during NESRecomp dummy-ROM check!"
+            }
+
+            $stdout2 = $outTask2.Result
+            $stderr2 = $errTask2.Result
+            Write-Host "DUMMY-ROM STDOUT:`n$stdout2"
+            Write-Host "DUMMY-ROM STDERR:`n$stderr2"
+
+            if ($proc2.ExitCode -ne 1) {
+              throw "Expected exit code 1 for invalid dummy ROM, got $($proc2.ExitCode)"
+            }
+            if ($stderr2 -notmatch "=== Setup Step Failed ===") {
+              throw "Missing failure diagnostics header in stderr"
+            }
+            if ($stderr2 -notmatch "Step: NESRecomp") {
+              throw "Missing failing step name in stderr"
+            }
+            if ($stderr2 -notmatch "\[NESRecomp\] Loading ROM:") {
+              throw "NESRecomp did not receive ROM path argument!"
+            }
+            if ($stderr2 -match "Usage:") {
+              throw "NESRecomp unexpectedly printed usage help!"
+            }
           } finally {
             if (Test-Path -LiteralPath $testRoot) {
               Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue

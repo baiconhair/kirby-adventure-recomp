@@ -63,15 +63,62 @@ emit_progress() {
     log_line "progress $pct $msg"
 }
 
+emit_failure_diagnostics() {
+    local step_name="$1"
+    local exit_code="$2"
+    local step_log="$3"
+    shift 3
+    {
+        echo "=== Setup Step Failed ==="
+        echo "Step: $step_name (exit code $exit_code)"
+        echo "InstallDir: $INSTALL_DIR"
+        echo "DataDir: $DATA_DIR"
+        echo "RomPath: $ROM_PATH"
+        echo "SafeBuild: ${SAFE_BUILD:-<unset>}"
+        echo "Tools: CC=${CC_BIN:-<unset>}"
+        echo "Command: $1"
+        shift
+        local idx=0
+        for a in "$@"; do
+            echo "  arg[$idx]: $a"
+            idx=$((idx + 1))
+        done
+        if [ -f "$step_log" ]; then
+            local total
+            total="$(wc -l < "$step_log" | tr -d ' ')"
+            echo "--- Output ($total line(s)) ---"
+            if [ "$total" -le 100 ]; then
+                cat "$step_log"
+            else
+                head -n 30 "$step_log"
+                echo "... ($((total - 90)) line(s) omitted) ..."
+                tail -n 60 "$step_log"
+            fi
+        fi
+        echo "Full log: $LOG_FILE"
+    } >&2
+}
+
 run_logged() {
+    local step_name="$1"
+    shift
+    local step_log="${WORK_LINK:-/tmp}/step.log"
+    : > "$step_log" 2>/dev/null || true
+    log_line "STEP=$step_name Command=$1"
+    local idx=0
+    local a
+    for a in "${@:2}"; do
+        log_line "  arg[$idx]=$a"
+        idx=$((idx + 1))
+    done
     local rc=0
     set +e
-    "$@" >> "$LOG_FILE" 2>&1
+    "$@" >> "$step_log" 2>&1
     rc=$?
     set -e
+    cat "$step_log" >> "$LOG_FILE" 2>/dev/null || true
     if [ "$rc" -ne 0 ]; then
-        tail -n 40 "$LOG_FILE" >&2 || true
-        echo "Step failed (exit code $rc). Full log saved to: $LOG_FILE" >&2
+        emit_failure_diagnostics "$step_name" "$rc" "$step_log" "$@"
         if [ "$rc" -eq 2 ] || [ "$rc" -eq 3 ]; then
             exit 1
         fi
@@ -135,27 +182,31 @@ if [ "$MODE" = "prepare" ]; then
     if [ ! -x "$RECOMPILER_BIN" ]; then
         emit_progress "0.15" "Building NESRecomp static recompiler..."
         RECOMPILER_BIN="$SAFE_BUILD/NESRecomp"
-        run_logged make -C "$INSTALL_DIR" CC="$CC_BIN" RECOMPILER="$RECOMPILER_BIN" recompiler
+        run_logged "Build NESRecomp" make -C "$INSTALL_DIR" CC="$CC_BIN" RECOMPILER="$RECOMPILER_BIN" recompiler
     fi
 
     emit_progress "0.30" "Recompiling 6502 ROM into C11 translation units..."
     rm -rf "$BUILD_DIR/generated"
     (
         cd "$BUILD_DIR"
-        run_logged "$RECOMPILER_BIN" "$ROM_PATH" --game "$INSTALL_DIR/game.toml"
+        run_logged "NESRecomp" "$RECOMPILER_BIN" "$ROM_PATH" --game "$INSTALL_DIR/game.toml"
     )
 
     emit_progress "0.50" "Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
-    run_logged python3 "$INSTALL_DIR/patches/patch_generated.py" --dir "$BUILD_DIR/generated"
+    run_logged "Patch Generated Sources" python3 "$INSTALL_DIR/patches/patch_generated.py" --dir "$BUILD_DIR/generated"
 
     JOBS="$(nproc 2>/dev/null || echo 4)"
     BANK_COUNT="$(find "$BUILD_DIR/generated" -maxdepth 1 -name 'kirby_full_bank*.c' | wc -l | tr -d ' ')"
     TOTAL_STEPS=$((BANK_COUNT + 47))
     DONE_STEPS=0
+    MAKE_LOG="$WORK_LINK/make.log"
+    : > "$MAKE_LOG" 2>/dev/null || true
 
     emit_progress "0.60" "Compiling native binary ($JOBS threads, $TOTAL_STEPS units)..."
+    log_line "STEP=Compile Command=make"
     while IFS= read -r line; do
         log_line "$line"
+        printf '%s\n' "$line" >> "$MAKE_LOG" 2>/dev/null || true
         case "$line" in
             Compiling\ *)
                 DONE_STEPS=$((DONE_STEPS + 1))
@@ -180,8 +231,10 @@ if [ "$MODE" = "prepare" ]; then
 
     MAKE_RC="$(cat "$WORK_LINK/make.rc" 2>/dev/null || echo 1)"
     if [ "$MAKE_RC" -ne 0 ]; then
-        tail -n 40 "$LOG_FILE" >&2 || true
-        echo "Build failed (exit code $MAKE_RC). Full log saved to: $LOG_FILE" >&2
+        emit_failure_diagnostics "Compile kirby_recomp" "$MAKE_RC" "$MAKE_LOG" \
+            make -C "$INSTALL_DIR" -j"$JOBS" CC="$CC_BIN" GEN_OPT_FLAGS="-O1" \
+            GEN_DIR="$SAFE_BUILD/generated" OBJ_DIR="$SAFE_BUILD/obj" \
+            TARGET="$SAFE_BUILD/kirby_recomp" all
         if [ "$MAKE_RC" -eq 2 ] || [ "$MAKE_RC" -eq 3 ]; then
             exit 1
         fi
