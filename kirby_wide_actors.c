@@ -18,9 +18,6 @@ int16_t g_ws_shadow_0300_x16[64];
 
 #define SRAM_BYTE(addr) (g_sram[(addr) - 0x6000])
 
-void kirby_wide_actors_init(void) {
-}
-
 void kirby_wide_actors_set_enabled(int enabled) {
     g_wide_actors_enabled = enabled ? 1 : 0;
     if (g_wide_actors_enabled) {
@@ -66,6 +63,23 @@ static inline int is_boss_or_special_trigger(uint8_t type) {
     return 0;
 }
 
+static inline int is_item_entity(uint8_t type) {
+    return (type >= 0x35 && type < 0x38) ||
+           (type == 0x49) ||
+           (type >= 0x91 && type <= 0x92) ||
+           (type >= 0xF0);
+}
+
+/* Entities that must never be speculatively locked by viewport re-seed:
+ * - Bosses, minibosses, arena triggers (0xB0..0xDF)
+ * - Items / Warp Stars / special objects (is_item_entity)
+ * - Permanent pickups/switches tracked by func_EA9B (0x17..0x19) */
+static inline int is_protected_from_reseed(uint8_t type) {
+    return is_boss_or_special_trigger(type) ||
+           is_item_entity(type) ||
+           (type >= 0x17 && type < 0x1A);
+}
+
 static int is_entity_active_in_slots(uint8_t e, int max_slot) {
     for (int x = 0x09; x < max_slot; x++) {
         if ((g_sram[(0x6128 + x) - 0x6000] & 0x80) == 0 && g_ram[0x0576 + x] == e) {
@@ -84,10 +98,48 @@ static int16_t s_pending_native_wy[256];
 static uint32_t s_tracked_room_key = 0xFFFFFFFFu;
 static int s_in_wide_spawner = 0;
 static uint64_t s_current_frame = 0;
+typedef enum {
+    RESEED_NONE = 0,
+    RESEED_ACTIVE_ONLY = 1,
+    RESEED_FULL_VIEWPORT = 2
+} WideActorsReseedMode;
+
+static uint64_t s_last_update_frame = 0;
+static WideActorsReseedMode s_reseed_mode = RESEED_NONE;
+static int s_reseed_cam_x = 0;
+static int s_reseed_cam_y = 0;
+
+static uint64_t s_wa_margin_sprites_left = 0;
+static uint64_t s_wa_margin_sprites_right = 0;
+static uint64_t s_wa_margin_frames = 0;
+static uint64_t s_wa_wide_spawns = 0;
+static uint64_t s_wa_native_blocked_lock = 0;
+static uint64_t s_wa_native_43_allowed = 0;
+static uint64_t s_wa_room_resets = 0;
+static uint64_t s_wa_savestate_reseeds = 0;
 
 static void reset_wide_spawn_locks(void) {
     memset(s_spawned_in_wide_view, 0, sizeof(s_spawned_in_wide_view));
     memset(s_pending_native_valid, 0, sizeof(s_pending_native_valid));
+}
+
+void kirby_wide_actors_init(void) {
+    reset_wide_spawn_locks();
+    s_tracked_room_key = 0xFFFFFFFFu;
+    s_in_wide_spawner = 0;
+    s_current_frame = 0;
+    s_last_update_frame = 0;
+    s_reseed_mode = RESEED_NONE;
+    s_reseed_cam_x = 0;
+    s_reseed_cam_y = 0;
+    s_wa_margin_sprites_left = 0;
+    s_wa_margin_sprites_right = 0;
+    s_wa_margin_frames = 0;
+    s_wa_wide_spawns = 0;
+    s_wa_native_blocked_lock = 0;
+    s_wa_native_43_allowed = 0;
+    s_wa_room_resets = 0;
+    s_wa_savestate_reseeds = 0;
 }
 
 /* Verifica se a entidade `e` já está viva em slots válidos (0x09..0x11) pelo índice em $0576 + x
@@ -109,12 +161,114 @@ static void mark_entity_spawned_in_wide_view(uint8_t e, int wx, int wy) {
     s_pending_native_valid[e] = 0;
 }
 
+static int is_room_loaded_for_locks(void) {
+    if (mapper_get_mirroring() != 3) return 0;
+    uint8_t num_screens = g_sram[0x67EE - 0x6000];
+    if (num_screens == 0 || num_screens > 32) return 0;
+    if (g_ram[0x055F] == 0xFF) return 0; /* No room loaded (title/menus/door transitions) */
+    /* If visibly rendering a non-stage screen (title/file-select/intro after attract demo
+     * with stale $055F) and NOT paused ($051E != 0x07), we are outside any gameplay room. */
+    if (g_ram[0x051E] != 0x07 && (g_ppumask & 0x08) != 0 &&
+        (g_ram[0x0180] == 0 || g_ram[0x0180] == 6)) {
+        return 0;
+    }
+    return 1;
+}
+
+static void reseed_locks_from_current_viewport(void) {
+    WideActorsReseedMode mode = s_reseed_mode;
+    s_reseed_mode = RESEED_NONE;
+    if (mode == RESEED_NONE) return;
+
+    int pad_px = kirby_wide_actors_get_pad_px();
+    if (pad_px <= 0) return;
+
+    int num_screens = SRAM_BYTE(0x67EE);
+    if (num_screens <= 0 || num_screens > 32) return;
+    uint8_t total_v_screens = SRAM_BYTE(0x67EF);
+    if (total_v_screens == 0) total_v_screens = 1;
+    int max_screen_idx = g_ram[0x057E];
+
+    if (mode == RESEED_FULL_VIEWPORT) {
+        s_wa_savestate_reseeds++;
+    }
+
+    int base_x = (s_reseed_cam_x >= 0) ? (s_reseed_cam_x & ~15) : 0;
+    int vp_min_x = base_x - pad_px + 16;  /* 16k + 16 - 16P: includes 16k+24-16P, excludes 16k+8-16P */
+    int vp_max_x = base_x + 256 + pad_px; /* 16k + 256 + 16P: includes 16k+248+16P, excludes 16k+264+16P */
+    int vp_min_y = s_reseed_cam_y + 16;
+    int vp_max_y = s_reseed_cam_y + 184 - 16;
+
+    uint16_t ed_ptr = (uint16_t)g_ram[0xED] | ((uint16_t)g_ram[0xEE] << 8);
+    uint16_t ef_ptr = (uint16_t)g_ram[0xEF] | ((uint16_t)g_ram[0xF0] << 8);
+    uint16_t f1_ptr = (uint16_t)g_ram[0xF1] | ((uint16_t)g_ram[0xF2] << 8);
+
+    for (int cur_y_screen = 0; cur_y_screen < (int)total_v_screens; cur_y_screen++) {
+        uint8_t row_off = g_sram[(0x676D + cur_y_screen - 0x6000) & 0x1FFF];
+        for (int target_screen = 0; target_screen < num_screens; target_screen++) {
+            int screen_idx = target_screen + (int)row_off;
+            if (screen_idx < 0 || screen_idx >= max_screen_idx) continue;
+
+            uint8_t end_idx = mapper_peek_prg((ed_ptr + screen_idx) & 0xFFFF);
+            uint8_t start_idx = (screen_idx > 0) ? mapper_peek_prg((ed_ptr + screen_idx - 1) & 0xFFFF) : 0;
+            if (start_idx >= end_idx) continue;
+
+            for (int y = start_idx; y < end_idx; y++) {
+                uint8_t coord_byte = mapper_peek_prg((ef_ptr + y) & 0xFFFF);
+                uint8_t enemy_type = mapper_peek_prg((f1_ptr + y) & 0xFFFF);
+                int wx = (target_screen * 256) + ((int)(coord_byte >> 4) * 16) + 8;
+                int wy = (cur_y_screen * 256) + ((int)(coord_byte & 0x0F) * 16) + 8;
+
+                if (is_entity_active_in_slots((uint8_t)y, 0x12)) {
+                    mark_entity_spawned_in_wide_view((uint8_t)y, wx, wy);
+                } else if (mode == RESEED_FULL_VIEWPORT &&
+                           !is_protected_from_reseed(enemy_type) &&
+                           wx >= vp_min_x && wx <= vp_max_x &&
+                           wy >= vp_min_y && wy <= vp_max_y) {
+                    mark_entity_spawned_in_wide_view((uint8_t)y, wx, wy);
+                }
+            }
+        }
+    }
+}
+
+void kirby_wide_actors_on_room_load(void) {
+    if (!g_wide_actors_enabled) return;
+    reset_wide_spawn_locks();
+    s_reseed_mode = RESEED_NONE;
+    s_reseed_cam_x = 0;
+    s_reseed_cam_y = 0;
+    s_tracked_room_key = ((uint32_t)g_ram[0x055A] << 16) | kirby_current_room_id();
+    s_wa_room_resets++;
+}
+
+void kirby_wide_actors_on_native_spawn_committed(uint8_t entity_id) {
+    if (!g_wide_actors_enabled || s_in_wide_spawner) return;
+    if (s_pending_native_valid[entity_id]) {
+        int wx = s_pending_native_wx[entity_id];
+        int pad_px = kirby_wide_actors_get_pad_px();
+        if (pad_px > 0 && kirby_is_in_active_room()) {
+            int cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
+            if (wx >= cam_x - pad_px + 16 && wx <= cam_x + 256 + pad_px - 16) {
+                s_wa_native_43_allowed++;
+            }
+        }
+        mark_entity_spawned_in_wide_view(entity_id,
+                                         wx,
+                                         s_pending_native_wy[entity_id]);
+    }
+}
+
 int kirby_wide_actors_allow_native_spawn(void) {
     if (!g_wide_actors_enabled || s_in_wide_spawner) {
         return 1; /* Chamada vinda do próprio spawn_column_internal ou modo 4:3 */
     }
+    if (s_reseed_mode != RESEED_NONE) {
+        reseed_locks_from_current_viewport();
+    }
     uint8_t e = g_cpu.Y;
     if (is_entity_locked_or_active(e)) {
+        s_wa_native_blocked_lock++;
         return 0; /* Já nasceu na margem widescreen (e seu tile não saiu da tela) ou ainda está vivo! */
     }
 
@@ -143,9 +297,9 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
     uint8_t total_v_screens = g_sram[0x67EF - 0x6000];
     if (total_v_screens == 0) total_v_screens = 1;
 
-    int num_rows = filter_single_row ? 1 : 12;
     uint8_t start_y_screen = filter_single_row ? single_y_screen : g_ram[0xE1];
     uint8_t start_y_sub = filter_single_row ? (uint8_t)(single_y_row << 4) : g_ram[0xE0];
+    int num_rows = filter_single_row ? 1 : (((start_y_sub & 0x0F) > 8) ? 13 : 12);
     uint8_t start_row = (start_y_sub >> 4);
 
     for (int r = 0; r < num_rows; r++) {
@@ -167,7 +321,8 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
         uint8_t start_idx = (screen_idx > 0) ? mapper_peek_prg((ed_ptr + screen_idx - 1) & 0xFFFF) : 0;
         if (start_idx >= end_idx) continue;
 
-        for (uint8_t y = start_idx; y < end_idx; y++) {
+        for (int yi = start_idx; yi < end_idx; yi++) {
+            uint8_t y = (uint8_t)yi;
             uint8_t coord_byte = mapper_peek_prg((ef_ptr + y) & 0xFFFF);
             uint8_t col = (coord_byte >> 4);
             uint8_t row = (coord_byte & 0x0F);
@@ -184,10 +339,7 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
                 continue;
             }
 
-            int is_item = (enemy_type >= 0x35 && enemy_type < 0x38) ||
-                          (enemy_type == 0x49) ||
-                          (enemy_type >= 0x91 && enemy_type <= 0x92) ||
-                          (enemy_type >= 0xF0);
+            int is_item = is_item_entity(enemy_type);
             int max_slot = is_item ? 0x12 : 0x10;
             if (count_free_slots(max_slot) < 1) {
                 continue;
@@ -223,6 +375,7 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
             s_in_wide_spawner = 0;
 
             if (is_entity_active_in_slots(y, max_slot)) {
+                s_wa_wide_spawns++;
                 mark_entity_spawned_in_wide_view(y, expected_wx, expected_wy);
                 printf("[WideSpawn SUCCESS] [frame %llu] spawned type=0x%02X at screen=%d, col=%d, row=%d, wide_x=%d\n",
                        (unsigned long long)s_current_frame,
@@ -257,18 +410,25 @@ void kirby_wide_actors_hook_room_init(void) {
     if (!g_wide_actors_enabled) return;
     int pad_px = kirby_wide_actors_get_pad_px();
     if (pad_px <= 0) return;
+    if (s_reseed_mode != RESEED_NONE) {
+        reseed_locks_from_current_viewport();
+    }
 
-    /* Current row info from func_E8DC at label_E902 */
+    /* Called at label_E93F AFTER func_E8DC's 16-column 4:3 loop finishes.
+     * $01 wrapped back to initial (orig_x_lo & 0xF0) | cur_y_row,
+     * $4B incremented by exactly 1, $11 holds exact orig_x_lo, $4C holds cur_y_screen. */
     uint8_t cur_y_screen = g_ram[0x4C];
     uint8_t cur_y_row = g_ram[0x01] & 0x0F;
-    int screen_base_x = (int)g_ram[0x4B] * 256 + (int)(g_ram[0x01] & 0xF0);
+    uint8_t orig_x_screen = (uint8_t)(g_ram[0x4B] - 1);
+    int screen_base_x = (int)orig_x_screen * 256 + (int)(g_ram[0x01] & 0xF0);
+    int exact_cam_x = (int)orig_x_screen * 256 + (int)g_ram[0x11];
 
-    /* Scan right margin */
-    for (int x = screen_base_x + 256; x < screen_base_x + 256 + pad_px; x += 16) {
+    /* Scan right margin (includes partial rightmost column when exact_cam_x % 16 > 0) */
+    for (int x = screen_base_x + 256; x < exact_cam_x + 256 + pad_px; x += 16) {
         spawn_column_internal(x, 1, cur_y_screen, cur_y_row);
     }
     /* Scan left margin */
-    for (int x = screen_base_x - 16; x > screen_base_x - pad_px - 16; x -= 16) {
+    for (int x = screen_base_x - 16; x > exact_cam_x - pad_px - 16; x -= 16) {
         spawn_column_internal(x, 1, cur_y_screen, cur_y_row);
     }
 }
@@ -277,38 +437,52 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
     if (!g_wide_actors_enabled) return;
     int pad_px = kirby_wide_actors_get_pad_px();
     if (pad_px <= 0) return;
+    if (s_reseed_mode != RESEED_NONE) {
+        reseed_locks_from_current_viewport();
+    }
 
     int cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
     int wide_x = scrolling_right ? (cam_x + 248 + pad_px) : (cam_x + 8 - pad_px);
     spawn_column_internal(wide_x, 0, 0, 0);
 }
 
-static uint64_t s_wa_margin_sprites_left = 0;
-static uint64_t s_wa_margin_sprites_right = 0;
-static uint64_t s_wa_margin_frames = 0;
-
 void kirby_wide_actors_update(uint64_t frame_count) {
+    int savestate_jump = (s_last_update_frame != 0 &&
+                          (frame_count < s_last_update_frame ||
+                           (frame_count - s_last_update_frame) > 30));
+    s_last_update_frame = frame_count;
     s_current_frame = frame_count;
     if (!g_wide_actors_enabled) {
         reset_wide_spawn_locks();
+        s_reseed_mode = RESEED_NONE;
+        s_reseed_cam_x = 0;
+        s_reseed_cam_y = 0;
+        s_tracked_room_key = 0xFFFFFFFFu;
         return;
     }
 
-    if (g_ram[0x051E] == 0x07 && g_ram[0x055F] != 0xFF) {
-        /* Paused inside active room: freeze wide spawn locks without resetting
-         * (covers brief blanking frames while entering/exiting pause as well). */
-        return;
-    }
-    if (!kirby_is_in_active_room()) {
+    if (!is_room_loaded_for_locks()) {
         /* Tela em transição de porta, morte ou fora de fase: limpa travas de spawn */
         reset_wide_spawn_locks();
+        s_reseed_mode = RESEED_NONE;
+        s_reseed_cam_x = 0;
+        s_reseed_cam_y = 0;
         s_tracked_room_key = 0xFFFFFFFFu;
         return;
     }
     uint32_t room_key = ((uint32_t)g_ram[0x055A] << 16) | kirby_current_room_id();
-    if (room_key != s_tracked_room_key) {
+    if (savestate_jump || room_key != s_tracked_room_key) {
+        int had_tracked_room = (s_tracked_room_key != 0xFFFFFFFFu);
         reset_wide_spawn_locks();
         s_tracked_room_key = room_key;
+        s_reseed_cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
+        s_reseed_cam_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8));
+        s_reseed_mode = had_tracked_room ? RESEED_FULL_VIEWPORT : RESEED_ACTIVE_ONLY;
+    }
+    /* While paused ($051E == 0x07) or blanked (!(g_ppumask & 0x08)), preserve locks
+     * without running viewport unlock checks or OAM telemetry. */
+    if (!kirby_is_in_active_room()) {
+        return;
     }
 
     /* Promove spawns nativos pendentes somente se efetivamente ativos em slot 0x09..0x11 */
@@ -369,6 +543,12 @@ void kirby_wide_actors_report_telemetry(void) {
            (unsigned long long)s_wa_margin_sprites_left,
            (unsigned long long)s_wa_margin_sprites_right,
            (unsigned long long)(s_wa_margin_sprites_left + s_wa_margin_sprites_right));
+    printf("WideActors Spawn Telemetry: wide_spawns=%llu | native_blocked_lock=%llu | native_43_allowed=%llu | room_resets=%llu | savestate_reseeds=%llu\n",
+           (unsigned long long)s_wa_wide_spawns,
+           (unsigned long long)s_wa_native_blocked_lock,
+           (unsigned long long)s_wa_native_43_allowed,
+           (unsigned long long)s_wa_room_resets,
+           (unsigned long long)s_wa_savestate_reseeds);
 }
 
 int kirby_wide_actors_handle_culling(void) {
