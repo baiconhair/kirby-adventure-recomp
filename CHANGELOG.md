@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-12-19 (Experimental / WiP)
+
+This update brings seamless **widescreen support** to the title screen, File Select popup, startup intro, and pause menus (eliminating black sidebars outside gameplay), fixes **WideActors** enemy respawns and duplicates across room transitions, pauses, and savestate loads, improves **RecompLauncher** setup error diagnostics on Linux and Windows, and refines the **Android** interface with consistent English text and clearer saved-state slot indicators.
+
+### Added
+- **Widescreen Front-End & Pause Screens (`kirby_widescreen_renderer.c`, `kirby_room_state.h`)**: extended widescreen rendering with exact periodic star wallpapers and split backdrops on the **Title Screen**, **File Select popup**, and **Pause screens** (both ability card and cleared-stage exit menu, including left-8px unclip and solid pink lower margins), plus backdrop fill on the **"Drawing Kirby" intro**.
+- **WideActors Telemetry & Unit Tests (`kirby_wide_actors.c`, `tests/test_wide_actors_locks.c`, `Makefile`)**: added spawn lifecycle telemetry counters and the `make test-wide-actors` suite covering 8 lock-lifecycle scenarios (room-init, blanking, pause, viewport exit, slot saturation, savestate reseed, item protection, and mid-room enable).
+- **Android Savestate Slot Indicator (`kirby_android_bridge.c`, `KirbyBridge.kt`, `QuickMenuDialog.kt`)**: darkened savestate slots that already contain saved data via `nativeHasSavestate` so occupied slots stand out at a glance.
+- **Windows CI Argument & Diagnostics Check (`.github/workflows/ci-windows.yml`)**: verified `kirby-recomp.cmd` → `kirby-recomp.ps1` → `NESRecomp.exe` passes ROM paths (with spaces and apostrophes) and `--game` cleanly and emits structured failure diagnostics to `stderr`.
+
+### Fixed
+- **WideActors Spawn Lock Lifecycle & 4:3 Center Priority (`kirby_wide_actors.c`, `kirby_wide_actors.h`, `patches/patch_generated.py`)**: preserved spawn locks across room-init, blanking, pause screens, and savestate reloads; migrated the room-init hook from `label_E902` to `label_E93F`; added room-load lock reset (`label_E6AE`) and immediate native spawn lock commits (`$EA56`); grid-aligned savestate reseed snapshots so new edge columns are not swallowed; protected items, Warp Stars, switches, and bosses from speculative reseed locking; and separated active-only reseed when enabling WideActors mid-room.
+- **Room-State Detection Outside Gameplay (`kirby_room_state.h`)**: excluded pause (`$051E == 0x07`) and non-stage screens (`$0180 == 0` or `0x06`) from `kirby_is_in_active_room()` so stale `$055F` room IDs left by attract-mode demos no longer misclassify the title screen, File Select, or intro.
+- **RecompLauncher Setup Failure Diagnostics (`kirby-recomp.sh`, `kirby-recomp.ps1`)**: emitted full structured failure diagnostics (`=== Setup Step Failed ===` with step name, paths, compiler/tools, arguments, output excerpt, and log path) to `stderr` whenever any setup step fails.
+- **Windows CI MSYS2 Path Resolution (`.github/workflows/ci-windows.yml`)**: switched the PowerShell build test to use `steps.msys2.outputs.msys2-location` for `ucrt64\bin`.
+
+### Changed
+- **Android UI Translation (`KirbyActivity.kt`, `QuickMenuDialog.kt`, `TouchOverlayView.kt`)**: translated Android UI labels and dialogs to English for consistency with the rest of the project.
+- **WideActors Determinism Baseline (`test_determinism.sh`)**: updated expected WideActors checksums (`frame 5600`: `2ff78a06`, final CRC: `686E5536`, cumulative CRC: `D481B59F`) following the spawn-lock fixes (4:3, 16:9, and CleanScrolling baselines remain unchanged).
+
+---
+
 ## [0.2.4] - 2026-12-18 (Experimental / WiP)
 
 This hotfix resolves a Windows **RecompLauncher** Easy Setup failure where compilation stopped immediately (`The syntax of the command is incorrect.`), prevents setup hangs when launched from a GUI app, produces standalone Windows binaries without extra MinGW runtime DLL dependencies, and brings faster Easy Setup compilation, live progress updates, and diagnostic logging to both **Windows and Linux**.
