@@ -368,6 +368,146 @@ static int render_pause_widescreen_margins(uint32_t *out, int out_w, int out_h, 
     return 1;
 }
 
+static int render_intro_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
+    for (int sy = 0; sy < out_h; sy++) {
+        uint32_t *row_out = out + (size_t)sy * out_w;
+        for (int fb_x = 0; fb_x < native_x0; fb_x++) {
+            row_out[fb_x] = bg_color;
+        }
+        for (int fb_x = native_x0 + 256; fb_x < out_w; fb_x++) {
+            row_out[fb_x] = bg_color;
+        }
+    }
+    return 1;
+}
+
+static uint8_t s_title_tiles[30][12];
+static uint8_t s_title_pals[30][12];
+static int s_title_tables_init = 0;
+
+static void init_title_star_tables(void) {
+    if (s_title_tables_init) return;
+    s_title_tables_init = 1;
+
+    static const uint8_t k_big_star[5][5] = {
+        { 0xFF, 0xE6, 0xF6, 0xE0, 0xF0 },
+        { 0xFF, 0xE7, 0xF7, 0xE1, 0xF1 },
+        { 0xE5, 0xE8, 0xF8, 0xE2, 0xF2 },
+        { 0xF5, 0xE9, 0xF9, 0xE3, 0xF3 },
+        { 0xFF, 0xEA, 0xFA, 0xE4, 0xF4 },
+    };
+    static const uint8_t k_small_star[2][2] = {
+        { 0xEC, 0xEE },
+        { 0xED, 0xEF },
+    };
+    static const int k_big_pos[][2] = {
+        { 2, 0 }, { 7, 5 }, { 2, 11 }, { 6, 18 }, { 2, 24 },
+    };
+    static const int k_small_pos[][2] = {
+        { 9, 1 }, { 0, 6 }, { 4, 7 }, { 8, 12 }, { 0, 18 }, { 9, 25 }, { 8, 28 },
+    };
+
+    memset(s_title_tiles, 0xFF, sizeof(s_title_tiles));
+    memset(s_title_pals, 0, sizeof(s_title_pals));
+
+    for (size_t i = 0; i < sizeof(k_big_pos) / sizeof(k_big_pos[0]); i++) {
+        int cx = k_big_pos[i][0];
+        int cy = k_big_pos[i][1];
+        for (int dy = 0; dy < 5; dy++) {
+            for (int dx = 0; dx < 5; dx++) {
+                uint8_t tid = k_big_star[dy][dx];
+                if (tid == 0xFF) continue;
+                int ry = cy + dy;
+                int rx = cx + dx;
+                if (ry >= 0 && ry < 30 && rx >= 0 && rx < 12) {
+                    s_title_tiles[ry][rx] = tid;
+                    s_title_pals[ry][rx] = 0;
+                }
+            }
+        }
+    }
+
+    for (size_t i = 0; i < sizeof(k_small_pos) / sizeof(k_small_pos[0]); i++) {
+        int cx = k_small_pos[i][0];
+        int cy = k_small_pos[i][1];
+        for (int dy = 0; dy < 2; dy++) {
+            for (int dx = 0; dx < 2; dx++) {
+                int ry = cy + dy;
+                int rx = cx + dx;
+                if (ry >= 0 && ry < 30 && rx >= 0 && rx < 12) {
+                    s_title_tiles[ry][rx] = k_small_star[dy][dx];
+                    s_title_pals[ry][rx] = 2;
+                }
+            }
+        }
+    }
+}
+
+static int render_title_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    init_title_star_tables();
+
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
+    uint32_t cached_pal_colors[4][4];
+    for (int p = 0; p < 4; p++) {
+        cached_pal_colors[p][0] = bg_color;
+        cached_pal_colors[p][1] = g_nes_palette[g_ppu_pal[(p * 4 + 1) & 0x1F] & 0x3F];
+        cached_pal_colors[p][2] = g_nes_palette[g_ppu_pal[(p * 4 + 2) & 0x1F] & 0x3F];
+        cached_pal_colors[p][3] = g_nes_palette[g_ppu_pal[(p * 4 + 3) & 0x1F] & 0x3F];
+    }
+
+    int scroll_y = (int)g_ppuscroll_y;
+    for (int margin = 0; margin < 2; margin++) {
+        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
+        int x_end   = (margin == 0) ? native_x0 : out_w;
+
+        for (int fb_x = x_start; fb_x < x_end; fb_x++) {
+            int sx = fb_x - native_x0;
+            int tile_x = (sx >= 0) ? (sx >> 3) : -(((-sx) + 7) >> 3);
+            int pixel_in_tile = sx - tile_x * 8;
+            int bit = 7 - pixel_in_tile;
+            int u = (tile_x < 0)
+                ? (((tile_x % 12) + 12) % 12)
+                : ((tile_x - 32) % 12);
+
+            for (int sy = 0; sy < out_h; sy++) {
+                int wy = (sy + scroll_y) % 240;
+                int ty = wy >> 3;
+                int py = wy & 7;
+
+                uint8_t tile_id;
+                int pal_base;
+                if (tile_x == -1 && ty == 16) {
+                    /* Complete the clipped native big star at col 0..3, rows 14..18 */
+                    tile_id = 0xE5;
+                    pal_base = 0;
+                } else if (tile_x == -1 && ty == 17) {
+                    tile_id = 0xF5;
+                    pal_base = 0;
+                } else {
+                    tile_id = s_title_tiles[ty][u];
+                    pal_base = s_title_pals[ty][u];
+                }
+
+                int chr_off = chr_base + (int)tile_id * 16 + py;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                out[(size_t)sy * out_w + fb_x] = cached_pal_colors[pal_base][ci];
+            }
+        }
+    }
+
+    return 1;
+}
+
 int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             int native_x0, const uint32_t *native,
                             void *user) {
@@ -377,8 +517,16 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
 
     /* Gating conditions: strictly in-stage / hub gameplay (World 1 hub is room 0x0000) */
     if (!kirby_is_in_active_room()) {
-        if (out_w > 256 && kirby_is_paused()) {
-            return render_pause_widescreen_margins(out, out_w, out_h, native_x0);
+        if (out_w > 256) {
+            if (kirby_is_paused()) {
+                return render_pause_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_title_screen()) {
+                return render_title_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_intro_screen()) {
+                return render_intro_widescreen_margins(out, out_w, out_h, native_x0);
+            }
         }
         return 0;
     }
