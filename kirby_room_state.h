@@ -28,10 +28,11 @@ static inline int kirby_is_paused(void) {
 /* Title screen (task 0x69, Bank 30 $AA49..$AA5A) is the only screen in the ROM
  * that loads BG CHR 1KB banks $68, $69, $6A, $6B into $0044..$0047. The
  * embedded File Select popup remains inside task 0x69 with the exact same CHR
- * banks and star background. */
+ * banks and star background. Gate on $0180 == 0 && $051E == 0 rather than
+ * $055F == 0xFF because attract-mode demo leaves a stale room ID in $055F. */
 static inline int kirby_is_title_screen(void) {
     if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
-    if (g_ram[0x055F] != 0xFF) return 0;
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
     return g_ram[0x44] == 0x68 &&
            g_ram[0x45] == 0x69 &&
            g_ram[0x46] == 0x6A &&
@@ -41,10 +42,11 @@ static inline int kirby_is_title_screen(void) {
 /* Startup intro ("Drawing Kirby", task 0x68, Bank 30 $A29C..$A2AC) is the
  * only screen in the ROM that loads BG CHR 1KB banks $6E, $6F, $70, $DB into
  * $0044..$0047. Its outer canvas (cols 0..8 and 23..31) uses empty tile $BC
- * (universal backdrop g_ppu_pal[0]). */
+ * (universal backdrop g_ppu_pal[0]). Gate on $0180 == 0 && $051E == 0 because
+ * attract-mode demo leaves a stale room ID in $055F. */
 static inline int kirby_is_intro_screen(void) {
     if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
-    if (g_ram[0x055F] != 0xFF) return 0;
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
     return g_ram[0x44] == 0x6E &&
            g_ram[0x45] == 0x6F &&
            g_ram[0x46] == 0x70 &&
@@ -58,6 +60,7 @@ static inline int kirby_is_in_active_room(void) {
     if (num_screens == 0 || num_screens > 32) return 0;
     if (g_ram[0x055F] == 0xFF) return 0; /* No room loaded (title/menus/transitions) */
     if (g_ram[0x051E] == 0x07) return 0; /* Pause screen overlays active room */
+    if (g_ram[0x0180] == 0) return 0;    /* Non-stage screen (title/intro/story/menus even with stale $055F after demo) */
     return 1;
 }
 
