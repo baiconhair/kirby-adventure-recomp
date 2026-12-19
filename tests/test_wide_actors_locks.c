@@ -333,15 +333,18 @@ static void test_unaligned_cam_x_room_init_right_column(void) {
     printf("PASS: test_unaligned_cam_x_room_init_right_column\n");
 }
 
-/* Test 6: Savestate reload mid-room re-seeds normal enemies in viewport, skips bosses/triggers */
+/* Test 6: Savestate reload mid-room re-seeds normal enemies in viewport,
+ * skips bosses/triggers (0xB0..0xDF), items (is_item_entity), and switches (0x17..0x19) */
 static void test_savestate_reload_reseeds_common_not_boss(void) {
     reset_env();
-    /* Screen 0: entity 0 (normal enemy 0x01) at col=4, row=3 (wx=72, wy=56)
-     *           entity 1 (boss trigger 0xB5) at col=6, row=3 (wx=104, wy=56)
-     * Both inside viewport [0-96, 0+256+96] x [0, 184], neither in active slots. */
-    s_fake_prg[ED_PTR + 0] = 2;
-    set_entity(0, 4, 3, 0x01);
-    set_entity(1, 6, 3, 0xB5);
+    /* Screen 0: all entities at row=3 (wy=56, inside [16, 168]), none in active slots. */
+    s_fake_prg[ED_PTR + 0] = 6;
+    set_entity(0, 4, 3, 0x01); /* normal enemy -> LOCKED */
+    set_entity(1, 6, 3, 0xB5); /* boss/miniboss trigger -> NOT locked */
+    set_entity(2, 7, 3, 0x35); /* item (is_item_entity) -> NOT locked */
+    set_entity(3, 8, 3, 0x49); /* item (is_item_entity) -> NOT locked */
+    set_entity(4, 9, 3, 0xF1); /* item (is_item_entity) -> NOT locked */
+    set_entity(5, 10, 3, 0x17); /* permanent pickup/switch -> NOT locked */
 
     set_cam(0, 0);
     kirby_wide_actors_on_room_load();
@@ -354,9 +357,89 @@ static void test_savestate_reload_reseeds_common_not_boss(void) {
     g_cpu.Y = 0;
     assert(kirby_wide_actors_allow_native_spawn() == 0);
 
-    g_cpu.Y = 1;
-    assert(kirby_wide_actors_allow_native_spawn() == 1);
+    for (uint8_t id = 1; id <= 5; id++) {
+        g_cpu.Y = id;
+        assert(kirby_wide_actors_allow_native_spawn() == 1);
+    }
     printf("PASS: test_savestate_reload_reseeds_common_not_boss\n");
+}
+
+/* Test 7: Grid-aligned savestate snapshot locks last already-streamed edge columns
+ * without swallowing the brand-new incoming columns for both r < 8 and r > 8 */
+static void test_savestate_reseed_does_not_swallow_new_edge_columns(void) {
+    const int test_cam_xs[2] = { 259, 268 }; /* k=16, r=3 and r=12 (both base_x=256) */
+    for (int i = 0; i < 2; i++) {
+        int save_cam_x = test_cam_xs[i];
+        reset_env();
+        /* Screen 0: entity 2 at col 11 (wx=184, last streamed left -> LOCKED)
+         *           entity 3 at col 10 (wx=168, new incoming left -> NOT locked)
+         * Screen 1: empty
+         * Screen 2: entity 0 at col 5 (wx=600, last streamed right -> LOCKED)
+         *           entity 1 at col 6 (wx=616, new incoming right -> NOT locked) */
+        s_fake_prg[ED_PTR + 0] = 2;
+        s_fake_prg[ED_PTR + 1] = 2;
+        s_fake_prg[ED_PTR + 2] = 4;
+        set_entity(0, 11, 3, 0x01); /* wx=184 */
+        set_entity(1, 10, 3, 0x01); /* wx=168 */
+        set_entity(2, 5, 3, 0x01);  /* wx=600 */
+        set_entity(3, 6, 3, 0x01);  /* wx=616 */
+
+        set_cam(save_cam_x, 0);
+        kirby_wide_actors_on_room_load();
+        kirby_wide_actors_update(500);
+
+        /* Savestate reload at save_cam_x */
+        kirby_wide_actors_update(200);
+
+        /* Camera scrolls right to 272 before the first PRG-mapped hook runs */
+        set_cam(272, 0);
+        kirby_wide_actors_stream_wide_edge(1);
+        /* Brand-new right edge entity 3 (wx=616) MUST spawn cleanly */
+        assert(find_entity_slot(3) >= 0);
+
+        /* Already-streamed edge entities 0 (wx=184) and 2 (wx=600) MUST be locked */
+        g_ram[0x4B] = 0; g_ram[0x4C] = 0; g_cpu.Y = 0;
+        assert(kirby_wide_actors_allow_native_spawn() == 0);
+        g_ram[0x4B] = 2; g_ram[0x4C] = 0; g_cpu.Y = 2;
+        assert(kirby_wide_actors_allow_native_spawn() == 0);
+
+        /* Brand-new left edge entity 1 (wx=168) MUST NOT be locked and spawns on left scroll */
+        set_cam(255, 0);
+        kirby_wide_actors_stream_wide_edge(0);
+        assert(find_entity_slot(1) >= 0);
+    }
+    printf("PASS: test_savestate_reseed_does_not_swallow_new_edge_columns\n");
+}
+
+/* Test 8: Enabling WideActors mid-room (s_tracked_room_key == 0xFFFFFFFF) uses
+ * RESEED_ACTIVE_ONLY: locks active slot entities, leaves unspawned margin entities unlocked */
+static void test_mid_room_enable_uses_active_only_reseed(void) {
+    reset_env();
+    kirby_wide_actors_set_enabled(0);
+    set_cam(0, 0);
+    kirby_wide_actors_update(100); /* clears s_tracked_room_key to 0xFFFFFFFF */
+
+    /* Screen 0: entity 0 active in slot 0x09 (center 4:3)
+     * Screen 1: entity 1 inactive in right margin (wx=296, wy=56) */
+    s_fake_prg[ED_PTR + 0] = 1;
+    s_fake_prg[ED_PTR + 1] = 2;
+    set_entity(0, 5, 3, 0x01);
+    set_entity(1, 2, 3, 0x01);
+    g_sram[(0x6128 + 0x09) - 0x6000] = 0x00;
+    g_ram[0x0576 + 0x09] = 0x00;
+
+    kirby_wide_actors_set_enabled(1);
+    kirby_wide_actors_update(101); /* schedules RESEED_ACTIVE_ONLY */
+
+    /* Triggers reseed: entity 1 (inactive margin) must NOT be locked */
+    g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_cpu.Y = 1;
+    assert(kirby_wide_actors_allow_native_spawn() == 1);
+
+    /* Entity 0 was active during reseed, so killing it now must leave it locked */
+    kill_entity(0);
+    g_ram[0x4B] = 0; g_ram[0x4C] = 0; g_cpu.Y = 0;
+    assert(kirby_wide_actors_allow_native_spawn() == 0);
+    printf("PASS: test_mid_room_enable_uses_active_only_reseed\n");
 }
 
 int main(void) {
@@ -366,6 +449,8 @@ int main(void) {
     test_slot_saturation_fallback_and_immediate_commit_lock();
     test_unaligned_cam_x_room_init_right_column();
     test_savestate_reload_reseeds_common_not_boss();
-    printf("All 6 WideActors lock lifecycle tests PASSED.\n");
+    test_savestate_reseed_does_not_swallow_new_edge_columns();
+    test_mid_room_enable_uses_active_only_reseed();
+    printf("All 8 WideActors lock lifecycle tests PASSED.\n");
     return 0;
 }
