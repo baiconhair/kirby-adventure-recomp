@@ -153,7 +153,7 @@ else
     HEADLESS_LIBS := -lm -lpthread
 endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors
 
 all: ensure-patches $(TARGET)
 
@@ -349,6 +349,11 @@ else
 	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ) $(LIBS) -o $(CI_TARGET)
 endif
 	@echo "CI link check successful: $(CI_TARGET)"
+
+test-wide-actors: kirby_wide_actors.c tests/test_wide_actors_locks.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_wide_actors_locks.c kirby_wide_actors.c -o build/test_wide_actors_locks
+	@./build/test_wide_actors_locks
 
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
