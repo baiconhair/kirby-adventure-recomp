@@ -263,6 +263,111 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
     }
 }
 
+/* Exact 7x20 periodic star wallpaper for the Pause screen top region
+ * (tile_y 0..19, derived from decompressed Bank 28 $B30A). All tiles use
+ * BG palette 2 where index 2 ($35) is the pause pink backdrop — NOT
+ * g_ppu_pal[0], which is black ($0F). */
+static const uint8_t s_pause_star_tiles[20][7] = {
+    /* r00 */ { 0xBD, 0xBD, 0xBD, 0xBD, 0x8B, 0x9B, 0xAB },
+    /* r01 */ { 0xBD, 0xBD, 0xBD, 0xBD, 0x8C, 0x9C, 0xAC },
+    /* r02 */ { 0x8A, 0x9A, 0xAA, 0xBD, 0xBD, 0xBD, 0xBD },
+    /* r03 */ { 0x8B, 0x9B, 0xAB, 0xBD, 0xBD, 0xBD, 0xBD },
+    /* r04 */ { 0x8C, 0x9C, 0xAC, 0x8A, 0x9A, 0xAA, 0xBD },
+    /* r05 */ { 0xBD, 0xBD, 0xBD, 0x8B, 0x9B, 0xAB, 0xBD },
+    /* r06 */ { 0xBD, 0xBD, 0xBD, 0x8C, 0x9C, 0xAC, 0xBD },
+    /* r07 */ { 0xBD, 0xBD, 0xBD, 0xBD, 0xBD, 0xBD, 0xBD },
+    /* r08 */ { 0xBD, 0x8A, 0x9A, 0xAA, 0xBD, 0xBD, 0xBD },
+    /* r09 */ { 0xBD, 0x8B, 0x9B, 0xAB, 0xBD, 0xBD, 0xBD },
+    /* r10 */ { 0xAA, 0x8C, 0x9C, 0xAC, 0xBD, 0x8A, 0x9A },
+    /* r11 */ { 0xAB, 0xBD, 0xBD, 0xBD, 0xBD, 0x8B, 0x9B },
+    /* r12 */ { 0xAC, 0xBD, 0xBD, 0xBD, 0xBD, 0x8C, 0x9C },
+    /* r13 */ { 0xBD, 0xBD, 0x8A, 0x9A, 0xAA, 0xBD, 0xBD },
+    /* r14 */ { 0xBD, 0xBD, 0x8B, 0x9B, 0xAB, 0xBD, 0xBD },
+    /* r15 */ { 0xBD, 0xBD, 0x8C, 0x9C, 0xAC, 0xBD, 0xBD },
+    /* r16 */ { 0xBD, 0xBD, 0xBD, 0xBD, 0xBD, 0xBD, 0xBD },
+    /* r17 */ { 0x8A, 0x9A, 0xAA, 0xBD, 0xBD, 0xBD, 0xBD },
+    /* r18 */ { 0x8B, 0x9B, 0xAB, 0xBD, 0xBD, 0xBD, 0xBD },
+    /* r19 */ { 0x8C, 0x9C, 0xAC, 0xBD, 0xBD, 0xBD, 0xBD },
+};
+
+static int render_pause_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
+    uint32_t colors[4][4];
+    for (int p = 0; p < 4; p++) {
+        colors[p][0] = bg_color;
+        colors[p][1] = g_nes_palette[g_ppu_pal[(p * 4 + 1) & 0x1F] & 0x3F];
+        colors[p][2] = g_nes_palette[g_ppu_pal[(p * 4 + 2) & 0x1F] & 0x3F];
+        colors[p][3] = g_nes_palette[g_ppu_pal[(p * 4 + 3) & 0x1F] & 0x3F];
+    }
+    uint32_t pink_color = colors[2][2];
+
+    int clip_over = (!(g_ppumask & 0x02)) ? 8 : 0;
+    int top_h = (out_h < 160) ? out_h : 160;
+
+    /* Top region (sy = 0..159): continuous 7x20 star wallpaper + left-8px unclip */
+    for (int sy = 0; sy < top_h; sy++) {
+        int ty = sy >> 3;
+        int py = sy & 7;
+        uint32_t *row_out = out + (size_t)sy * out_w;
+
+        for (int fb_x = 0; fb_x < out_w; fb_x++) {
+            int in_left_margin  = (fb_x < native_x0);
+            int in_right_margin = (fb_x >= native_x0 + 256);
+            int in_clip_band    = (clip_over > 0 && fb_x >= native_x0 && fb_x < native_x0 + clip_over);
+            if (!in_left_margin && !in_right_margin && !in_clip_band) continue;
+
+            int sx = fb_x - native_x0;
+            int tile_x = (sx >= 0) ? (sx >> 3) : -(((-sx) + 7) >> 3);
+            int pixel_in_tile = sx - tile_x * 8;
+            int bit = 7 - pixel_in_tile;
+
+            uint8_t tile_id;
+            int pal_base;
+            if (in_clip_band) {
+                tile_id = g_ppu_nt[ty * 32 + 0];
+                uint8_t attr = g_ppu_nt[0x3C0 + (ty >> 2) * 8 + 0];
+                int sub_y = (ty >> 1) & 1;
+                pal_base = (attr >> (sub_y * 4)) & 0x03;
+            } else {
+                int u = ((tile_x % 7) + 7) % 7;
+                tile_id = s_pause_star_tiles[ty][u];
+                pal_base = 2;
+            }
+
+            int chr_off = chr_base + (int)tile_id * 16 + py;
+            uint8_t lo = chr[chr_off];
+            uint8_t hi = chr[chr_off + 8];
+            int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+            row_out[fb_x] = colors[pal_base][ci];
+        }
+    }
+
+    /* Bottom region (sy = 160..239): solid pink margins (both pause variants) */
+    for (int sy = top_h; sy < out_h; sy++) {
+        uint32_t *row_out = out + (size_t)sy * out_w;
+        for (int fb_x = 0; fb_x < native_x0; fb_x++) {
+            row_out[fb_x] = pink_color;
+        }
+        for (int fb_x = native_x0 + 256; fb_x < out_w; fb_x++) {
+            row_out[fb_x] = pink_color;
+        }
+        for (int fb_x = native_x0; fb_x < native_x0 + clip_over; fb_x++) {
+            if (fb_x >= 0 && fb_x < out_w && row_out[fb_x] == bg_color) {
+                row_out[fb_x] = pink_color;
+            }
+        }
+    }
+
+    return 1;
+}
+
 int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             int native_x0, const uint32_t *native,
                             void *user) {
@@ -271,7 +376,12 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     if (out_w <= 256 && !s_clean_scrolling_enabled) return 0;
 
     /* Gating conditions: strictly in-stage / hub gameplay (World 1 hub is room 0x0000) */
-    if (!kirby_is_in_active_room()) return 0;
+    if (!kirby_is_in_active_room()) {
+        if (out_w > 256 && kirby_is_paused()) {
+            return render_pause_widescreen_margins(out, out_w, out_h, native_x0);
+        }
+        return 0;
+    }
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
 
     /* 1. Stock 256x240 frame is already rendered directly into out at native_x0 */
