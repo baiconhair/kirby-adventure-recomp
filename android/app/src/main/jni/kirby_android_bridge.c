@@ -482,6 +482,20 @@ Java_org_nesrecomp_kirby_KirbyBridge_nativeGetCoyoteTime(JNIEnv *env, jclass cla
 }
 
 JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeHasSavestate(JNIEnv *env, jclass clazz, jint slot) {
+    (void)env; (void)clazz;
+    if (slot < 1 || slot > 4) return JNI_FALSE;
+    char path[512];
+    runner_savestate_slot_path((int)slot, path, sizeof(path));
+    FILE *f = fopen(path, "rb");
+    if (!f) return JNI_FALSE;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fclose(f);
+    return (sz > 0) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeSavestate(JNIEnv *env, jclass clazz, jint slot, jboolean isSave) {
     (void)env; (void)clazz;
     if (slot < 1 || slot > 4) return JNI_FALSE;

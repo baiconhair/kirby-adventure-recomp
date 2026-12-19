@@ -43,6 +43,7 @@ class QuickMenuDialog(
     private var stereoSfxWidth = KirbyBridge.nativeGetStereoSfxWidth()
     private var filterCarouselPage = 0 // 0 = Texture Filtering, 1 = Stereo SFX, 2 = Stereo SFX Width
     private var currentSlot = 1
+    private val slotHasData = BooleanArray(4)
     private var shouldUnpauseOnDismiss = true
 
     private val dp = context.resources.displayMetrics.density
@@ -346,6 +347,7 @@ class QuickMenuDialog(
             slotButtons.add(btnSlot)
             slotGroup.addView(btnSlot)
         }
+        refreshSlotData()
         updateSlotButtons()
         saveRow.addView(slotGroup)
 
@@ -914,13 +916,30 @@ class QuickMenuDialog(
         updateSlotButtons()
     }
 
+    private fun refreshSlotData() {
+        for (i in 1..4) {
+            slotHasData[i - 1] = KirbyBridge.nativeHasSavestate(i)
+        }
+    }
+
     private fun updateSlotButtons() {
         for (i in 1..4) {
             val btn = slotButtons[i - 1]
+            val hasData = slotHasData[i - 1]
             if (i == currentSlot) {
                 btn.setTextColor(Color.WHITE)
                 btn.background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#EC4899"))
+                    setColor(Color.parseColor(if (hasData) "#9D174D" else "#EC4899"))
+                    if (hasData) {
+                        setStroke((1f * dp).toInt(), Color.parseColor("#F472B6"))
+                    }
+                    cornerRadius = 8f * dp
+                }
+            } else if (hasData) {
+                btn.setTextColor(Color.parseColor("#F3F4F6"))
+                btn.background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#CC0A0A0A"))
+                    setStroke((1f * dp).toInt(), Color.parseColor("#44FFFFFF"))
                     cornerRadius = 8f * dp
                 }
             } else {

@@ -55,6 +55,7 @@ object KirbyBridge {
     @JvmStatic external fun nativeGetJumpBuffer(): Int
     @JvmStatic external fun nativeSetCoyoteTime(frames: Int)
     @JvmStatic external fun nativeGetCoyoteTime(): Int
+    @JvmStatic external fun nativeHasSavestate(slot: Int): Boolean
     @JvmStatic external fun nativeSavestate(slot: Int, isSave: Boolean): Boolean
     @JvmStatic external fun nativeImportSrm(srmPath: String): Boolean
     @JvmStatic external fun nativeFlushSram()
