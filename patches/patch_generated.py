@@ -261,25 +261,60 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
     new_parts.append(content[pos:])
     content = "".join(new_parts)
 
-    # 7. Room init at label_E902
-    room_init_pattern = (
+    # 7. Migrate legacy room-init hook from label_E902 -> label_E93F (after native 4:3 loop)
+    legacy_e902_pattern = (
         r"(label_E902:;\n[ \t]*/\*\s*\$E902:\s*85\s*\*/\s*nes_instruction_boundary\(0xE902,\s*3\);\s*nes_write\(0x00,\s*g_cpu\.A\);)"
+        r"\n    if \(g_wide_actors_enabled\) \{\n        kirby_wide_actors_hook_room_init\(\);\n    \}"
+    )
+    content, n_removed = re.subn(legacy_e902_pattern, r"\1", content)
+    if n_removed:
+        stats["room_init_removed"] += n_removed
+
+    room_init_e93f_pattern = (
+        r"(label_E93F:;\n)"
+        r"([ \t]*/\*\s*\$E93F:\s*20\s*\*/\s*nes_instruction_boundary\(0xE93F,\s*6\);)"
     )
     pos = 0
     new_parts = []
-    for m in re.finditer(room_init_pattern, content):
+    for m in re.finditer(room_init_e93f_pattern, content):
         new_parts.append(content[pos:m.start()])
-        after = content[m.end():m.end() + 100]
+        after = content[m.end(1):m.end(1) + 120]
         if "kirby_wide_actors_hook_room_init" not in after:
             stats["room_init_applied"] += 1
             new_parts.append(
-                f"{m.group(1)}\n"
+                f"{m.group(1)}"
                 "    if (g_wide_actors_enabled) {\n"
                 "        kirby_wide_actors_hook_room_init();\n"
-                "    }"
+                "    }\n"
+                f"{m.group(2)}"
             )
         else:
-            new_parts.append(m.group(1))
+            new_parts.append(m.group(0))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # 7b. Room-load lock reset hook at label_E6AE (before 12-row func_E8DC loop)
+    room_load_pattern = (
+        r"(label_E6AE:;\n)"
+        r"([ \t]*/\*\s*\$E6AE:\s*A9\s*\*/\s*nes_instruction_boundary\(0xE6AE,\s*2\);\s*g_cpu\.A = 0x0C;\s*FLAG_NZ\(g_cpu\.A\);)"
+    )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(room_load_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end(1):m.end(1) + 120]
+        if "kirby_wide_actors_on_room_load" not in after:
+            stats["room_load_applied"] += 1
+            new_parts.append(
+                f"{m.group(1)}"
+                "    if (g_wide_actors_enabled) {\n"
+                "        kirby_wide_actors_on_room_load();\n"
+                "    }\n"
+                f"{m.group(2)}"
+            )
+        else:
+            new_parts.append(m.group(0))
         pos = m.end()
     new_parts.append(content[pos:])
     content = "".join(new_parts)
@@ -310,6 +345,29 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
             )
         else:
             new_parts.append(m.group(0))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # 8b. Immediate native spawn commit hook right after $EA56
+    ea56_pattern = (
+        r"(/\*\s*\$EA56:\s*99\s*\*/\s*nes_instruction_boundary\(0xEA56,\s*5\);\s*nes_write\(\(0x0576 \+ g_cpu\.Y\) & 0xFFFF,\s*g_cpu\.A\);)"
+    )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(ea56_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end():m.end() + 120]
+        if "kirby_wide_actors_on_native_spawn_committed" not in after:
+            stats["ea56_applied"] += 1
+            new_parts.append(
+                f"{m.group(1)}\n"
+                "    if (g_wide_actors_enabled) {\n"
+                "        kirby_wide_actors_on_native_spawn_committed(g_cpu.A);\n"
+                "    }"
+            )
+        else:
+            new_parts.append(m.group(1))
         pos = m.end()
     new_parts.append(content[pos:])
     content = "".join(new_parts)
@@ -481,8 +539,16 @@ def verify_all_present(gen_dir: str) -> list:
         ("WideActors bank28 hub door culling (label_8162)",
          b28_text.count("sx16 < -128 - pad_px || sx16 > right_max") >= 15),
         ("WideActors streaming edge hook (label_E9B5)", "kirby_wide_actors_stream_wide_edge(" in b31_text),
-        ("WideActors room init hook (label_E902)", "kirby_wide_actors_hook_room_init();" in b31_text),
+        ("WideActors legacy label_E902 room init hook removed",
+         re.search(r"label_E902:;[^\n]*\n[^\n]*\$E902[^\n]*\n\s*if \(g_wide_actors_enabled\)", b31_text) is None),
+        ("WideActors room init hook at label_E93F",
+         b31_text.count("kirby_wide_actors_hook_room_init();") >= 15
+         and re.search(r"label_E93F:;\n\s*if \(g_wide_actors_enabled\) \{\n\s*kirby_wide_actors_hook_room_init\(\);\n\s*\}", b31_text) is not None),
+        ("WideActors room load hook at label_E6AE",
+         b31_text.count("kirby_wide_actors_on_room_load();") >= 15),
         ("WideActors native spawn filter (label_E9BB)", "kirby_wide_actors_allow_native_spawn()" in b31_text),
+        ("WideActors native spawn commit hook ($EA56)",
+         b31_text.count("kirby_wide_actors_on_native_spawn_committed(g_cpu.A);") >= 10),
         ("Warp Star native dispatch 0xA043 (game.toml bank17)", "case 0xA043: func_A043_b17();" in disp_text),
         ("Warp Star native dispatch 0x859F (game.toml bank17)", "case 0x859F: func_859F_b17();" in disp_text),
         ("Spatial SFX header include", '#include "kirby_spatial_sfx.h"' in disp_text),
@@ -522,8 +588,11 @@ def main() -> int:
         "b17_85c5_applied": 0,
         "b28_8162_applied": 0,
         "stream_applied": 0,
+        "room_init_removed": 0,
         "room_init_applied": 0,
+        "room_load_applied": 0,
         "e9bb_applied": 0,
+        "ea56_applied": 0,
         "sfx_applied": 0,
         "ja_acee_applied": 0,
         "ja_cce5_applied": 0,
@@ -568,7 +637,9 @@ def main() -> int:
             f"[Patches] Applied {total_applied} hook(s) across {files_modified} bank file(s) + dispatch "
             f"(wide-actors: meta={stats['metasprites_applied']}, goto={stats['tail_gotos_applied']}, "
             f"cull={stats['cull_d9c8_applied']}+{stats['cull_d9dx_applied']}, b17={stats['b17_85c5_applied']}, b28={stats['b28_8162_applied']}, "
-            f"stream={stats['stream_applied']}, room={stats['room_init_applied']}, e9bb={stats['e9bb_applied']}; "
+            f"stream={stats['stream_applied']}, room_rm={stats['room_init_removed']}, "
+            f"room_e93f={stats['room_init_applied']}, room_load={stats['room_load_applied']}, "
+            f"e9bb={stats['e9bb_applied']}, ea56={stats['ea56_applied']}; "
             f"spatial-sfx={stats['sfx_applied']}; "
             f"jump-assist={stats['ja_acee_applied']}+{stats['ja_cce5_applied']}+{stats['ja_cd91_applied']})"
         )

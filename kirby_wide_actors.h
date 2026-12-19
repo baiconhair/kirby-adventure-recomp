@@ -22,7 +22,10 @@ void kirby_wide_actors_update(uint64_t frame_count);
  * Returns 1 if handled (custom culling applied), 0 to run original 6502 code. */
 int  kirby_wide_actors_handle_culling(void);
 
-/* Hook for room-init actor scanning loop (func_E8D8 / func_E8DC) */
+/* Hook for room enemy-table init (func_E684 / label_E6AE) before the 12-row room-init loop */
+void kirby_wide_actors_on_room_load(void);
+
+/* Hook for room-init actor scanning loop (func_E8D8 / func_E8DC at label_E93F) */
 void kirby_wide_actors_hook_room_init(void);
 
 /* Hook for continuous camera streaming 2nd pass (func_E945 / func_E978) */
@@ -30,6 +33,9 @@ void kirby_wide_actors_stream_wide_edge(int scrolling_right);
 
 /* Hook for native spawn filter at func_E9BB */
 int kirby_wide_actors_allow_native_spawn(void);
+
+/* Hook right after $EA56 in func_E9BB when a slot is actually committed ($0576 + Y = entity_id) */
+void kirby_wide_actors_on_native_spawn_committed(uint8_t entity_id);
 
 /* Report telemetry on OAM margin actor sprites and frames */
 void kirby_wide_actors_report_telemetry(void);
