@@ -294,6 +294,11 @@ void kirby_wide_actors_update(uint64_t frame_count) {
         return;
     }
 
+    if (g_ram[0x051E] == 0x07 && g_ram[0x055F] != 0xFF) {
+        /* Paused inside active room: freeze wide spawn locks without resetting
+         * (covers brief blanking frames while entering/exiting pause as well). */
+        return;
+    }
     if (!kirby_is_in_active_room()) {
         /* Tela em transição de porta, morte ou fora de fase: limpa travas de spawn */
         reset_wide_spawn_locks();

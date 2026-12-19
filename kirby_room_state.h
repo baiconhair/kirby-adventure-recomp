@@ -14,12 +14,50 @@ static inline uint16_t kirby_current_room_id(void) {
     return (uint16_t)g_ram[0x055E] | ((uint16_t)g_ram[0x055F] << 8);
 }
 
+/* Kirby's Adventure sets $051E = 0x07 exclusively while the Pause screen is
+ * active (Bank 28 $B164; restored from $0120 at $B116 on unpause). Both pause
+ * variants — ability card ($0180 == 0x04) and cleared-stage exit menu
+ * ($0180 == 0x00) — keep $051E == 0x07 while preserving the paused room's SRAM
+ * and ($055E, $055F) room ID. */
+static inline int kirby_is_paused(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x055F] == 0xFF) return 0;
+    return g_ram[0x051E] == 0x07;
+}
+
+/* Title screen (task 0x69, Bank 30 $AA49..$AA5A) is the only screen in the ROM
+ * that loads BG CHR 1KB banks $68, $69, $6A, $6B into $0044..$0047. The
+ * embedded File Select popup remains inside task 0x69 with the exact same CHR
+ * banks and star background. */
+static inline int kirby_is_title_screen(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x055F] != 0xFF) return 0;
+    return g_ram[0x44] == 0x68 &&
+           g_ram[0x45] == 0x69 &&
+           g_ram[0x46] == 0x6A &&
+           g_ram[0x47] == 0x6B;
+}
+
+/* Startup intro ("Drawing Kirby", task 0x68, Bank 30 $A29C..$A2AC) is the
+ * only screen in the ROM that loads BG CHR 1KB banks $6E, $6F, $70, $DB into
+ * $0044..$0047. Its outer canvas (cols 0..8 and 23..31) uses empty tile $BC
+ * (universal backdrop g_ppu_pal[0]). */
+static inline int kirby_is_intro_screen(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x055F] != 0xFF) return 0;
+    return g_ram[0x44] == 0x6E &&
+           g_ram[0x45] == 0x6F &&
+           g_ram[0x46] == 0x70 &&
+           g_ram[0x47] == 0xDB;
+}
+
 static inline int kirby_is_in_active_room(void) {
     if (mapper_get_mirroring() != 3) return 0;
     if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
     if (num_screens == 0 || num_screens > 32) return 0;
     if (g_ram[0x055F] == 0xFF) return 0; /* No room loaded (title/menus/transitions) */
+    if (g_ram[0x051E] == 0x07) return 0; /* Pause screen overlays active room */
     return 1;
 }
 
