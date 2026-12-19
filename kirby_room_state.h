@@ -28,11 +28,13 @@ static inline int kirby_is_paused(void) {
 /* Title screen (task 0x69, Bank 30 $AA49..$AA5A) is the only screen in the ROM
  * that loads BG CHR 1KB banks $68, $69, $6A, $6B into $0044..$0047. The
  * embedded File Select popup remains inside task 0x69 with the exact same CHR
- * banks and star background. Gate on $0180 == 0 && $051E == 0 rather than
- * $055F == 0xFF because attract-mode demo leaves a stale room ID in $055F. */
+ * banks and star background, switching IRQ mode $0180 to 0x06 for the split
+ * popup ($CB4C -> $FBBF). Gate on ($0180 == 0 || $0180 == 6) && $051E == 0
+ * rather than $055F == 0xFF because attract-mode demo leaves a stale room ID
+ * in $055F. */
 static inline int kirby_is_title_screen(void) {
     if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
-    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    if ((g_ram[0x0180] != 0 && g_ram[0x0180] != 6) || g_ram[0x051E] != 0) return 0;
     return g_ram[0x44] == 0x68 &&
            g_ram[0x45] == 0x69 &&
            g_ram[0x46] == 0x6A &&
@@ -60,7 +62,7 @@ static inline int kirby_is_in_active_room(void) {
     if (num_screens == 0 || num_screens > 32) return 0;
     if (g_ram[0x055F] == 0xFF) return 0; /* No room loaded (title/menus/transitions) */
     if (g_ram[0x051E] == 0x07) return 0; /* Pause screen overlays active room */
-    if (g_ram[0x0180] == 0) return 0;    /* Non-stage screen (title/intro/story/menus even with stale $055F after demo) */
+    if (g_ram[0x0180] == 0 || g_ram[0x0180] == 6) return 0; /* Non-stage screen (title/file-select/intro/story/menus even with stale $055F after demo) */
     return 1;
 }
 

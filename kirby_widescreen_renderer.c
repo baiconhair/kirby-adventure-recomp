@@ -448,7 +448,9 @@ static int render_title_widescreen_margins(uint32_t *out, int out_w, int out_h, 
     init_title_star_tables();
 
     extern int g_render_irq_fired;
+    extern int g_render_irq_scanline;
     extern uint8_t g_render_irq_ppuctrl_before;
+    extern uint8_t g_render_irq_scrolly_before;
     uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
     int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
     const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
@@ -463,7 +465,11 @@ static int render_title_widescreen_margins(uint32_t *out, int out_w, int out_h, 
         cached_pal_colors[p][3] = g_nes_palette[g_ppu_pal[(p * 4 + 3) & 0x1F] & 0x3F];
     }
 
-    int scroll_y = (int)g_ppuscroll_y;
+    int split_y = (g_render_irq_fired && g_render_irq_scanline >= 0)
+        ? (g_render_irq_scanline + 1)
+        : out_h;
+    if (split_y > out_h) split_y = out_h;
+    int scroll_y = g_render_irq_fired ? (int)g_render_irq_scrolly_before : (int)g_ppuscroll_y;
     for (int margin = 0; margin < 2; margin++) {
         int x_start = (margin == 0) ? 0 : (native_x0 + 256);
         int x_end   = (margin == 0) ? native_x0 : out_w;
@@ -477,7 +483,7 @@ static int render_title_widescreen_margins(uint32_t *out, int out_w, int out_h, 
                 ? (((tile_x % 12) + 12) % 12)
                 : ((tile_x - 32) % 12);
 
-            for (int sy = 0; sy < out_h; sy++) {
+            for (int sy = 0; sy < split_y; sy++) {
                 int wy = (sy + scroll_y) % 240;
                 int ty = wy >> 3;
                 int py = wy & 7;
@@ -501,6 +507,9 @@ static int render_title_widescreen_margins(uint32_t *out, int out_w, int out_h, 
                 uint8_t hi = chr[chr_off + 8];
                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
                 out[(size_t)sy * out_w + fb_x] = cached_pal_colors[pal_base][ci];
+            }
+            for (int sy = split_y; sy < out_h; sy++) {
+                out[(size_t)sy * out_w + fb_x] = bg_color;
             }
         }
     }
