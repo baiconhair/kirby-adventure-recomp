@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.1] - 2026-12-20 (Experimental / WiP)
+
+On **Windows**, **RecompLauncher** Easy Setup can now automatically download portable build tools (**w64devkit** and **Python 3**) when your PC doesn't already have them installed—no administrator rights, installers, or manual setup required. Players who already have compatible tools installed won't download anything extra, and both options can be toggled off directly on the setup screen.
+
+### Added
+- **Portable Windows Toolchain Options (`recomplauncher.json`, `kirby-recomp.ps1`)**: added two `os: ["windows"]`, `default: true` checkboxes under `prepare.options` (`install_w64devkit` and `install_python`) that download pinned, SHA-256–verified releases of **w64devkit 2.12.1** (`gcc` + `make`, ~66 MB) and **Python 3.12.10 embeddable** (~11 MB) into `{data}/toolchain/` only when missing locally, reusing existing system or cached installations automatically.
+- **Windows CI Portable Toolchain Validation (`.github/workflows/ci-windows.yml`)**: added manifest checks for both `prepare.options` entries, PowerShell 5.1 parser validation for `kirby-recomp.ps1`, and an end-to-end download, SHA-256, silent extraction (`7z.sfx` `-y -o`), and stdlib self-test for both portable packages on `windows-latest`.
+
+### Changed
+- **Windows Easy Setup Error Messages (`Makefile`, `kirby-recomp.ps1`)**: updated `exit_codes["3"]` in the Windows package manifest and PowerShell missing-tool diagnostics to direct users to the portable toolchain checkboxes in Easy Setup.
+- **Documentation (`README.md`)**: documented the optional portable Windows toolchain downloads and `{data}/toolchain/` layout under Easy Setup.
+
+---
+
 ## [0.3.0] - 2026-12-19 (Experimental / WiP)
 
 This update brings seamless **widescreen support** to the title screen, File Select popup, startup intro, and pause menus (eliminating black sidebars outside gameplay), fixes **WideActors** enemy respawns and duplicates across room transitions, pauses, and savestate loads, improves **RecompLauncher** setup error diagnostics on Linux and Windows, and refines the **Android** interface with consistent English text and clearer saved-state slot indicators.
