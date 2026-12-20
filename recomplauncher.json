@@ -27,7 +27,25 @@
     "program": ["kirby-recomp.sh"],
     "args": ["--prepare", "--game", "{input:game}", "--data", "{data}"],
     "label": "Recompiling Kirby's Adventure from your ROM",
-    "done": ["{data}/build/kirby_recomp"]
+    "done": ["{data}/build/kirby_recomp"],
+    "options": [
+      {
+        "id": "install_w64devkit",
+        "label": "Download portable C compiler & Make (w64devkit)",
+        "note": "Used only if gcc or make is missing. Downloads w64devkit 2.12.1 (~66 MB) into {data}/toolchain with no admin rights.",
+        "os": ["windows"],
+        "default": true,
+        "args": ["--install-w64devkit"]
+      },
+      {
+        "id": "install_python",
+        "label": "Download portable Python 3",
+        "note": "Used only if Python 3 is missing. Downloads Python 3.12.10 embeddable (~11 MB) into {data}/toolchain with no admin rights.",
+        "os": ["windows"],
+        "default": true,
+        "args": ["--install-python"]
+      }
+    ]
   },
   "start": {
     "program": ["kirby-recomp.sh"],

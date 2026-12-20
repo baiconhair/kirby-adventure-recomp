@@ -13,13 +13,29 @@ $InstallDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Mode = "start"
 $RomPath = ""
 $DataDir = if ($env:RECOMPLAUNCHER_DATA) { $env:RECOMPLAUNCHER_DATA } else { "" }
+$InstallW64DevKit = $false
+$InstallPython = $false
 $ExtraArgs = New-Object System.Collections.Generic.List[string]
+
+$W64DevKitVersion = "2.12.1"
+$W64DevKitUrl = "https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe"
+$W64DevKitSha256 = "4b83a2d99084cd47a63d7845cfcf6cb21423a2b941ef59f7b17d152d82e3333a"
+
+$PythonEmbedVersion = "3.12.10"
+$PythonEmbedUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
+$PythonEmbedSha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
 
 $i = 0
 while ($i -lt $args.Count) {
     $arg = [string]$args[$i]
     if ($arg -eq "--prepare") {
         $Mode = "prepare"
+        $i += 1
+    } elseif ($arg -eq "--install-w64devkit") {
+        $InstallW64DevKit = $true
+        $i += 1
+    } elseif ($arg -eq "--install-python") {
+        $InstallPython = $true
         $i += 1
     } elseif ($arg -eq "--game") {
         if ($i + 1 -lt $args.Count) { $RomPath = [string]$args[$i + 1] }
@@ -47,6 +63,7 @@ $DataDir = (Resolve-Path -LiteralPath $DataDir).Path
 
 $BuildDir = Join-Path $DataDir "build"
 $BinPath = Join-Path $BuildDir "kirby_recomp.exe"
+$ToolchainDir = Join-Path $DataDir "toolchain"
 $LogFile = Join-Path $DataDir "prepare.log"
 
 function Write-Log([string]$Message) {
@@ -88,6 +105,14 @@ function Get-ExtraToolDirs {
             Get-ChildItem -LiteralPath $root -Directory -Filter "Python3*" -ErrorAction SilentlyContinue |
                 Sort-Object Name -Descending |
                 ForEach-Object { $dirs.Add($_.FullName) }
+        }
+    }
+    foreach ($portable in @(
+        (Join-Path $ToolchainDir "w64devkit\bin"),
+        (Join-Path $ToolchainDir "python")
+    )) {
+        if (Test-Path -LiteralPath $portable -PathType Container) {
+            $dirs.Add($portable)
         }
     }
     return $dirs
@@ -171,6 +196,174 @@ function Get-SpaceFreeBaseTemp {
         } catch {}
     }
     return $baseTmp
+}
+
+function Move-DirectorySafe([string]$SourceDir, [string]$DestDir) {
+    if (Test-Path -LiteralPath $DestDir) {
+        Remove-Item -LiteralPath $DestDir -Recurse -Force
+    }
+    $destParent = Split-Path -Parent $DestDir
+    if ($destParent -and -not (Test-Path -LiteralPath $destParent -PathType Container)) {
+        New-Item -ItemType Directory -Force -Path $destParent | Out-Null
+    }
+    try {
+        Move-Item -LiteralPath $SourceDir -Destination $DestDir -Force
+    } catch {
+        Write-Log "Move-Item failed ($($_.Exception.Message)); falling back to recursive copy into $DestDir"
+        New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
+        Get-ChildItem -LiteralPath $SourceDir -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $DestDir -Recurse -Force
+        }
+        Remove-Item -LiteralPath $SourceDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Download-FileWithProgress(
+    [string]$Url,
+    [string]$OutPath,
+    [double]$PctStart,
+    [double]$PctEnd,
+    [string]$Label
+) {
+    $prevProgress = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue"
+    $resp = $null
+    $respStream = $null
+    $fileStream = $null
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        Write-Log "Downloading $Label from $Url -> $OutPath"
+        $req = [System.Net.HttpWebRequest]::Create($Url)
+        $req.AllowAutoRedirect = $true
+        $req.Timeout = 30000
+        $req.ReadWriteTimeout = 60000
+        $req.UserAgent = "KirbyAdventureRecomp-Setup/1.0"
+        $resp = $req.GetResponse()
+        $totalBytes = [int64]$resp.ContentLength
+        $respStream = $resp.GetResponseStream()
+        $fileStream = [System.IO.File]::Create($OutPath)
+
+        $buffer = New-Object byte[] 65536
+        $downloaded = [int64]0
+        $lastReported = -1.0
+        while ($true) {
+            $read = $respStream.Read($buffer, 0, $buffer.Length)
+            if ($read -le 0) { break }
+            $fileStream.Write($buffer, 0, $read)
+            $downloaded += $read
+            if ($totalBytes -gt 0) {
+                $ratio = [Math]::Min([double]$downloaded / [double]$totalBytes, 1.0)
+                if (($ratio - $lastReported) -ge 0.05 -or $ratio -ge 1.0) {
+                    $lastReported = $ratio
+                    $pct = ($PctStart + ($PctEnd - $PctStart) * $ratio).ToString("F2", [System.Globalization.CultureInfo]::InvariantCulture)
+                    $mbDone = ($downloaded / 1MB).ToString("F1", [System.Globalization.CultureInfo]::InvariantCulture)
+                    $mbTot = ($totalBytes / 1MB).ToString("F1", [System.Globalization.CultureInfo]::InvariantCulture)
+                    Write-ProgressLine $pct "Downloading $Label ($mbDone / $mbTot MB)..."
+                }
+            }
+        }
+        $fileStream.Flush()
+        if ($totalBytes -gt 0 -and $downloaded -ne $totalBytes) {
+            throw "Incomplete download for ${Label}: got $downloaded bytes, expected $totalBytes bytes."
+        }
+        Write-Log "Downloaded $Label ($downloaded bytes)"
+    } finally {
+        if ($fileStream) { $fileStream.Dispose() }
+        if ($respStream) { $respStream.Dispose() }
+        if ($resp) { $resp.Close() }
+        $ProgressPreference = $prevProgress
+    }
+}
+
+function Assert-FileSha256([string]$FilePath, [string]$ExpectedSha256, [string]$Label) {
+    $actual = (Get-FileHash -LiteralPath $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $expected = $ExpectedSha256.ToLowerInvariant()
+    Write-Log "SHA256($Label): actual=$actual expected=$expected"
+    if ($actual -ne $expected) {
+        throw "SHA-256 verification failed for $Label (expected $expected, got $actual)."
+    }
+}
+
+function Install-PortableW64DevKit {
+    $destDir = Join-Path $ToolchainDir "w64devkit"
+    $baseTmp = Get-SpaceFreeBaseTemp
+    $tmpRoot = Join-Path $baseTmp ("kirby-w64devkit-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+    $archivePath = Join-Path $tmpRoot "w64devkit-x64-$W64DevKitVersion.7z.exe"
+    $extractDir = Join-Path $tmpRoot "ext"
+    New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+    try {
+        Write-ProgressLine "0.06" "Downloading portable w64devkit $W64DevKitVersion (~66 MB)..."
+        Download-FileWithProgress $W64DevKitUrl $archivePath 0.06 0.16 "w64devkit $W64DevKitVersion"
+        Write-ProgressLine "0.17" "Verifying w64devkit checksum..."
+        Assert-FileSha256 $archivePath $W64DevKitSha256 "w64devkit $W64DevKitVersion"
+
+        Write-ProgressLine "0.18" "Extracting w64devkit into data/toolchain..."
+        Write-Log "Extracting $archivePath -> $extractDir"
+        $proc = Start-Process -FilePath $archivePath -ArgumentList @("-y", "-o$extractDir") -Wait -PassThru
+        if ($proc.ExitCode -ne 0) {
+            throw "w64devkit extractor exited with code $($proc.ExitCode)."
+        }
+
+        $extractedRoot = Join-Path $extractDir "w64devkit"
+        if (-not (Test-Path -LiteralPath (Join-Path $extractedRoot "bin\gcc.exe") -PathType Leaf)) {
+            if (Test-Path -LiteralPath (Join-Path $extractDir "bin\gcc.exe") -PathType Leaf) {
+                $extractedRoot = $extractDir
+            } else {
+                throw "w64devkit extraction did not produce bin\gcc.exe."
+            }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $extractedRoot "bin\make.exe") -PathType Leaf)) {
+            throw "w64devkit extraction did not produce bin\make.exe."
+        }
+
+        Move-DirectorySafe $extractedRoot $destDir
+        Write-Log "Installed portable w64devkit $W64DevKitVersion at $destDir"
+    } catch {
+        if (Test-Path -LiteralPath $archivePath) {
+            Remove-Item -LiteralPath $archivePath -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    } finally {
+        if (Test-Path -LiteralPath $tmpRoot) {
+            Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Install-PortablePython {
+    $destDir = Join-Path $ToolchainDir "python"
+    $baseTmp = Get-SpaceFreeBaseTemp
+    $tmpRoot = Join-Path $baseTmp ("kirby-python-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+    $archivePath = Join-Path $tmpRoot "python-$PythonEmbedVersion-embed-amd64.zip"
+    $extractDir = Join-Path $tmpRoot "ext"
+    New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+    try {
+        Write-ProgressLine "0.20" "Downloading portable Python $PythonEmbedVersion (~11 MB)..."
+        Download-FileWithProgress $PythonEmbedUrl $archivePath 0.20 0.23 "Python $PythonEmbedVersion"
+        Write-ProgressLine "0.24" "Verifying Python checksum..."
+        Assert-FileSha256 $archivePath $PythonEmbedSha256 "Python $PythonEmbedVersion"
+
+        Write-ProgressLine "0.25" "Extracting Python into data/toolchain..."
+        Write-Log "Extracting $archivePath -> $extractDir"
+        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
+
+        $pyExe = Join-Path $extractDir "python.exe"
+        if (-not (Test-WorkingPython $pyExe)) {
+            throw "Extracted portable Python failed self-test ($pyExe)."
+        }
+
+        Move-DirectorySafe $extractDir $destDir
+        Write-Log "Installed portable Python $PythonEmbedVersion at $destDir"
+    } catch {
+        if (Test-Path -LiteralPath $archivePath) {
+            Remove-Item -LiteralPath $archivePath -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    } finally {
+        if (Test-Path -LiteralPath $tmpRoot) {
+            Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 function Split-OutputLines($Record) {
@@ -268,21 +461,7 @@ if ($Mode -eq "prepare") {
     $ExtraDirs = Get-ExtraToolDirs
 
     $PythonBin = Find-WorkingPython $ExtraDirs
-    if (-not $PythonBin) {
-        $msg = "Error: Python 3 was not found in PATH. Install Python 3 or MSYS2 (mingw-w64-ucrt-x86_64-python)."
-        Write-Log $msg
-        [Console]::Error.WriteLine($msg)
-        exit 3
-    }
-
     $MakeBin = Find-Tool @("mingw32-make", "make") $ExtraDirs
-    if (-not $MakeBin) {
-        $msg = "Error: GNU Make (mingw32-make or make) was not found in PATH. Install MSYS2 MinGW-w64 or w64devkit."
-        Write-Log $msg
-        [Console]::Error.WriteLine($msg)
-        exit 3
-    }
-
     $CcBin = $null
     if ($env:CC) {
         $CcBin = Find-Tool @($env:CC) $ExtraDirs
@@ -290,8 +469,56 @@ if ($Mode -eq "prepare") {
     if (-not $CcBin) {
         $CcBin = Find-Tool @("gcc", "x86_64-w64-mingw32-gcc", "clang") $ExtraDirs
     }
+
+    if ((-not $CcBin -or -not $MakeBin) -and $InstallW64DevKit) {
+        try {
+            Install-PortableW64DevKit
+        } catch {
+            $msg = "Error installing portable w64devkit: $($_.Exception.Message)"
+            Write-Log $msg
+            [Console]::Error.WriteLine($msg)
+            [Console]::Error.WriteLine("Full log: $LogFile")
+            exit 1
+        }
+        $ExtraDirs = Get-ExtraToolDirs
+        if (-not $MakeBin) {
+            $MakeBin = Find-Tool @("mingw32-make", "make") $ExtraDirs
+        }
+        if (-not $CcBin) {
+            $CcBin = Find-Tool @("gcc", "x86_64-w64-mingw32-gcc", "clang") $ExtraDirs
+        }
+    }
+
+    if (-not $PythonBin -and $InstallPython) {
+        try {
+            Install-PortablePython
+        } catch {
+            $msg = "Error installing portable Python 3: $($_.Exception.Message)"
+            Write-Log $msg
+            [Console]::Error.WriteLine($msg)
+            [Console]::Error.WriteLine("Full log: $LogFile")
+            exit 1
+        }
+        $ExtraDirs = Get-ExtraToolDirs
+        $PythonBin = Find-WorkingPython $ExtraDirs
+    }
+
+    if (-not $PythonBin) {
+        $msg = "Error: Python 3 was not found. Enable 'Download portable Python 3' in Easy Setup (or pass --install-python), or install Python 3 / MSYS2 manually."
+        Write-Log $msg
+        [Console]::Error.WriteLine($msg)
+        exit 3
+    }
+
+    if (-not $MakeBin) {
+        $msg = "Error: GNU Make (mingw32-make or make) was not found. Enable 'Download portable C compiler & Make (w64devkit)' in Easy Setup (or pass --install-w64devkit), or install MSYS2 MinGW-w64 / w64devkit manually."
+        Write-Log $msg
+        [Console]::Error.WriteLine($msg)
+        exit 3
+    }
+
     if (-not $CcBin) {
-        $msg = "Error: a C11 MinGW-w64 compiler (gcc or clang) was not found in PATH. Install MSYS2 MinGW-w64 or w64devkit."
+        $msg = "Error: a C11 MinGW-w64 compiler (gcc or clang) was not found. Enable 'Download portable C compiler & Make (w64devkit)' in Easy Setup (or pass --install-w64devkit), or install MSYS2 MinGW-w64 / w64devkit manually."
         Write-Log $msg
         [Console]::Error.WriteLine($msg)
         exit 3

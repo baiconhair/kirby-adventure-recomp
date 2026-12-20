@@ -78,6 +78,16 @@ jobs:
               assert cfg['prepare']['program'] == ['kirby-recomp.cmd']
               assert cfg['prepare']['done'] == ['{data}/build/kirby_recomp.exe']
               assert cfg['start']['program'] == ['kirby-recomp.cmd']
+              opts = {o['id']: o for o in cfg['prepare'].get('options', [])}
+              assert set(opts.keys()) == {'install_w64devkit', 'install_python'}, f'Unexpected options: {opts.keys()}'
+              assert opts['install_w64devkit']['os'] == ['windows']
+              assert opts['install_w64devkit']['default'] is True
+              assert opts['install_w64devkit']['args'] == ['--install-w64devkit']
+              assert 'license' not in opts['install_w64devkit']
+              assert opts['install_python']['os'] == ['windows']
+              assert opts['install_python']['default'] is True
+              assert opts['install_python']['args'] == ['--install-python']
+              assert 'license' not in opts['install_python']
           print('Verified Windows package zip successfully.')
           "
 
@@ -189,8 +199,58 @@ jobs:
             if ($stderr2 -match "Usage:") {
               throw "NESRecomp unexpectedly printed usage help!"
             }
+
+            # Verify kirby-recomp.ps1 parses cleanly under PowerShell 5.1.
+            $ps1Path = Join-Path $installWithApostrophe "kirby-recomp.ps1"
+            $tokens = $null
+            $parseErrors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($ps1Path, [ref]$tokens, [ref]$parseErrors)
+            if ($parseErrors -and $parseErrors.Count -gt 0) {
+              throw "PowerShell syntax error(s) in kirby-recomp.ps1: $($parseErrors | Out-String)"
+            }
           } finally {
             if (Test-Path -LiteralPath $testRoot) {
               Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+      - name: Verify portable toolchain URLs, hashes, and silent extraction
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+          $tmp = Join-Path "C:\Temp" ("kirby-tc-ci-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          try {
+            $w64Url = "https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe"
+            $w64Sha = "4b83a2d99084cd47a63d7845cfcf6cb21423a2b941ef59f7b17d152d82e3333a"
+            $w64Exe = Join-Path $tmp "w64devkit.7z.exe"
+            $w64Ext = Join-Path $tmp "w64ext"
+            New-Item -ItemType Directory -Force -Path $w64Ext | Out-Null
+            Invoke-WebRequest -Uri $w64Url -OutFile $w64Exe -UseBasicParsing
+            $gotW64 = (Get-FileHash -LiteralPath $w64Exe -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($gotW64 -ne $w64Sha) { throw "w64devkit SHA-256 mismatch: $gotW64" }
+            $p = Start-Process -FilePath $w64Exe -ArgumentList @("-y", "-o$w64Ext") -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "w64devkit SFX exited with $($p.ExitCode)" }
+            if (-not (Test-Path (Join-Path $w64Ext "w64devkit\bin\gcc.exe"))) { throw "Missing w64devkit\bin\gcc.exe" }
+            if (-not (Test-Path (Join-Path $w64Ext "w64devkit\bin\make.exe"))) { throw "Missing w64devkit\bin\make.exe" }
+            & (Join-Path $w64Ext "w64devkit\bin\gcc.exe") --version | Select-Object -First 1
+            & (Join-Path $w64Ext "w64devkit\bin\make.exe") --version | Select-Object -First 1
+
+            $pyUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
+            $pySha = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+            $pyZip = Join-Path $tmp "python-embed.zip"
+            $pyExt = Join-Path $tmp "pyext"
+            New-Item -ItemType Directory -Force -Path $pyExt | Out-Null
+            Invoke-WebRequest -Uri $pyUrl -OutFile $pyZip -UseBasicParsing
+            $gotPy = (Get-FileHash -LiteralPath $pyZip -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($gotPy -ne $pySha) { throw "Python SHA-256 mismatch: $gotPy" }
+            Expand-Archive -LiteralPath $pyZip -DestinationPath $pyExt -Force
+            & (Join-Path $pyExt "python.exe") -c "import argparse, glob, os, pathlib, re, shutil, sys; print('portable python ok:', sys.version.split()[0])"
+            if ($LASTEXITCODE -ne 0) { throw "Portable Python stdlib self-test failed" }
+          } finally {
+            if (Test-Path -LiteralPath $tmp) {
+              Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
             }
           }
