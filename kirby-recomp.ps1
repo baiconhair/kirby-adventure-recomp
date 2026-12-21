@@ -135,21 +135,28 @@ function Test-WorkingPython([string]$ExePath) {
 }
 
 function Find-WorkingPython([string[]]$ExtraDirs) {
+    $fallback = $null
     foreach ($cand in @("python3", "python")) {
         $cmd = Get-Command $cand -ErrorAction SilentlyContinue
         if ($cmd -and (Test-WorkingPython $cmd.Source)) {
-            return $cmd.Source
+            if ($cmd.Source -notmatch '\\WindowsApps\\') {
+                return $cmd.Source
+            }
+            if (-not $fallback) { $fallback = $cmd.Source }
         }
     }
     foreach ($dir in $ExtraDirs) {
         foreach ($exe in @("python3.exe", "python.exe")) {
             $p = Join-Path $dir $exe
             if (Test-WorkingPython $p) {
-                return $p
+                if ($p -notmatch '\\WindowsApps\\') {
+                    return $p
+                }
+                if (-not $fallback) { $fallback = $p }
             }
         }
     }
-    return $null
+    return $fallback
 }
 
 function Find-Tool([string[]]$Names, [string[]]$ExtraDirs) {
@@ -538,7 +545,19 @@ if ($Mode -eq "prepare") {
     ) | Select-Object -Unique
     $env:PATH = ($prependDirs -join ";") + ";" + $env:PATH
     $CcMakeName = Split-Path -Leaf $CcBin
-    $PythonMakeName = Split-Path -Leaf $PythonBin
+    $PythonMakeArg = Split-Path -Leaf $PythonBin
+    if ($PythonBin -match '\\WindowsApps\\') {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $realPy = (& $PythonBin -c "import os,sys; print(os.path.realpath(sys.executable))" 2>$null | Select-Object -First 1)
+            if ($LASTEXITCODE -eq 0 -and $realPy -and (Test-Path -LiteralPath $realPy.Trim() -PathType Leaf)) {
+                $PythonMakeArg = $realPy.Trim() -replace '\\', '/'
+            }
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+    }
 
     # Isolate Make from any inherited jobserver flags.
     $env:MAKEFLAGS = $null
@@ -627,7 +646,8 @@ if ($Mode -eq "prepare") {
             "-j$Jobs",
             "TARGET_OS=windows",
             "CC=$CcMakeName",
-            "PYTHON=$PythonMakeName",
+            "PYTHON=$PythonMakeArg",
+            "SKIP_PATCHES=1",
             "GEN_DIR=$GenMakePath",
             "OBJ_DIR=$ObjMakePath",
             "TARGET=$BinMakePath",
