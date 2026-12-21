@@ -125,7 +125,7 @@ function Test-WorkingPython([string]$ExePath) {
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $null = & $ExePath -c "import sys" 2>&1
+        $null = & $ExePath -c "import sys, pathlib; sys.exit(0 if sys.version_info >= (3, 6) else 1)" 2>&1
         return ($LASTEXITCODE -eq 0)
     } catch {
         return $false
@@ -161,18 +161,48 @@ function Find-WorkingPython([string[]]$ExtraDirs) {
     return $fallback
 }
 
-function Find-Tool([string[]]$Names, [string[]]$ExtraDirs) {
+function Test-MingwCompiler([string]$Exe) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $m = (& $Exe -dumpmachine 2>$null | Select-Object -First 1)
+        return ($LASTEXITCODE -eq 0 -and "$m" -match '^x86_64.*(mingw|windows-gnu)')
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
+function Test-GnuMake([string]$Exe) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $v = (& $Exe --version 2>$null | Select-Object -First 1)
+        return ($LASTEXITCODE -eq 0 -and "$v" -match 'GNU Make (\d+)\.' -and [int]$Matches[1] -ge 4)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+$CcValidator = { param($p) Test-MingwCompiler $p }
+$MakeValidator = { param($p) Test-GnuMake $p }
+
+function Find-Tool([string[]]$Names, [string[]]$ExtraDirs, [scriptblock]$Validate = $null) {
     foreach ($name in $Names) {
-        $cmd = Get-Command $name -ErrorAction SilentlyContinue
-        if ($cmd -and (Test-Path -LiteralPath $cmd.Source -PathType Leaf)) {
-            return $cmd.Source
+        foreach ($cmd in @(Get-Command $name -All -ErrorAction SilentlyContinue)) {
+            if ($cmd.Source -and (Test-Path -LiteralPath $cmd.Source -PathType Leaf) -and
+                (-not $Validate -or (& $Validate $cmd.Source))) {
+                return $cmd.Source
+            }
         }
     }
     foreach ($dir in $ExtraDirs) {
         foreach ($name in $Names) {
             $fileName = if ($name.EndsWith(".exe")) { $name } else { "$name.exe" }
             $p = Join-Path $dir $fileName
-            if (Test-Path -LiteralPath $p -PathType Leaf) {
+            if ((Test-Path -LiteralPath $p -PathType Leaf) -and (-not $Validate -or (& $Validate $p))) {
                 return $p
             }
         }
@@ -208,22 +238,37 @@ function Get-SpaceFreeBaseTemp {
 }
 
 function Move-DirectorySafe([string]$SourceDir, [string]$DestDir) {
-    if (Test-Path -LiteralPath $DestDir) {
-        Remove-Item -LiteralPath $DestDir -Recurse -Force
-    }
     $destParent = Split-Path -Parent $DestDir
     if ($destParent -and -not (Test-Path -LiteralPath $destParent -PathType Container)) {
         New-Item -ItemType Directory -Force -Path $destParent | Out-Null
     }
+    # Stage next to the destination (same volume) so the final swap is an atomic rename
+    # and an existing install survives a failed copy.
+    $suffix = [Guid]::NewGuid().ToString("N").Substring(0, 8)
+    $stage = "$DestDir.new-$suffix"
+    $old = "$DestDir.old-$suffix"
     try {
-        Move-Item -LiteralPath $SourceDir -Destination $DestDir -Force
+        Move-Item -LiteralPath $SourceDir -Destination $stage -Force -ErrorAction Stop
     } catch {
-        Write-Log "Move-Item failed ($($_.Exception.Message)); falling back to recursive copy into $DestDir"
-        New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
+        Write-Log "Move-Item failed ($($_.Exception.Message)); staging recursive copy into $stage"
+        New-Item -ItemType Directory -Force -Path $stage | Out-Null
         Get-ChildItem -LiteralPath $SourceDir -Force | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination $DestDir -Recurse -Force
+            Copy-Item -LiteralPath $_.FullName -Destination $stage -Recurse -Force
         }
         Remove-Item -LiteralPath $SourceDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $hadOld = Test-Path -LiteralPath $DestDir
+    if ($hadOld) {
+        Move-Item -LiteralPath $DestDir -Destination $old -Force -ErrorAction Stop
+    }
+    try {
+        Move-Item -LiteralPath $stage -Destination $DestDir -Force -ErrorAction Stop
+    } catch {
+        if ($hadOld) { Move-Item -LiteralPath $old -Destination $DestDir -Force -ErrorAction SilentlyContinue }
+        throw
+    }
+    if ($hadOld) {
+        Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -470,14 +515,15 @@ if ($Mode -eq "prepare") {
     $ExtraDirs = Get-ExtraToolDirs
 
     $PythonBin = Find-WorkingPython $ExtraDirs
-    $MakeBin = Find-Tool @("mingw32-make", "make") $ExtraDirs
+    $MakeBin = Find-Tool @("mingw32-make", "make") $ExtraDirs $MakeValidator
     $CcBin = $null
     if ($env:CC) {
-        $CcBin = Find-Tool @($env:CC) $ExtraDirs
+        $CcBin = Find-Tool @($env:CC) $ExtraDirs $CcValidator
     }
     if (-not $CcBin) {
-        $CcBin = Find-Tool @("gcc", "x86_64-w64-mingw32-gcc", "clang") $ExtraDirs
+        $CcBin = Find-Tool @("gcc", "x86_64-w64-mingw32-gcc", "clang") $ExtraDirs $CcValidator
     }
+    $W64Installed = $false
 
     if ((-not $CcBin -or -not $MakeBin) -and $InstallW64DevKit) {
         try {
@@ -490,11 +536,26 @@ if ($Mode -eq "prepare") {
             exit 1
         }
         $ExtraDirs = Get-ExtraToolDirs
+        $W64Installed = $true
         if (-not $MakeBin) {
-            $MakeBin = Find-Tool @("mingw32-make", "make") $ExtraDirs
+            $MakeBin = Find-Tool @("mingw32-make", "make") $ExtraDirs $MakeValidator
         }
         if (-not $CcBin) {
-            $CcBin = Find-Tool @("gcc", "x86_64-w64-mingw32-gcc", "clang") $ExtraDirs
+            $CcBin = Find-Tool @("gcc", "x86_64-w64-mingw32-gcc", "clang") $ExtraDirs $CcValidator
+        }
+    }
+
+    # Never mix portable w64devkit with system tools: if either tool comes from w64devkit
+    # (or it was just installed), use its gcc.exe and mingw32-make.exe together.
+    $W64Bin = Join-Path $ToolchainDir "w64devkit\bin"
+    $W64Gcc = Join-Path $W64Bin "gcc.exe"
+    $W64Make = Join-Path $W64Bin "mingw32-make.exe"
+    if ((Test-Path -LiteralPath $W64Gcc -PathType Leaf) -and (Test-Path -LiteralPath $W64Make -PathType Leaf)) {
+        $usesW64 = ($CcBin -and $CcBin.StartsWith($W64Bin, [StringComparison]::OrdinalIgnoreCase)) -or
+                   ($MakeBin -and $MakeBin.StartsWith($W64Bin, [StringComparison]::OrdinalIgnoreCase))
+        if ($W64Installed -or $usesW64) {
+            $CcBin = $W64Gcc
+            $MakeBin = $W64Make
         }
     }
 
@@ -537,8 +598,8 @@ if ($Mode -eq "prepare") {
     Write-Log "MakeBin=$MakeBin"
     Write-Log "CcBin=$CcBin"
 
-    # Prepend verified tool directories to PATH (Python first to beat WindowsApps stub,
-    # compiler/make next so MinGW runtime DLLs and binutils are always resolved) and pass
+    # Prepend verified tool directories to PATH (compiler/make first so MinGW runtime DLLs
+    # and binutils are always resolved; Python is pinned by full path below if shadowed) and pass
     # bare executable names to Make to avoid backslash/space quoting issues.
     $prependDirs = @(
         (Split-Path -Parent $CcBin),
@@ -561,6 +622,15 @@ if ($Mode -eq "prepare") {
         }
     }
 
+    # If a bare python name would resolve to a different executable than $PythonBin
+    # (e.g. shadowed by a python.exe in the compiler/make dir), pass the full path.
+    if ($PythonMakeArg -notmatch '/') {
+        $resolvedPy = (Get-Command $PythonMakeArg -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+        if (-not $resolvedPy -or ($resolvedPy -ine $PythonBin)) {
+            $PythonMakeArg = $PythonBin -replace '\\', '/'
+        }
+    }
+
     # Isolate Make from any inherited jobserver flags.
     $env:MAKEFLAGS = $null
     $env:MFLAGS = $null
@@ -580,7 +650,7 @@ if ($Mode -eq "prepare") {
     $env:TEMP = $WorkTmp
     $env:TMP = $WorkTmp
 
-    if ($InstallDir -match "[\s']") {
+    if ($InstallDir -match '[\s''&()!#%$^]|[^\x20-\x7E]') {
         try {
             $WorkInstallLink = Join-Path $WorkRoot "s"
             New-Item -ItemType Junction -Path $WorkInstallLink -Target $InstallDir | Out-Null
@@ -603,7 +673,7 @@ if ($Mode -eq "prepare") {
                 "-C", $SafeInstallDir,
                 "TARGET_OS=windows",
                 "CC=$CcMakeName",
-                "PYTHON=$PythonMakeName",
+                "PYTHON=$PythonMakeArg",
                 "RECOMPILER=$RecompilerMakePath",
                 "recompiler"
             ) $null
@@ -622,7 +692,10 @@ if ($Mode -eq "prepare") {
             )
             exit 1
         }
-        $rc = Invoke-LoggedProcess "NESRecomp" $RecompilerBin @($RomPath, "--game", $GameToml) $WorkBuildDir
+        # Copy the ROM to a clean ASCII path so Unicode/spaces/quotes never break ANSI fopen.
+        $SafeRom = Join-Path $WorkRoot "input.nes"
+        Copy-Item -LiteralPath $RomPath -Destination $SafeRom -Force
+        $rc = Invoke-LoggedProcess "NESRecomp" $RecompilerBin @($SafeRom, "--game", $GameToml) $WorkBuildDir
         if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc }) }
 
         Write-ProgressLine "0.50" "Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
@@ -707,6 +780,11 @@ if ($Mode -eq "prepare") {
             Copy-Item -LiteralPath $BuiltDll -Destination $DstDll -Force
         } elseif (Test-Path -LiteralPath $FallbackDll -PathType Leaf) {
             Copy-Item -LiteralPath $FallbackDll -Destination $DstDll -Force
+        } else {
+            $msg = "Error: SDL2.dll was not found (looked in $BuiltDll and $FallbackDll). See $LogFile"
+            Write-Log $msg
+            [Console]::Error.WriteLine($msg)
+            exit 1
         }
     } finally {
         # Delete the NTFS junction directly BEFORE recursive cleanup so PowerShell 5.1

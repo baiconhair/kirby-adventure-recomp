@@ -138,6 +138,7 @@ if [ "$MODE" = "prepare" ]; then
         echo "Error: ROM file not found: ${ROM_PATH:-<none>}" >&2
         exit 2
     fi
+    ROM_PATH="$(cd "$(dirname "$ROM_PATH")" && pwd)/$(basename "$ROM_PATH")"
     log_line "ROM_PATH=$ROM_PATH"
 
     for tool in make python3; do
@@ -160,6 +161,11 @@ if [ "$MODE" = "prepare" ]; then
             exit 3
         fi
     fi
+    if ! command -v "${CC_BIN%% *}" >/dev/null 2>&1; then
+        log_line "Error: C compiler '$CC_BIN' was not found in PATH."
+        echo "Error: C compiler '$CC_BIN' was not found in PATH." >&2
+        exit 3
+    fi
     log_line "CC_BIN=$CC_BIN"
 
     unset MAKEFLAGS MFLAGS || true
@@ -178,8 +184,34 @@ if [ "$MODE" = "prepare" ]; then
     export TMP="$WORK_LINK/tmp"
     export TEMP="$WORK_LINK/tmp"
 
+    # Fast probe: compile+link against the same SDL2 library the Makefile uses (-l:libSDL2-2.0.so.0).
+    printf 'int main(void){return 0;}\n' > "$WORK_LINK/probe.c"
+    if ! $CC_BIN "$WORK_LINK/probe.c" -o "$WORK_LINK/probe" -lm -lpthread >"$WORK_LINK/probe.log" 2>&1; then
+        log_line "Error: C compiler '$CC_BIN' cannot compile and link a trivial program."
+        cat "$WORK_LINK/probe.log" >> "$LOG_FILE" 2>/dev/null || true
+        echo "Error: C compiler '$CC_BIN' cannot compile and link a trivial program. See $LOG_FILE" >&2
+        exit 3
+    fi
+    if ! $CC_BIN "$WORK_LINK/probe.c" -o "$WORK_LINK/probe" -l:libSDL2-2.0.so.0 -lm -lpthread >"$WORK_LINK/probe.log" 2>&1; then
+        log_line "Error: SDL2 runtime library (libSDL2-2.0.so.0) was not found by the linker."
+        cat "$WORK_LINK/probe.log" >> "$LOG_FILE" 2>/dev/null || true
+        echo "Error: SDL2 runtime library libSDL2-2.0.so.0 not found. Install it: apt install libsdl2-2.0-0 | dnf install SDL2 | pacman -S sdl2" >&2
+        exit 3
+    fi
+
     RECOMPILER_BIN="$INSTALL_DIR/nesrecomp/NESRecomp"
-    if [ ! -x "$RECOMPILER_BIN" ]; then
+    RECOMPILER_USABLE=0
+    if [ -x "$RECOMPILER_BIN" ]; then
+        # No-args run prints usage and exits 1; 126/127/>=128 means unusable (arch/glibc mismatch, signal).
+        RECOMPILER_RC=0
+        "$RECOMPILER_BIN" >/dev/null 2>&1 || RECOMPILER_RC=$?
+        if [ "$RECOMPILER_RC" -lt 126 ]; then
+            RECOMPILER_USABLE=1
+        else
+            log_line "Prebuilt NESRecomp is unusable (exit $RECOMPILER_RC); building locally."
+        fi
+    fi
+    if [ "$RECOMPILER_USABLE" -ne 1 ]; then
         emit_progress "0.15" "Building NESRecomp static recompiler..."
         RECOMPILER_BIN="$SAFE_BUILD/NESRecomp"
         run_logged "Build NESRecomp" make -C "$INSTALL_DIR" CC="$CC_BIN" RECOMPILER="$RECOMPILER_BIN" recompiler
@@ -221,6 +253,7 @@ if [ "$MODE" = "prepare" ]; then
         set +e
         make -C "$INSTALL_DIR" -j"$JOBS" \
             CC="$CC_BIN" \
+            SKIP_PATCHES=1 \
             GEN_OPT_FLAGS="-O1" \
             GEN_DIR="$SAFE_BUILD/generated" \
             OBJ_DIR="$SAFE_BUILD/obj" \
