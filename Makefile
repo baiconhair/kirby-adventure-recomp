@@ -173,11 +173,11 @@ generate: $(RECOMPILER)
 	@echo "Regenerating generated/ from $(ROM)..."
 	@rm -rf generated
 	@"$(RECOMPILER)" "$(ROM)" --game game.toml
-	@$(MAKE) TARGET_OS=$(TARGET_OS) GEN_DIR=generated PYTHON=$(PYTHON) apply-patches
+	@$(MAKE) TARGET_OS=$(TARGET_OS) GEN_DIR=generated PYTHON="$(PYTHON)" apply-patches
 
 apply-patches:
 ifeq ($(TARGET_OS),windows)
-	@$(PYTHON) patches/patch_generated.py "--dir=$(GEN_DIR)"
+	@"$(PYTHON)" patches/patch_generated.py "--dir=$(GEN_DIR)"
 else
 	@./apply_patches.sh "--dir=$(GEN_DIR)"
 endif
@@ -188,7 +188,7 @@ ensure-patches:
 ifeq ($(SKIP_PATCHES),1)
 	@:
 else ifeq ($(TARGET_OS),windows)
-	@$(PYTHON) patches/patch_generated.py --quiet "--dir=$(GEN_DIR)"
+	@"$(PYTHON)" patches/patch_generated.py --quiet "--dir=$(GEN_DIR)"
 else
 	@./apply_patches.sh --quiet "--dir=$(GEN_DIR)"
 endif
@@ -320,7 +320,7 @@ package-windows: $(RECOMPILER)
 	@cp -a nesrecomp/runner/external/SDL2/include "$(WIN_PACKAGE_STAGE)/nesrecomp/runner/external/SDL2/"
 	@cp nesrecomp/runner/external/SDL2/lib/x64/SDL2.lib nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll "$(WIN_PACKAGE_STAGE)/nesrecomp/runner/external/SDL2/lib/x64/"
 	@cp nesrecomp/recompiler/src/*.c nesrecomp/recompiler/src/*.h "$(WIN_PACKAGE_STAGE)/nesrecomp/recompiler/src/"
-	@$(PYTHON) -c "import json, pathlib, zipfile; cfg = json.loads(pathlib.Path('recomplauncher.json').read_text(encoding='utf-8')); cfg['prepare']['program'] = ['kirby-recomp.cmd']; cfg['prepare']['done'] = ['{data}/build/kirby_recomp.exe']; cfg['start']['program'] = ['kirby-recomp.cmd']; cfg['exit_codes']['3'] = 'Missing required Windows build tools (MinGW-w64 gcc/clang, mingw32-make/make, or python3). Enable the portable toolchain options in Easy Setup to download them into {data}/toolchain.'; pathlib.Path('$(WIN_PACKAGE_STAGE)/recomplauncher.json').write_text(json.dumps(cfg, indent=2) + '\n', encoding='utf-8'); stage = pathlib.Path('$(WIN_PACKAGE_STAGE)'); out = pathlib.Path('build/$(WIN_PACKAGE_NAME).zip'); out.parent.mkdir(parents=True, exist_ok=True); zf = zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED); [zf.write(p, p.relative_to(stage.parent)) for p in sorted(stage.rglob('*')) if p.is_file()]; zf.close()"
+	@"$(PYTHON)" -c "import json, pathlib, zipfile; cfg = json.loads(pathlib.Path('recomplauncher.json').read_text(encoding='utf-8')); cfg['prepare']['program'] = ['kirby-recomp.cmd']; cfg['prepare']['done'] = ['{data}/build/kirby_recomp.exe']; cfg['start']['program'] = ['kirby-recomp.cmd']; cfg['exit_codes']['3'] = 'Missing required Windows build tools (MinGW-w64 gcc/clang, mingw32-make/make, or python3). Enable the portable toolchain options in Easy Setup to download them into {data}/toolchain.'; pathlib.Path('$(WIN_PACKAGE_STAGE)/recomplauncher.json').write_text(json.dumps(cfg, indent=2) + '\n', encoding='utf-8'); stage = pathlib.Path('$(WIN_PACKAGE_STAGE)'); out = pathlib.Path('build/$(WIN_PACKAGE_NAME).zip'); out.parent.mkdir(parents=True, exist_ok=True); zf = zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED); [zf.write(p, p.relative_to(stage.parent)) for p in sorted(stage.rglob('*')) if p.is_file()]; zf.close()"
 	@echo "Created portable RecompLauncher package: build/$(WIN_PACKAGE_NAME).zip"
 
 CI_STUB_OBJ := $(OBJ_DIR)/tests/ci_generated_stub.o

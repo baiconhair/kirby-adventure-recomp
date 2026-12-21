@@ -137,12 +137,14 @@ function Test-WorkingPython([string]$ExePath) {
 function Find-WorkingPython([string[]]$ExtraDirs) {
     $fallback = $null
     foreach ($cand in @("python3", "python")) {
-        $cmd = Get-Command $cand -ErrorAction SilentlyContinue
-        if ($cmd -and (Test-WorkingPython $cmd.Source)) {
-            if ($cmd.Source -notmatch '\\WindowsApps\\') {
-                return $cmd.Source
+        $cmds = Get-Command $cand -All -ErrorAction SilentlyContinue
+        foreach ($cmd in $cmds) {
+            if ($cmd -and $cmd.Source -and (Test-WorkingPython $cmd.Source)) {
+                if ($cmd.Source -notmatch '\\WindowsApps\\') {
+                    return $cmd.Source
+                }
+                if (-not $fallback) { $fallback = $cmd.Source }
             }
-            if (-not $fallback) { $fallback = $cmd.Source }
         }
     }
     foreach ($dir in $ExtraDirs) {
