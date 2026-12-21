@@ -259,7 +259,7 @@ jobs:
             Assert-Eq (Test-Path (Join-Path $dst "new.txt")) $true "Move-DirectorySafe new file present"
             Assert-Eq (Test-Path (Join-Path $dst "old.txt")) $false "Move-DirectorySafe old file replaced"
             Assert-Eq (Test-Path $src) $false "Move-DirectorySafe source removed"
-            Assert-Eq (@(Get-ChildItem -LiteralPath $root -Filter "dst.*").Count) 0 "Move-DirectorySafe no staging leftovers"
+            Assert-Eq (@(Get-ChildItem -LiteralPath $root).Count) 1 "Move-DirectorySafe only dst remains (no staging leftovers)"
           } finally {
             Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
           }
