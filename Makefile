@@ -5,6 +5,10 @@ else
 endif
 MKDIR_P = mkdir -p "$(1)"
 
+# mingw32-make sets $(SHELL) to a full path when sh.exe is found in PATH,
+# and leaves it as bare "sh.exe" (or cmd.exe) when falling back to cmd.exe.
+WIN_POSIX_SHELL := $(if $(filter %/sh %/sh.exe %/bash %/bash.exe,$(subst \,/,$(SHELL))),1,0)
+
 ifeq ($(TARGET_OS),windows)
     ifeq ($(OS),Windows_NT)
         ifeq ($(origin CC),default)
@@ -186,7 +190,6 @@ SKIP_PATCHES ?= 0
 
 ensure-patches:
 ifeq ($(SKIP_PATCHES),1)
-	@:
 else ifeq ($(TARGET_OS),windows)
 	@"$(PYTHON)" patches/patch_generated.py --quiet "--dir=$(GEN_DIR)"
 else
@@ -201,7 +204,11 @@ $(TARGET): $(ALL_OBJS)
 ifeq ($(TARGET_OS),windows)
 	$(if $(wildcard $(patsubst %/,%,$(OBJ_DIR))),$(file >$(OBJ_DIR)/link.rsp,$(ALL_OBJS)))
 	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) @$(OBJ_DIR)/link.rsp $(LIBS) -o $@
+ifeq ($(WIN_POSIX_SHELL),1)
 	@cp -f nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll "$(dir $@)SDL2.dll"
+else
+	@"$(PYTHON)" -c "import shutil; shutil.copy2('nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll', '$(dir $@)SDL2.dll')"
+endif
 else
 	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(ALL_OBJS) $(LIBS) -o $@
 endif
@@ -331,7 +338,11 @@ ifeq ($(TARGET_OS),windows)
 OBJ_DIRS := $(sort $(dir $(ALL_OBJS) $(HEADLESS_OBJS) $(CI_STUB_OBJ)))
 
 $(OBJ_DIR)/.dirs_ready:
+ifeq ($(WIN_POSIX_SHELL),1)
 	@mkdir -p $(OBJ_DIRS) && echo ok > $@
+else
+	@"$(PYTHON)" -c "import pathlib,sys; [pathlib.Path(d).mkdir(parents=True, exist_ok=True) for d in sys.argv[2:]]; pathlib.Path(sys.argv[1]).write_text('ok')" $@ $(OBJ_DIRS)
+endif
 
 $(ALL_OBJS) $(HEADLESS_OBJS) $(CI_STUB_OBJ): | $(OBJ_DIR)/.dirs_ready
 endif
@@ -348,7 +359,11 @@ ci-link-check: $(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ)
 ifeq ($(TARGET_OS),windows)
 	$(if $(wildcard $(patsubst %/,%,$(OBJ_DIR))),$(file >$(OBJ_DIR)/ci_link.rsp,$(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ)))
 	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) @$(OBJ_DIR)/ci_link.rsp $(LIBS) -o $(CI_TARGET)
+ifeq ($(WIN_POSIX_SHELL),1)
 	@cp -f nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll "$(dir $(CI_TARGET))SDL2.dll"
+else
+	@"$(PYTHON)" -c "import shutil; shutil.copy2('nesrecomp/runner/external/SDL2/lib/x64/SDL2.dll', '$(dir $(CI_TARGET))SDL2.dll')"
+endif
 else
 	@$(CC) $(LTO_FLAGS) $(PGO_FLAGS) $(RUNNER_OBJS) $(CI_GAME_OBJS) $(CI_STUB_OBJ) $(LIBS) -o $(CI_TARGET)
 endif
