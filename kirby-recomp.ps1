@@ -165,8 +165,9 @@ function Test-MingwCompiler([string]$Exe) {
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $m = (& $Exe -dumpmachine 2>$null | Select-Object -First 1)
-        return ($LASTEXITCODE -eq 0 -and "$m" -match '^x86_64.*(mingw|windows-gnu)')
+        $out = @(& $Exe -dumpmachine 2>$null)
+        $m = if ($out.Count -gt 0) { [string]$out[0] } else { "" }
+        return ($LASTEXITCODE -eq 0 -and $m -match '^x86_64.*(mingw|windows-gnu)')
     } catch {
         return $false
     } finally {
@@ -178,8 +179,9 @@ function Test-GnuMake([string]$Exe) {
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $v = (& $Exe --version 2>$null | Select-Object -First 1)
-        return ($LASTEXITCODE -eq 0 -and "$v" -match 'GNU Make (\d+)\.' -and [int]$Matches[1] -ge 4)
+        $out = @(& $Exe --version 2>$null)
+        $v = if ($out.Count -gt 0) { [string]$out[0] } else { "" }
+        return ($LASTEXITCODE -eq 0 -and $v -match 'GNU Make (\d+)\.' -and [int]$Matches[1] -ge 4)
     } catch {
         return $false
     } finally {
@@ -613,7 +615,8 @@ if ($Mode -eq "prepare") {
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
-            $realPy = (& $PythonBin -c "import os,sys; print(os.path.realpath(sys.executable))" 2>$null | Select-Object -First 1)
+            $pyOut = @(& $PythonBin -c "import os,sys; print(os.path.realpath(sys.executable))" 2>$null)
+            $realPy = if ($pyOut.Count -gt 0) { [string]$pyOut[0] } else { "" }
             if ($LASTEXITCODE -eq 0 -and $realPy -and (Test-Path -LiteralPath $realPy.Trim() -PathType Leaf)) {
                 $PythonMakeArg = $realPy.Trim() -replace '\\', '/'
             }
