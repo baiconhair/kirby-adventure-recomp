@@ -214,6 +214,65 @@ jobs:
             }
           }
 
+      - name: Smoke-test kirby-recomp.ps1 helper functions under PowerShell 5.1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ucrtBin = Join-Path "${{ steps.msys2.outputs.msys2-location }}" "ucrt64\bin"
+          $env:PATH = "$ucrtBin;$env:PATH"
+          $LogFile = Join-Path $env:TEMP "ci-smoke.log"
+          $script:LogFile = $LogFile
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw "Expected Windows PowerShell 5.1, got $($PSVersionTable.PSVersion)" }
+
+          $tokens = $null; $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "kirby-recomp.ps1").Path, [ref]$tokens, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) { throw "Parse errors: $($errors | Out-String)" }
+
+          # Load only top-level function definitions (no top-level script code runs).
+          $funcs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)
+          foreach ($f in $funcs) { Invoke-Expression $f.Extent.Text }
+
+          function Assert-Eq($actual, $expected, $what) {
+            if ($actual -ne $expected) { throw "FAIL: $what (expected $expected, got $actual)" }
+            Write-Host "ok: $what"
+          }
+
+          $py = Join-Path $ucrtBin "python.exe"
+          $gcc = Join-Path $ucrtBin "gcc.exe"
+          $make = Join-Path $ucrtBin "mingw32-make.exe"
+          $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
+
+          Assert-Eq (Test-WorkingPython $py) $true "Test-WorkingPython real python"
+          Assert-Eq (Test-WorkingPython "C:\does\not\exist\python.exe") $false "Test-WorkingPython missing path"
+          Assert-Eq (Test-MingwCompiler $gcc) $true "Test-MingwCompiler gcc"
+          Assert-Eq (Test-MingwCompiler $cmdExe) $false "Test-MingwCompiler cmd.exe"
+          Assert-Eq (Test-GnuMake $make) $true "Test-GnuMake mingw32-make"
+          Assert-Eq (Test-GnuMake $cmdExe) $false "Test-GnuMake cmd.exe"
+
+          $root = Join-Path $env:TEMP ("kirby-move-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+          try {
+            $src = Join-Path $root "src"; $dst = Join-Path $root "dst"
+            New-Item -ItemType Directory -Force -Path $src, $dst | Out-Null
+            Set-Content -LiteralPath (Join-Path $dst "old.txt") -Value "old"
+            Set-Content -LiteralPath (Join-Path $src "new.txt") -Value "new"
+            Move-DirectorySafe $src $dst
+            Assert-Eq (Test-Path (Join-Path $dst "new.txt")) $true "Move-DirectorySafe new file present"
+            Assert-Eq (Test-Path (Join-Path $dst "old.txt")) $false "Move-DirectorySafe old file replaced"
+            Assert-Eq (Test-Path $src) $false "Move-DirectorySafe source removed"
+            Assert-Eq (@(Get-ChildItem -LiteralPath $root -Filter "dst.*").Count) 0 "Move-DirectorySafe no staging leftovers"
+          } finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Verify Make under sh.exe never invokes Python (WIN_POSIX_SHELL=1)
+        run: |
+          set -e
+          args="TARGET_OS=windows SKIP_PATCHES=1 PYTHON=nonexistent_python_must_not_run.exe OBJ_DIR=build/obj_posix"
+          mingw32-make -n $args build/obj_posix/.dirs_ready | grep -q 'mkdir -p'
+          mingw32-make $args ensure-patches
+          mingw32-make -j$(nproc) $args ci-link-check
+          test -f build/obj_posix/SDL2.dll
+
       - name: Verify portable toolchain URLs, hashes, and silent extraction
         shell: powershell
         run: |
