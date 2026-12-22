@@ -5,7 +5,7 @@
 **A native C11 static recompilation of *Kirby's Adventure (USA)* for Linux x86_64, Windows x64, and Android**, built on the [NESRecomp](https://github.com/baiconhair/nesrecomp) framework.
 
 [![Platform](https://img.shields.io/badge/Platform-Linux%20x64%20%7C%20Windows%20x64%20%7C%20Android-2ea44f?style=for-the-badge)](https://github.com/baiconhair/kirby-adventure-recomp)
-[![Performance](https://img.shields.io/badge/Performance-1%2C139%2B%20FPS%20SDL%20%7C%201%2C376%2B%20Headless-00b8d4?style=for-the-badge)](BENCHMARK_BASELINE.md)
+[![Performance](https://img.shields.io/badge/Performance-860%20FPS%20SDL%204%3A3%20%7C%201%2C900%20FPS%20Headless-00b8d4?style=for-the-badge)](BENCHMARK_BASELINE.md)
 [![RecompLauncher](https://img.shields.io/badge/RecompLauncher-Ready-7c4dff?style=for-the-badge)](recomplauncher.json)
 [![Status](https://img.shields.io/badge/Status-Experimental%20%2F%20WiP-f59e0b?style=for-the-badge)](#)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0-blue?style=for-the-badge)](LICENSE)
@@ -67,7 +67,7 @@
 
 - **Native Execution (No CPU Emulation)**: All 6502 code is statically recompiled into 102 split C11 bank translation units with partitioned per-bank dispatch tables.
 - **Accurate MMC3 Support**: Custom `$D805` trampoline (`TRAMP_MMC3_REGION`), runtime bank switching, `$C0BE` `absorb_jsr_ret`, and Bank 17 indirect continuations.
-- **High Performance**: **1,139.1 FPS (SDL)** / **1,376.3 FPS (Headless)** uncapped (**4.81×** over initial baseline), with selective LTO, optional Fast APU audio batching, and 2-stage PGO (`make pgo`).
+- **High Performance**: **1,900.0 FPS (Headless minimal)** / **859.8 FPS (SDL Present 4:3)** / **749.3 FPS (SDL Present 16:9)** uncapped (**6.64×** headless, **3.01×** SDL 4:3 over initial baseline), with selective LTO, optional Fast APU audio batching, and 2-stage PGO (`make pgo`).
 - **Multi-Platform**:
   - **Linux x86_64** with SDL2 rendering/audio and automatic gamepad support (Xbox, PlayStation, Switch, generic USB).
   - **Windows x64 (MinGW-w64, Experimental)** with bundled SDL2 libraries (`kirby_recomp.exe` + `SDL2.dll`) and RecompLauncher wrapper (`kirby-recomp.cmd` / `kirby-recomp.ps1`).
@@ -89,13 +89,14 @@
 
 ## Performance
 
-Measured over 1,000 gameplay frames (300-frame warmup) on Linux x86_64 using `tests/inputs/vv_gameplay.inp` (full breakdown in [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md)):
+Measured over 1,000 gameplay frames (300-frame warmup, median of 3 hermetic runs) on Linux x86_64 (`i5-7200U`, GCC 15.2.0, `-O2 -flto=auto`) using `tests/inputs/vv_gameplay.inp` (full breakdown and methodology notes in [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md)):
 
-| Build / Stage | Avg FPS | Frame Time | Speedup vs. Baseline |
+| Build / Mode | Median FPS | Frame Time | Speedup vs. Baseline |
 | :--- | :---: | :---: | :---: |
-| Initial Baseline | 286.0 FPS | 3.496 ms | 1.00× |
-| **Current — SDL2 (`kirby_recomp`)** | **1,139.1 FPS** | **0.878 ms** | **3.98×** |
-| **Current — Headless (`kirby_recomp_headless`)** | **1,376.3 FPS** | **0.727 ms** | **4.81×** |
+| Initial Baseline (Stage 1) | 286.0 FPS | 3.496 ms | 1.00× |
+| **Headless Minimal (`kirby_recomp_headless`)** | **1,900.0 FPS** | **0.526 ms** | **6.64×** |
+| **SDL Present 4:3 (`--benchmark-sdl`, `offscreen/opengl`)** | **859.8 FPS** | **1.163 ms** | **3.01×** |
+| **SDL Present 16:9 (`--benchmark-sdl --widescreen`)** | **749.3 FPS** | **1.335 ms** | **2.62×** |
 
 ---
 
@@ -230,7 +231,11 @@ Run a headless smoke test (600 frames):
 
 Run an uncapped performance benchmark (1,000 frames after 300-frame warmup):
 ```bash
-./kirby_recomp_headless "Kirby's Adventure (USA).nes" --benchmark 1000 --benchmark-warmup 300 --input tests/inputs/vv_gameplay.inp
+# Minimal PPU simulation (headless)
+./kirby_recomp_headless "Kirby's Adventure (USA).nes" --benchmark 1000 --benchmark-warmup 300 --input tests/inputs/vv_gameplay.inp --benchmark-breakdown
+
+# Real SDL2 video presentation (VSync off, audio disabled)
+./kirby_recomp "Kirby's Adventure (USA).nes" --benchmark 1000 --benchmark-warmup 300 --benchmark-sdl --input tests/inputs/vv_gameplay.inp --benchmark-breakdown
 ```
 
 ---
