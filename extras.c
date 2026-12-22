@@ -404,8 +404,22 @@ int game_compose_zoom_frame(const uint32_t *src, uint32_t *dst, int width, int *
         return 0;
     }
 
-    /* Gating conditions: strictly in-stage / hub gameplay (World 1 hub is room 0x0000) */
-    if (!kirby_is_in_active_room()) { s_in_zoom_stage = 0; return 0; }
+    /* Gating conditions: strictly in-stage / hub gameplay (World 1 hub is room 0x0000),
+     * plus centered vertical zoom during minigame gameplay (no 48px stage HUD). */
+    if (!kirby_is_in_active_room()) {
+        s_in_zoom_stage = 0;
+        if (kirby_is_subgame_gameplay()) {
+            int center_y = kirby_is_crane_fever() ? 132 : 112;
+            int crop_y = center_y - vis_h / 2;
+            int max_crop = 240 - vis_h;
+            if (crop_y < 0) crop_y = 0;
+            if (crop_y > max_crop) crop_y = max_crop;
+            memcpy(dst, src + (size_t)crop_y * width, (size_t)width * vis_h * sizeof(uint32_t));
+            *out_present_h = vis_h;
+            return 1;
+        }
+        return 0;
+    }
     uint16_t room_id = kirby_current_room_id();
 
     /* Determine Kirby's screen Y position from OAM slots 0..3 */
