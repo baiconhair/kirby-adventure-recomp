@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-12-22 (Experimental / WiP)
+
+This update adds optional **underwater sprite translucency** so Kirby and submerged characters blend naturally beneath water surfaces, brings **widescreen** and **vertical zoom** support to the Story screen and all three minigames (**Crane Fever**, **Egg Catcher**, and **Quick Draw**, including explanation and bonus summary screens), keeps the title-screen attract demo running smoothly when **WideActors** is enabled, and makes **RecompLauncher** Easy Setup on Windows and Linux much more reliable with early ROM verification and clearer settings descriptions.
+
+### Added
+- **Underwater Sprite Translucency (`kirby_reflections.c`, `extras.c`, `nesrecomp`, Android, `recomplauncher.json`)**: added the optional `UnderwaterTranslucency` enhancement (off by default) to blend sprites beneath water surfaces, wired across `config.ini`, CLI/environment flags, **RecompLauncher**, and the **Android** QuickMenu/JNI bridge.
+- **Widescreen Story, Subgame Explanations & Minigames (`kirby_widescreen_renderer.c`, `kirby_room_state.h`, `extras.c`)**: extended widescreen rendering to the **Story screen** (all pages, including extended falling stars), subgame explanation screens, and **Crane Fever**, **Egg Catcher**, and **Quick Draw** (including *Bonus* and *No Bonus* summary screens), plus centered vertical zoom during minigame gameplay.
+- **Early ROM Verification & Linux SDL2 Hint (`kirby-recomp.sh`, `kirby-recomp.ps1`, `recomplauncher.json`)**: validated the USA PRG0 ROM dump early during Easy Setup (exit code `4`) with headerless-CRC detection hints for Rev1/Europe ROMs and improved Linux SDL2 setup guidance.
+- **SDL Benchmark Mode (`nesrecomp`, `BENCHMARK_BASELINE.md`, `benchmark_baseline.json`, `README.md`)**: added `--benchmark-sdl` with `sdl_present` breakdown, re-measured performance baselines, and synced `README.md` metrics.
+- **Hermetic Determinism Suite (`test_determinism.sh`, `extras.c`, `tests/determinism_baselines.env`, `tests/fixtures/vv_gameplay.srm`)**: rewrote the determinism suite with hermetic isolation, versioned SRAM fixture, and full V7 savestate + subsystem state hashing (`kirby_jump_assist`, `kirby_wide_actors`).
+
+### Fixed
+- **WideActors Title-Screen Attract Demo (`kirby_wide_actors.c`, `kirby_sprite_interpolator.c`, `patches/patch_generated.py`, `tests/test_wide_actors_locks.c`)**: switched WideActors to a selective demo-safe mode during the attract-mode title demo—pausing lateral enemy spawning while keeping 16-bit metasprites and Kirby projectile culling active—by splitting the metasprite render and selective culling hooks, with new unit tests covering demo suspension, savestate behavior, and bounds.
+- **Widescreen Minigame & Story Edge Cases (`kirby_widescreen_renderer.c`, `kirby_room_state.h`)**: kept the Story screen in widescreen across all pages, synchronized Quick Draw screen shake (`scroll_y >= 240`), and cleaned up a Quick Draw *No Bonus* edge artifact.
+- **Windows Easy Setup & Toolchain Reliability (`Makefile`, `kirby-recomp.ps1`, `kirby-recomp.sh`, `.github/workflows/ci-windows.yml`)**: avoided the WindowsApps `python` store alias under `w64devkit`, quoted `PYTHON` and scanned all `PATH` matches, scoped POSIX `mkdir`/`cp` to `sh.exe` shells only, avoided piping native output to `Select-Object -First 1`, validated toolchain/ROM/SDL2 prerequisites early, and expanded Windows CI checks on PowerShell 5.1.
+
+### Changed
+- **Clearer RecompLauncher Settings (`recomplauncher.json`, `README.md`, Android QuickMenu)**: simplified technical jargon in launcher descriptions and updated WideActors user-facing notices for selective demo mode.
+- **English Benchmark Documentation (`BENCHMARK_BASELINE.md`)**: translated the benchmark baseline report to English for consistency with the rest of the repository.
+
+---
+
 ## [0.3.1] - 2026-12-20 (Experimental / WiP)
 
 On **Windows**, **RecompLauncher** Easy Setup can now automatically download portable build tools (**w64devkit** and **Python 3**) when your PC doesn't already have them installed—no administrator rights, installers, or manual setup required. Players who already have compatible tools installed won't download anything extra, and both options can be toggled off directly on the setup screen.
