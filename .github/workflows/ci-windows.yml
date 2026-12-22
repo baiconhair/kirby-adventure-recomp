@@ -184,17 +184,14 @@ jobs:
             Write-Host "DUMMY-ROM STDOUT:`n$stdout2"
             Write-Host "DUMMY-ROM STDERR:`n$stderr2"
 
-            if ($proc2.ExitCode -ne 1) {
-              throw "Expected exit code 1 for invalid dummy ROM, got $($proc2.ExitCode)"
+            if ($proc2.ExitCode -ne 4) {
+              throw "Expected exit code 4 for invalid dummy ROM, got $($proc2.ExitCode)"
             }
-            if ($stderr2 -notmatch "=== Setup Step Failed ===") {
-              throw "Missing failure diagnostics header in stderr"
+            if ($stderr2 -notmatch "unsupported ROM") {
+              throw "Missing unsupported ROM message in stderr"
             }
-            if ($stderr2 -notmatch "Step: NESRecomp") {
-              throw "Missing failing step name in stderr"
-            }
-            if ($stderr2 -notmatch "\[NESRecomp\] Loading ROM:") {
-              throw "NESRecomp did not receive ROM path argument!"
+            if ($stderr2 -notmatch "CRC32 4f20b058") {
+              throw "Unsupported ROM message does not name the required CRC32"
             }
             if ($stderr2 -match "Usage:") {
               throw "NESRecomp unexpectedly printed usage help!"
