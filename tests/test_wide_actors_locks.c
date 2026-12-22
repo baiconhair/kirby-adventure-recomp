@@ -476,6 +476,114 @@ static void test_state_blob_serialization(void) {
     printf("PASS: test_state_blob_serialization\n");
 }
 
+/* Test 10: Attract-mode demo ($07F4 != 0) suspends WideActors while preserving
+ * user preference, resumes cleanly on exit, and reconciles savestate jumps. */
+static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
+    reset_env();
+    /* Screen 0: entity 0 (normal enemy, center 4:3, col=4, row=3 -> wx=72, wy=56)
+     *           entity 1 (boss trigger 0xB5, col=6, row=3 -> wx=104, wy=56)
+     * Screen 1: entity 2 (normal enemy, right margin, col=2, row=2 -> wx=296, wy=40)
+     *           entity 3 (normal enemy, right edge stream, col=5, row=2 -> wx=344, wy=40) */
+    s_fake_prg[ED_PTR + 0] = 2;
+    s_fake_prg[ED_PTR + 1] = 4;
+    set_entity(0, 4, 3, 0x01);
+    set_entity(1, 6, 3, 0xB5);
+    set_entity(2, 2, 2, 0x01);
+    set_entity(3, 5, 2, 0x01);
+
+    set_cam(0, 0);
+
+    /* 1. Normal gameplay ($07F4 == 0): WideActors fully active */
+    assert(g_ram[0x07F4] == 0);
+    assert(kirby_wide_actors_is_enabled() == 1);
+    assert(g_wide_actors_enabled == 1);
+    assert(kirby_wide_actors_get_pad_px() == 96);
+    assert(kirby_wide_actors_is_suspended_for_demo() == 0);
+
+    /* 2. Entering attract-mode demo ($07F4 = 1): WideActors suspends immediately */
+    g_ram[0x07F4] = 1;
+    kirby_wide_actors_on_room_load();
+    assert(g_wide_actors_enabled == 0);
+    assert(kirby_wide_actors_get_pad_px() == 0);
+    assert(kirby_wide_actors_is_suspended_for_demo() == 1);
+    assert(kirby_wide_actors_is_enabled() == 1); /* user preference preserved */
+
+    /* Margin hooks must NOT spawn any entities during demo */
+    g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_ram[0x11] = 0; g_ram[0x01] = 0x02;
+    kirby_wide_actors_hook_room_init();
+    assert(find_entity_slot(2) < 0);
+    kirby_wide_actors_stream_wide_edge(1);
+    assert(find_entity_slot(3) < 0);
+
+    /* Native 4:3 spawn must remain allowed */
+    g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_cpu.Y = 2;
+    assert(kirby_wide_actors_allow_native_spawn() == 1);
+    kirby_wide_actors_update(10);
+    assert(g_wide_actors_enabled == 0);
+    assert(kirby_wide_actors_is_suspended_for_demo() == 1);
+
+    /* 3. Exiting attract-mode demo ($07F4 = 0): WideActors resumes automatically */
+    g_ram[0x07F4] = 0;
+    kirby_wide_actors_update(11);
+    assert(g_wide_actors_enabled == 1);
+    assert(kirby_wide_actors_get_pad_px() == 96);
+    assert(kirby_wide_actors_is_suspended_for_demo() == 0);
+    assert(kirby_wide_actors_is_enabled() == 1);
+
+    kirby_wide_actors_on_room_load();
+    g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_ram[0x11] = 0; g_ram[0x01] = 0x02;
+    kirby_wide_actors_hook_room_init();
+    assert(find_entity_slot(2) >= 0);
+    kill_entity(2);
+    g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_cpu.Y = 2;
+    assert(kirby_wide_actors_allow_native_spawn() == 0);
+
+    /* 4. Disabling WideActors during demo stays disabled after exiting demo */
+    g_ram[0x07F4] = 1;
+    kirby_wide_actors_update(12);
+    assert(kirby_wide_actors_is_suspended_for_demo() == 1);
+    kirby_wide_actors_set_enabled(0);
+    assert(kirby_wide_actors_is_enabled() == 0);
+    assert(kirby_wide_actors_is_suspended_for_demo() == 0);
+    g_ram[0x07F4] = 0;
+    kirby_wide_actors_update(13);
+    assert(g_wide_actors_enabled == 0);
+    assert(kirby_wide_actors_get_pad_px() == 0);
+
+    /* 5. Savestate transitions crossing gameplay <-> demo */
+    kirby_wide_actors_set_enabled(1);
+    kirby_wide_actors_on_room_load();
+    /* Lock entity 2 in gameplay */
+    g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_ram[0x11] = 0; g_ram[0x01] = 0x02;
+    kirby_wide_actors_hook_room_init();
+    assert(find_entity_slot(2) >= 0);
+    kill_entity(2);
+    kirby_wide_actors_update(14);
+    g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_cpu.Y = 2;
+    assert(kirby_wide_actors_allow_native_spawn() == 0);
+
+    /* Savestate jump: gameplay (frame 14) -> attract demo (frame 120, $07F4 = 1) */
+    g_ram[0x07F4] = 1;
+    kirby_wide_actors_update(120);
+    assert(g_wide_actors_enabled == 0);
+    assert(kirby_wide_actors_is_suspended_for_demo() == 1);
+    g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_cpu.Y = 2;
+    assert(kirby_wide_actors_allow_native_spawn() == 1);
+
+    /* Savestate jump: attract demo (frame 120) -> gameplay (frame 500, $07F4 = 0) */
+    g_ram[0x07F4] = 0;
+    kirby_wide_actors_update(500);
+    assert(g_wide_actors_enabled == 1);
+    assert(kirby_wide_actors_is_suspended_for_demo() == 0);
+    /* Must schedule RESEED_FULL_VIEWPORT: common enemy 0 locked, boss trigger 1 allowed */
+    g_ram[0x4B] = 0; g_ram[0x4C] = 0;
+    g_cpu.Y = 0;
+    assert(kirby_wide_actors_allow_native_spawn() == 0);
+    g_cpu.Y = 1;
+    assert(kirby_wide_actors_allow_native_spawn() == 1);
+    printf("PASS: test_attract_demo_suspends_and_resumes_wide_actors\n");
+}
+
 int main(void) {
     test_room_init_blanking_preserves_locks();
     test_mid_room_blanking_and_pause_preserve_locks();
@@ -486,6 +594,7 @@ int main(void) {
     test_savestate_reseed_does_not_swallow_new_edge_columns();
     test_mid_room_enable_uses_active_only_reseed();
     test_state_blob_serialization();
-    printf("All 9 WideActors lock lifecycle tests PASSED.\n");
+    test_attract_demo_suspends_and_resumes_wide_actors();
+    printf("All 10 WideActors lock lifecycle tests PASSED.\n");
     return 0;
 }
