@@ -37,7 +37,8 @@ class QuickMenuDialog(
     private var isSmoothSprites = KirbyBridge.nativeGetSmoothSprites()
     private var isCleanScrolling = KirbyBridge.nativeGetCleanScrolling()
     private var isWaterReflections = KirbyBridge.nativeGetWaterReflections()
-    private var spritesCarouselPage = 0 // 0 = Smooth Sprites, 1 = Clean Scrolling, 2 = Water Reflections
+    private var isUnderwaterTranslucency = KirbyBridge.nativeGetUnderwaterTranslucency()
+    private var spritesCarouselPage = 0 // 0 = Smooth Sprites, 1 = Clean Scrolling, 2 = Water Reflections, 3 = Water Transparency
     private var isLinearFilter = KirbyBridge.nativeGetLinearFilter()
     private var isStereoSfx = KirbyBridge.nativeGetStereoSfx()
     private var stereoSfxWidth = KirbyBridge.nativeGetStereoSfxWidth()
@@ -518,7 +519,7 @@ class QuickMenuDialog(
     }
 
     private fun switchCarouselPage(step: Int) {
-        spritesCarouselPage = (spritesCarouselPage + step + 3) % 3
+        spritesCarouselPage = (spritesCarouselPage + step + 4) % 4
         updateCarouselCard()
     }
 
@@ -532,9 +533,13 @@ class QuickMenuDialog(
                 isCleanScrolling = !isCleanScrolling
                 KirbyBridge.nativeSetCleanScrolling(isCleanScrolling)
             }
-            else -> {
+            2 -> {
                 isWaterReflections = !isWaterReflections
                 KirbyBridge.nativeSetWaterReflections(isWaterReflections)
+            }
+            else -> {
+                isUnderwaterTranslucency = !isUnderwaterTranslucency
+                KirbyBridge.nativeSetUnderwaterTranslucency(isUnderwaterTranslucency)
             }
         }
         updateCarouselCard()
@@ -804,7 +809,7 @@ class QuickMenuDialog(
         when (spritesCarouselPage) {
             0 -> {
                 spritesCarousel.lblSubtitle.text = "Smooth Sprites"
-                spritesCarousel.lblDots.text = "‹ ●○○ ›"
+                spritesCarousel.lblDots.text = "‹ ●○○○ ›"
                 if (isSmoothSprites) {
                     spritesCarousel.lblValue.text = "On (Edge Fade)"
                     spritesCarousel.lblValue.setTextColor(Color.parseColor("#22D3EE")) // Cyan
@@ -815,7 +820,7 @@ class QuickMenuDialog(
             }
             1 -> {
                 spritesCarousel.lblSubtitle.text = "Clean Scrolling"
-                spritesCarousel.lblDots.text = "‹ ○●○ ›"
+                spritesCarousel.lblDots.text = "‹ ○●○○ ›"
                 if (isCleanScrolling) {
                     spritesCarousel.lblValue.text = "On (Clean Edges)"
                     spritesCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8")) // Sky Blue
@@ -824,11 +829,22 @@ class QuickMenuDialog(
                     spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
                 }
             }
-            else -> {
+            2 -> {
                 spritesCarousel.lblSubtitle.text = "Water Reflections"
-                spritesCarousel.lblDots.text = "‹ ○○● ›"
+                spritesCarousel.lblDots.text = "‹ ○○●○ ›"
                 if (isWaterReflections) {
                     spritesCarousel.lblValue.text = "On (Water + Scene)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8")) // Sky Blue
+                } else {
+                    spritesCarousel.lblValue.text = "Off (Stock NES)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            else -> {
+                spritesCarousel.lblSubtitle.text = "Water Transparency"
+                spritesCarousel.lblDots.text = "‹ ○○○● ›"
+                if (isUnderwaterTranslucency) {
+                    spritesCarousel.lblValue.text = "On (Submerged)"
                     spritesCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8")) // Sky Blue
                 } else {
                     spritesCarousel.lblValue.text = "Off (Stock NES)"

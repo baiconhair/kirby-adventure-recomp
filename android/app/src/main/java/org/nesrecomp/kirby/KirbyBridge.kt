@@ -39,6 +39,8 @@ object KirbyBridge {
     @JvmStatic external fun nativeGetSmoothSprites(): Boolean
     @JvmStatic external fun nativeSetWaterReflections(enabled: Boolean)
     @JvmStatic external fun nativeGetWaterReflections(): Boolean
+    @JvmStatic external fun nativeSetUnderwaterTranslucency(enabled: Boolean)
+    @JvmStatic external fun nativeGetUnderwaterTranslucency(): Boolean
     @JvmStatic external fun nativeSetCleanScrolling(enabled: Boolean)
     @JvmStatic external fun nativeGetCleanScrolling(): Boolean
     @JvmStatic external fun nativeSetExpandHud(enabled: Boolean)
