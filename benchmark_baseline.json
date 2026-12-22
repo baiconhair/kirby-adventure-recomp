@@ -1,61 +1,290 @@
 {
-  "timestamp": "2026-10-24T11:20:00-03:00",
+  "timestamp": "2026-12-22T17:35:46-03:00",
+  "environment": {
+    "os": "Linux x86_64 (kernel 7.0.0-48-generic)",
+    "cpu": "Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz",
+    "cores": 2,
+    "threads": 4,
+    "compiler": "gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "flags": "-O2 -std=c11 -flto=auto (selective LTO, no PGO)",
+    "build_id": "Dec 22 2026 17:34:14",
+    "isolation": "hermetic RECOMPLAUNCHER_DATA temp dir, env -i, NESRECOMP_NO_LAUNCHER=1"
+  },
   "workload": {
-    "script": "scratch/vv_gameplay.inp",
+    "script": "tests/inputs/vv_gameplay.inp",
+    "sram_fixture": "tests/fixtures/vv_gameplay.srm",
     "commands_count": 1023,
     "warmup_frames": 300,
-    "measured_frames": 1000
+    "measured_frames": 1000,
+    "runs_per_mode": 3
   },
   "benchmarks": {
-    "baseline_etapa_1": {
+    "baseline_stage_1": {
       "commit": "b9e059e",
-      "description": "Etapa 1 sanitization (open_bus fix, trace I/O disabled, audio mix early-return)",
+      "description": "Stage 1 sanitization (open_bus fix, trace I/O disabled, audio mix early-return)",
       "fps": 286.0,
       "ms_per_frame": 3.496
     },
-    "post_etapa_2": {
+    "post_stage_2": {
       "commit": "15be8b9",
-      "description": "Etapa 2 (ZP/RAM inline fast-path, MMC3 zero-copy PRG pointer windows, boundary call deduplication)",
+      "description": "Stage 2 (ZP/RAM inline fast-path, MMC3 zero-copy PRG pointer windows, boundary call deduplication)",
       "fps": 360.064,
       "ms_per_frame": 2.777,
       "speedup_vs_baseline_pct": 25.9
     },
-    "post_etapa_3": {
+    "post_stage_3": {
       "commit": "2f865cd",
-      "description": "Etapa 3 (APU IEEE-754 LUTs, sweep_mute cache, O(1) frame sequencer, headless PCM bypass, --fast-apu)",
+      "description": "Stage 3 (APU IEEE-754 LUTs, sweep_mute cache, O(1) frame sequencer, headless PCM bypass, --fast-apu)",
       "fps": 720.3,
       "ms_per_frame": 1.388,
       "speedup_vs_baseline_pct": 151.9
     },
-    "post_etapa_4": {
+    "post_stage_4": {
       "commit": "4fbc9fc",
-      "description": "Etapa 4 (MMC3 CHR epoch O(1), widescreen direct strided render, inner loop idiv elimination, s_ws_epoch, smoothstep LUT, ppu_simulate_frame_minimal)",
+      "description": "Stage 4 (MMC3 CHR epoch O(1), widescreen direct strided render, inner loop idiv elimination, s_ws_epoch, smoothstep LUT, ppu_simulate_frame_minimal)",
       "fps": 1213.124,
       "ms_per_frame": 0.824,
       "speedup_vs_baseline_pct": 324.2
     },
-    "post_etapa_5": {
+    "post_stage_5": {
       "commit": "0d57e35",
-      "description": "Etapa 5 (bank-partitioned O(1) dispatch table, selective LTO, make headless, make pgo, codegen flags --opt-coalesce-cycles / --opt-dead-flags)",
+      "description": "Stage 5 (bank-partitioned O(1) dispatch table, selective LTO, make headless, make pgo, codegen flags --opt-coalesce-cycles / --opt-dead-flags)",
       "fps_headless": 1376.285,
       "ms_per_frame_headless": 0.727,
       "fps_sdl": 1139.105,
       "ms_per_frame_sdl": 0.878,
-      "speedup_vs_baseline_pct": 381.2
+      "speedup_vs_baseline_pct": 381.2,
+      "note": "Historical fps_sdl predated --benchmark-sdl and also ran ppu_simulate_frame_minimal without SDL video init."
+    },
+    "current_master": {
+      "commit": "818f1ae",
+      "nesrecomp_commit": "61a08f5",
+      "description": "Current master re-measurement (hermetic median of 3 runs): headless minimal PPU simulation vs real --benchmark-sdl video presentation (offscreen/opengl, VSync off, audio off).",
+      "fps_headless": 1899.991,
+      "fps_headless_range": [1588.798, 1905.471],
+      "ms_per_frame_headless": 0.526318,
+      "final_frame_crc32_headless": "644b46ed",
+      "fps_sdl_present_4_3": 859.761,
+      "fps_sdl_present_4_3_range": [817.158, 987.519],
+      "ms_per_frame_sdl_present_4_3": 1.163113,
+      "final_frame_crc32_sdl_present_4_3": "c9d77f0b",
+      "sdl_video_driver": "offscreen",
+      "sdl_renderer": "opengl",
+      "dispatch_miss_count": 0,
+      "speedup_vs_baseline_pct_headless": 564.3,
+      "speedup_vs_baseline_pct_sdl_present_4_3": 200.6,
+      "delta_vs_stage_5_pct_headless": 38.1,
+      "breakdown_headless": {
+        "guest_between_callbacks_ms_per_frame": 0.450469,
+        "guest_between_callbacks_percent": 85.589,
+        "nmi_ms_per_frame": 0.068416,
+        "nmi_percent": 12.999,
+        "post_nmi_ms_per_frame": 0.000142,
+        "post_nmi_percent": 0.027,
+        "ppu_render_ms_per_frame": 0.005716,
+        "ppu_render_percent": 1.086,
+        "sprite0_predict_ms_per_frame": 0.000347,
+        "sprite0_predict_percent": 0.066,
+        "post_render_ms_per_frame": 0.0,
+        "post_render_percent": 0.0,
+        "callback_other_ms_per_frame": 0.001229,
+        "callback_other_percent": 0.233
+      },
+      "breakdown_sdl_present_4_3": {
+        "guest_between_callbacks_ms_per_frame": 0.515808,
+        "guest_between_callbacks_percent": 44.347,
+        "nmi_ms_per_frame": 0.080121,
+        "nmi_percent": 6.888,
+        "post_nmi_ms_per_frame": 0.000241,
+        "post_nmi_percent": 0.021,
+        "ppu_render_ms_per_frame": 0.418053,
+        "ppu_render_percent": 35.943,
+        "sprite0_predict_ms_per_frame": 0.000447,
+        "sprite0_predict_percent": 0.038,
+        "post_render_ms_per_frame": 0.000083,
+        "post_render_percent": 0.007,
+        "sdl_present_ms_per_frame": 0.140129,
+        "sdl_present_percent": 12.048,
+        "callback_other_ms_per_frame": 0.008233,
+        "callback_other_percent": 0.708
+      }
+    }
+  },
+  "additional_modes": {
+    "headless_fast_apu": {
+      "binary": "./kirby_recomp_headless",
+      "mode": "headless_minimal",
+      "args": ["--fast-apu", "1"],
+      "render_width": 256,
+      "fps_median": 1543.874,
+      "fps_range": [1543.639, 1905.293],
+      "ms_per_frame_median": 0.647721,
+      "final_frame_crc32": "644b46ed",
+      "dispatch_miss_count": 0,
+      "breakdown": {
+        "guest_between_callbacks_ms_per_frame": 0.55456,
+        "guest_between_callbacks_percent": 85.617,
+        "nmi_ms_per_frame": 0.083975,
+        "nmi_percent": 12.965,
+        "post_nmi_ms_per_frame": 0.000194,
+        "post_nmi_percent": 0.03,
+        "ppu_render_ms_per_frame": 0.007072,
+        "ppu_render_percent": 1.092,
+        "sprite0_predict_ms_per_frame": 0.000399,
+        "sprite0_predict_percent": 0.062,
+        "post_render_ms_per_frame": 0.0,
+        "post_render_percent": 0.0,
+        "callback_other_ms_per_frame": 0.001521,
+        "callback_other_percent": 0.235
+      }
+    },
+    "headless_force_render_4_3": {
+      "binary": "./kirby_recomp_headless",
+      "mode": "headless_force_render",
+      "env": {"NESRECOMP_FORCE_RENDER": "1"},
+      "args": ["--clean-scrolling", "0"],
+      "render_width": 256,
+      "fps_median": 1128.389,
+      "fps_range": [906.817, 1128.709],
+      "ms_per_frame_median": 0.88622,
+      "final_frame_crc32": "c9d77f0b",
+      "dispatch_miss_count": 0,
+      "breakdown": {
+        "guest_between_callbacks_ms_per_frame": 0.450977,
+        "guest_between_callbacks_percent": 50.888,
+        "nmi_ms_per_frame": 0.069793,
+        "nmi_percent": 7.875,
+        "post_nmi_ms_per_frame": 0.00017,
+        "post_nmi_percent": 0.019,
+        "ppu_render_ms_per_frame": 0.363341,
+        "ppu_render_percent": 40.999,
+        "sprite0_predict_ms_per_frame": 0.000337,
+        "sprite0_predict_percent": 0.038,
+        "post_render_ms_per_frame": 0.00005,
+        "post_render_percent": 0.006,
+        "callback_other_ms_per_frame": 0.001551,
+        "callback_other_percent": 0.175
+      }
+    },
+    "headless_force_render_16_9": {
+      "binary": "./kirby_recomp_headless",
+      "mode": "headless_force_render",
+      "env": {"NESRECOMP_FORCE_RENDER": "1"},
+      "args": ["--widescreen", "--clean-scrolling", "0"],
+      "render_width": 426,
+      "fps_median": 770.419,
+      "fps_range": [672.687, 836.02],
+      "ms_per_frame_median": 1.297995,
+      "final_frame_crc32": "7a8d7c66",
+      "dispatch_miss_count": 0,
+      "breakdown": {
+        "guest_between_callbacks_ms_per_frame": 0.520832,
+        "guest_between_callbacks_percent": 40.126,
+        "nmi_ms_per_frame": 0.080467,
+        "nmi_percent": 6.199,
+        "post_nmi_ms_per_frame": 0.000231,
+        "post_nmi_percent": 0.018,
+        "ppu_render_ms_per_frame": 0.693978,
+        "ppu_render_percent": 53.465,
+        "sprite0_predict_ms_per_frame": 0.000419,
+        "sprite0_predict_percent": 0.032,
+        "post_render_ms_per_frame": 0.000052,
+        "post_render_percent": 0.004,
+        "callback_other_ms_per_frame": 0.002016,
+        "callback_other_percent": 0.155
+      }
+    },
+    "sdl_present_16_9": {
+      "binary": "./kirby_recomp",
+      "mode": "sdl_present",
+      "sdl_video_driver": "offscreen",
+      "sdl_renderer": "opengl",
+      "env": {"NESRECOMP_TEST_HIDDEN": "1"},
+      "args": ["--benchmark-sdl", "--widescreen", "--clean-scrolling", "0"],
+      "render_width": 426,
+      "fps_median": 749.251,
+      "fps_range": [593.132, 751.432],
+      "ms_per_frame_median": 1.334667,
+      "final_frame_crc32": "7a8d7c66",
+      "dispatch_miss_count": 0,
+      "breakdown": {
+        "guest_between_callbacks_ms_per_frame": 0.451394,
+        "guest_between_callbacks_percent": 33.821,
+        "nmi_ms_per_frame": 0.070487,
+        "nmi_percent": 5.281,
+        "post_nmi_ms_per_frame": 0.000271,
+        "post_nmi_percent": 0.02,
+        "ppu_render_ms_per_frame": 0.611503,
+        "ppu_render_percent": 45.817,
+        "sprite0_predict_ms_per_frame": 0.00043,
+        "sprite0_predict_percent": 0.032,
+        "post_render_ms_per_frame": 0.000065,
+        "post_render_percent": 0.005,
+        "sdl_present_ms_per_frame": 0.192302,
+        "sdl_present_percent": 14.408,
+        "callback_other_ms_per_frame": 0.008216,
+        "callback_other_percent": 0.616
+      }
+    },
+    "sdl_present_16_9_wide_actors": {
+      "binary": "./kirby_recomp",
+      "mode": "sdl_present",
+      "sdl_video_driver": "offscreen",
+      "sdl_renderer": "opengl",
+      "env": {"NESRECOMP_TEST_HIDDEN": "1"},
+      "args": ["--benchmark-sdl", "--widescreen", "--clean-scrolling", "0", "--wide-actors", "1"],
+      "render_width": 426,
+      "fps_median": 596.048,
+      "fps_range": [580.591, 644.351],
+      "ms_per_frame_median": 1.677717,
+      "final_frame_crc32": "7a8d7c66",
+      "dispatch_miss_count": 0,
+      "breakdown": {
+        "guest_between_callbacks_ms_per_frame": 0.567244,
+        "guest_between_callbacks_percent": 33.81,
+        "nmi_ms_per_frame": 0.091687,
+        "nmi_percent": 5.465,
+        "post_nmi_ms_per_frame": 0.000785,
+        "post_nmi_percent": 0.047,
+        "ppu_render_ms_per_frame": 0.768461,
+        "ppu_render_percent": 45.804,
+        "sprite0_predict_ms_per_frame": 0.000555,
+        "sprite0_predict_percent": 0.033,
+        "post_render_ms_per_frame": 0.000078,
+        "post_render_percent": 0.005,
+        "sdl_present_ms_per_frame": 0.238799,
+        "sdl_present_percent": 14.234,
+        "callback_other_ms_per_frame": 0.010107,
+        "callback_other_percent": 0.602
+      }
     }
   },
   "determinism_signatures_5950_frames": {
     "frame_5600_framebuffer_crc32": {
       "4_3": "09e481be",
-      "16_9": "78789194",
-      "wide_actors": "fa4d5431"
+      "16_9": "ea5b17e4",
+      "wide_actors": "2ff78a06"
     },
     "simulation_state_crc": {
-      "final_frame_state_crc_4_3_and_16_9": "F5269A40",
-      "cumulative_state_crc_4_3_and_16_9": "182C58D8",
-      "wide_actors_final_state_crc": "07B09429",
-      "wide_actors_cumulative_state_crc": "E5DB50B4"
+      "final_frame_state_crc_4_3_and_16_9": "AB833336",
+      "cumulative_state_crc_4_3_and_16_9": "CB2BD85A",
+      "wide_actors_final_state_crc": "4A9FAE78",
+      "wide_actors_cumulative_state_crc": "B14E7E64",
+      "overclock_100_final_state_crc_4_3_and_16_9": "88CB59A9",
+      "overclock_100_cumulative_state_crc_4_3_and_16_9": "FE546433"
     },
-    "column_oracle_match_pct": 99.8999
+    "column_oracle": {
+      "tested_frames": 5254,
+      "tested_tiles": 3530816,
+      "matched_tiles": 3527281,
+      "mismatched_tiles": 3535,
+      "tile_match_pct": 99.8999,
+      "palette_matched_tiles": 3525880,
+      "palette_match_pct": 99.8602
+    },
+    "wide_actors_telemetry": {
+      "margin_frames": 3754,
+      "wide_spawns": 7
+    }
   }
 }
