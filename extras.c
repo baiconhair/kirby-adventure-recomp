@@ -9,6 +9,7 @@
 #include "mapper.h"
 #include "config.h"
 #include "apu.h"
+#include "savestate.h"
 #include "kirby_spatial_sfx.h"
 #include "kirby_jump_assist.h"
 #include "kirby_room_state.h"
@@ -117,69 +118,49 @@ static int s_test_determinism = 0;
 static uint32_t s_sim_state_crc = 0x811C9DC5u;
 static uint32_t s_last_sim_crc = 0;
 static uint64_t s_sim_checked_frames = 0;
-
-#include "mapper.h"
+static uint64_t s_sim_serialize_errors = 0;
+static size_t   s_sim_last_image_bytes = 0;
+static uint8_t  s_det_ss_buf[32768];
+static uint8_t  s_det_sub_buf[4096];
 
 static void determinism_check_frame(uint64_t frame_count) {
     (void)frame_count;
     if (!s_test_determinism) return;
-    
-    uint32_t ram_crc = crc32_compute((const uint8_t *)g_ram, sizeof(g_ram));
-    uint32_t sram_crc = crc32_compute((const uint8_t *)g_sram, sizeof(g_sram));
-    uint32_t nt_crc = crc32_compute((const uint8_t *)g_ppu_nt, sizeof(g_ppu_nt));
-    uint32_t pal_crc = crc32_compute((const uint8_t *)g_ppu_pal, sizeof(g_ppu_pal));
-    uint32_t oam_crc = crc32_compute((const uint8_t *)g_ppu_oam, sizeof(g_ppu_oam));
-    
-    extern uint16_t g_ppuaddr;
-    extern uint8_t g_ppuscroll_x, g_ppuscroll_y;
-    uint8_t regs[24];
-    regs[0] = g_ppuctrl;
-    regs[1] = g_ppumask;
-    regs[2] = g_ppustatus;
-    regs[3] = (uint8_t)mapper_get_mirroring();
-    regs[4] = g_cpu.A;
-    regs[5] = g_cpu.X;
-    regs[6] = g_cpu.Y;
-    regs[7] = g_cpu.S;
-    regs[8] = g_cpu.P;
-    regs[9] = g_cpu.C;
-    regs[10] = g_cpu.Z;
-    regs[11] = g_cpu.N;
-    regs[12] = g_cpu.V;
-    regs[13] = g_cpu.D;
-    regs[14] = g_cpu.I;
-    uint16_t ppu_t = runtime_get_ppu_t();
-    regs[15] = (uint8_t)(ppu_t & 0xFF);
-    regs[16] = (uint8_t)(ppu_t >> 8);
-    regs[17] = runtime_get_ppu_fine_x();
-    regs[18] = g_ppuscroll_x;
-    regs[19] = g_ppuscroll_y;
-    regs[20] = (uint8_t)(g_ppuaddr & 0xFF);
-    regs[21] = (uint8_t)(g_ppuaddr >> 8);
-    regs[22] = 0; regs[23] = 0;
-    uint32_t reg_crc = crc32_compute(regs, sizeof(regs));
 
-    MapperState ms;
-    memset(&ms, 0, sizeof(ms));
-    mapper_get_state(&ms);
-    uint32_t mapper_crc = crc32_compute((const uint8_t *)&ms, sizeof(ms));
+    size_t need = 0;
+    size_t ss_len = savestate_serialize_ex(s_det_ss_buf, sizeof(s_det_ss_buf), &need);
+    if (ss_len == 0) {
+        s_sim_serialize_errors++;
+        return;
+    }
+    s_sim_last_image_bytes = ss_len;
 
-    uint8_t apu_blob[512];
-    int apu_len = apu_get_state_blob(apu_blob, sizeof(apu_blob));
-    uint32_t apu_crc = (apu_len > 0) ? crc32_compute(apu_blob, (size_t)apu_len) : 0;
+    uint32_t frame_state_crc = crc32_compute(s_det_ss_buf, ss_len);
 
-    uint32_t frame_state_crc = ram_crc ^ (sram_crc * 3) ^ (nt_crc * 5) ^ (pal_crc * 7) ^
-                               (oam_crc * 11) ^ (reg_crc * 13) ^ (mapper_crc * 17) ^ (apu_crc * 19);
+    size_t wa_len = kirby_wide_actors_get_state_blob(s_det_sub_buf, sizeof(s_det_sub_buf));
+    if (wa_len > 0) {
+        uint32_t pair[2] = { frame_state_crc, crc32_compute(s_det_sub_buf, wa_len) };
+        frame_state_crc = crc32_compute((const uint8_t *)pair, sizeof(pair));
+    }
+
+    size_t ja_len = kirby_jump_assist_get_state_blob(s_det_sub_buf, sizeof(s_det_sub_buf));
+    if (ja_len > 0) {
+        uint32_t pair[2] = { frame_state_crc, crc32_compute(s_det_sub_buf, ja_len) };
+        frame_state_crc = crc32_compute((const uint8_t *)pair, sizeof(pair));
+    }
+
     s_last_sim_crc = frame_state_crc;
-
-    s_sim_state_crc = (s_sim_state_crc * 31) ^ frame_state_crc;
+    uint32_t acc_pair[2] = { s_sim_state_crc, frame_state_crc };
+    s_sim_state_crc = crc32_compute((const uint8_t *)acc_pair, sizeof(acc_pair));
     s_sim_checked_frames++;
 }
 
 static void determinism_summary(void) {
-    if (!s_test_determinism || s_sim_checked_frames == 0) return;
+    if (!s_test_determinism || (s_sim_checked_frames == 0 && s_sim_serialize_errors == 0)) return;
     printf("\n=== SIMULATION DETERMINISM SUMMARY ===\n");
     printf("Tested Frames:         %llu\n", (unsigned long long)s_sim_checked_frames);
+    printf("State Snapshot Bytes:  %zu\n", s_sim_last_image_bytes);
+    printf("State Snapshot Errors: %llu\n", (unsigned long long)s_sim_serialize_errors);
     printf("Final Frame State CRC: %08X\n", s_last_sim_crc);
     printf("Cumulative State CRC:  %08X\n", s_sim_state_crc);
     printf("WideActors:            %s\n", kirby_wide_actors_is_enabled() ? "ENABLED" : "DISABLED");
@@ -514,9 +495,9 @@ extern void runner_screenshot(const char *path);
 static int s_widescreen_shots = 0;
 
 void game_post_nmi(uint64_t frame_count) {
-    determinism_check_frame(frame_count);
     kirby_sprite_interpolator_update(frame_count);
     kirby_wide_actors_update(frame_count);
+    determinism_check_frame(frame_count);
     if (s_test_column_oracle) {
         kirby_column_oracle_check_frame(frame_count);
     }

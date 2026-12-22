@@ -1,6 +1,7 @@
 #ifndef KIRBY_WIDE_ACTORS_H
 #define KIRBY_WIDE_ACTORS_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -39,6 +40,10 @@ void kirby_wide_actors_on_native_spawn_committed(uint8_t entity_id);
 
 /* Report telemetry on OAM margin actor sprites and frames */
 void kirby_wide_actors_report_telemetry(void);
+
+/* Serialize deterministic internal WideActors state for determinism hashing.
+ * Returns 0 when WideActors is disabled or buffer is too small. */
+size_t kirby_wide_actors_get_state_blob(uint8_t *buf, size_t cap);
 
 #ifdef __cplusplus
 }

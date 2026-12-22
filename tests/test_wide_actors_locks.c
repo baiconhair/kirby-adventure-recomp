@@ -442,6 +442,40 @@ static void test_mid_room_enable_uses_active_only_reseed(void) {
     printf("PASS: test_mid_room_enable_uses_active_only_reseed\n");
 }
 
+/* Test 9: WideActors state blob serialization for determinism hashing */
+static void test_state_blob_serialization(void) {
+    reset_env();
+    uint8_t buf_a[4096];
+    uint8_t buf_b[4096];
+
+    kirby_wide_actors_set_enabled(0);
+    assert(kirby_wide_actors_get_state_blob(buf_a, sizeof(buf_a)) == 0);
+
+    kirby_wide_actors_set_enabled(1);
+    assert(kirby_wide_actors_get_state_blob(buf_a, 16) == 0);
+
+    size_t len_a = kirby_wide_actors_get_state_blob(buf_a, sizeof(buf_a));
+    size_t len_b = kirby_wide_actors_get_state_blob(buf_b, sizeof(buf_b));
+    assert(len_a > 0 && len_a == len_b);
+    assert(memcmp(buf_a, buf_b, len_a) == 0);
+
+    /* Mutating a wide-view lock must change the serialized state blob */
+    set_cam(0, 0);
+    s_fake_prg[ED_PTR + 0] = 1;
+    set_entity(0, 5, 3, 0x01);
+    g_ram[0x4B] = 0; g_ram[0x4C] = 0; g_cpu.Y = 0;
+    assert(kirby_wide_actors_allow_native_spawn() == 1);
+    g_sram[(0x6128 + 0x09) - 0x6000] = 0x00;
+    g_ram[0x0576 + 0x09] = 0x00;
+    kirby_wide_actors_on_native_spawn_committed(0);
+    kirby_wide_actors_update(10);
+
+    size_t len_c = kirby_wide_actors_get_state_blob(buf_b, sizeof(buf_b));
+    assert(len_c == len_a);
+    assert(memcmp(buf_a, buf_b, len_a) != 0);
+    printf("PASS: test_state_blob_serialization\n");
+}
+
 int main(void) {
     test_room_init_blanking_preserves_locks();
     test_mid_room_blanking_and_pause_preserve_locks();
@@ -451,6 +485,7 @@ int main(void) {
     test_savestate_reload_reseeds_common_not_boss();
     test_savestate_reseed_does_not_swallow_new_edge_columns();
     test_mid_room_enable_uses_active_only_reseed();
-    printf("All 8 WideActors lock lifecycle tests PASSED.\n");
+    test_state_blob_serialization();
+    printf("All 9 WideActors lock lifecycle tests PASSED.\n");
     return 0;
 }

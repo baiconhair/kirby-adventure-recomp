@@ -1,6 +1,7 @@
 #ifndef KIRBY_JUMP_ASSIST_H
 #define KIRBY_JUMP_ASSIST_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -36,6 +37,10 @@ void kirby_jump_assist_get_stats(uint32_t *jb_triggers,
                                  uint32_t *ct_frame0_triggers,
                                  uint32_t *ct_air_triggers);
 void kirby_jump_assist_reset_stats(void);
+
+/* Serialize deterministic internal JumpAssist state for determinism hashing.
+ * Returns 0 when both jump buffer and coyote time are disabled or buffer is too small. */
+size_t kirby_jump_assist_get_state_blob(uint8_t *buf, size_t cap);
 
 #ifdef __cplusplus
 }

@@ -3,6 +3,7 @@
 #include "game_extras.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern uint16_t g_rts_target;
 extern uint16_t g_rti_source;
@@ -405,4 +406,37 @@ void kirby_jump_assist_reset_stats(void) {
     s_stat_jb_triggers = 0;
     s_stat_ct_frame0_triggers = 0;
     s_stat_ct_air_triggers = 0;
+}
+
+typedef struct {
+    int32_t  live_input;
+    int32_t  jb_armed;
+    uint32_t jb_tick;
+    int32_t  ct_armed;
+    uint32_t ct_tick;
+    uint8_t  ct_jump_state;
+    uint8_t  ct_fall_state;
+    uint8_t  current_state;
+    uint8_t  pad0;
+    uint32_t kirby_tick;
+    uint64_t last_nmi_frame;
+} JumpAssistStateBlob;
+
+size_t kirby_jump_assist_get_state_blob(uint8_t *buf, size_t cap) {
+    if (s_jump_buffer_frames <= 0 && s_coyote_time_frames <= 0) return 0;
+    if (!buf || cap < sizeof(JumpAssistStateBlob)) return 0;
+    JumpAssistStateBlob blob;
+    memset(&blob, 0, sizeof(blob));
+    blob.live_input     = (int32_t)s_live_input;
+    blob.jb_armed       = (int32_t)s_jb_armed;
+    blob.jb_tick        = s_jb_tick;
+    blob.ct_armed       = (int32_t)s_ct_armed;
+    blob.ct_tick        = s_ct_tick;
+    blob.ct_jump_state  = s_ct_jump_state;
+    blob.ct_fall_state  = s_ct_fall_state;
+    blob.current_state  = s_current_state;
+    blob.kirby_tick     = s_kirby_tick;
+    blob.last_nmi_frame = s_last_nmi_frame;
+    memcpy(buf, &blob, sizeof(blob));
+    return sizeof(blob);
 }

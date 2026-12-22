@@ -551,6 +551,40 @@ void kirby_wide_actors_report_telemetry(void) {
            (unsigned long long)s_wa_savestate_reseeds);
 }
 
+typedef struct {
+    int16_t  shadow_0300_x16[64];
+    uint8_t  spawned_in_wide_view[256];
+    int16_t  spawn_wx[256];
+    int16_t  spawn_wy[256];
+    uint8_t  pending_native_valid[256];
+    int16_t  pending_native_wx[256];
+    int16_t  pending_native_wy[256];
+    uint32_t tracked_room_key;
+    int32_t  reseed_mode;
+    int32_t  reseed_cam_x;
+    int32_t  reseed_cam_y;
+} WideActorsStateBlob;
+
+size_t kirby_wide_actors_get_state_blob(uint8_t *buf, size_t cap) {
+    if (!g_wide_actors_enabled) return 0;
+    if (!buf || cap < sizeof(WideActorsStateBlob)) return 0;
+    WideActorsStateBlob blob;
+    memset(&blob, 0, sizeof(blob));
+    memcpy(blob.shadow_0300_x16, g_ws_shadow_0300_x16, sizeof(blob.shadow_0300_x16));
+    memcpy(blob.spawned_in_wide_view, s_spawned_in_wide_view, sizeof(blob.spawned_in_wide_view));
+    memcpy(blob.spawn_wx, s_spawn_wx, sizeof(blob.spawn_wx));
+    memcpy(blob.spawn_wy, s_spawn_wy, sizeof(blob.spawn_wy));
+    memcpy(blob.pending_native_valid, s_pending_native_valid, sizeof(blob.pending_native_valid));
+    memcpy(blob.pending_native_wx, s_pending_native_wx, sizeof(blob.pending_native_wx));
+    memcpy(blob.pending_native_wy, s_pending_native_wy, sizeof(blob.pending_native_wy));
+    blob.tracked_room_key = s_tracked_room_key;
+    blob.reseed_mode      = (int32_t)s_reseed_mode;
+    blob.reseed_cam_x     = (int32_t)s_reseed_cam_x;
+    blob.reseed_cam_y     = (int32_t)s_reseed_cam_y;
+    memcpy(buf, &blob, sizeof(blob));
+    return sizeof(blob);
+}
+
 int kirby_wide_actors_handle_culling(void) {
     if (!g_wide_actors_enabled) return 0;
     return 0;
