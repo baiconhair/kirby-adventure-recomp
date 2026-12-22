@@ -322,7 +322,7 @@
     {
       "id": "wide_actors",
       "label": "Wide Actors",
-      "help": "Lets enemies and objects appear in the extra widescreen areas (paused during the title-screen demo).",
+      "help": "Lets enemies and objects appear in the extra widescreen areas (enemy spawning paused during the title-screen demo).",
       "group": "Enhancements",
       "when": {
         "Display/Widescreen": "1"

@@ -750,7 +750,7 @@ class QuickMenuDialog(
                     wsCarousel.lblValue.text = "Inactive (Requires Widescreen)"
                     wsCarousel.lblValue.setTextColor(Color.parseColor("#6B7280"))
                 } else if (isWideActors) {
-                    wsCarousel.lblValue.text = "On (Stages Only — Off in Demo)"
+                    wsCarousel.lblValue.text = "On (Margin Spawning)"
                     wsCarousel.lblValue.setTextColor(Color.parseColor("#C084FC")) // Purple
                 } else {
                     wsCarousel.lblValue.text = "Off (Stock 4:3 Margins)"
