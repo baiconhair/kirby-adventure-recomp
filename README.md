@@ -207,9 +207,16 @@ Keybindings can be customized in `keybinds.ini`.
 
 ## Verification & Benchmarks
 
-Run the full determinism & widescreen verification suite (4:3 baseline, 16:9 simulation determinism, column oracle, WideActors, and CleanScrolling):
+Run the hermetic determinism & widescreen verification suite (4:3 baseline + repeatability, 16:9 Constraint 1, column oracle tiles + palette, WideActors, CleanScrolling, WaterReflections + SmoothSprites, and Overclock 100%, checking all 60 framebuffer hashes and full V7 architectural state without touching `saves/` or `config.ini`):
 ```bash
 ./test_determinism.sh
+```
+
+Run the extended matrix (adds `NESRECOMP_FORCE_RENDER=1` parity, 21:9, HUD/margin styles, JumpBuffer + CoyoteTime, and FastAPU), or update `tests/determinism_baselines.env` after intentional changes:
+```bash
+./test_determinism.sh --full
+./test_determinism.sh --full --update-baselines
+./test_determinism.sh --bin ./kirby_recomp_headless
 ```
 
 Run a headless smoke test (600 frames):
