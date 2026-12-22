@@ -199,6 +199,7 @@ static int parse_frames_str(const char *v, int default_enabled_frames) {
 
 static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out,
                                      int *expand_hud_out, int *margin_style_out, int *reflections_out,
+                                     int *underwater_translucency_out,
                                      int *jump_buffer_out, int *coyote_time_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
@@ -241,6 +242,8 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                     }
                 } else if ((strcmp(k, "WaterReflections") == 0 || strcmp(k, "Reflections") == 0) && reflections_out) {
                     *reflections_out = val;
+                } else if ((strcmp(k, "UnderwaterTranslucency") == 0 || strcmp(k, "WaterTransparency") == 0) && underwater_translucency_out) {
+                    *underwater_translucency_out = val;
                 } else if (strcmp(k, "FastApu") == 0) {
                     apu_set_fast_mode(val != 0);
                 } else if ((strcasecmp(k, "JumpBuffer") == 0 || strcasecmp(k, "jump_buffer") == 0) && jump_buffer_out) {
@@ -255,6 +258,7 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
 }
 
 static int s_cli_reflections_set = 0;
+static int s_cli_underwater_translucency_set = 0;
 static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
 static int s_cli_wide_actors_set = 0;
@@ -280,10 +284,12 @@ void game_on_init(void) {
     int cfg_expand_hud = g_nes_config.expand_hud;
     int cfg_margin_style = g_nes_config.margin_style;
     int cfg_reflections = g_nes_config.reflections;
+    int cfg_underwater_translucency = g_nes_config.underwater_translucency;
     int cfg_jump_buffer = g_nes_config.jump_buffer_frames;
     int cfg_coyote_time = g_nes_config.coyote_time_frames;
     read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling,
                              &cfg_expand_hud, &cfg_margin_style, &cfg_reflections,
+                             &cfg_underwater_translucency,
                              &cfg_jump_buffer, &cfg_coyote_time);
 
     if (!s_cli_reflections_set) {
@@ -294,6 +300,16 @@ void game_on_init(void) {
         int v = (refl_env && *refl_env) ? parse_bool_str(refl_env, cfg_reflections) : cfg_reflections;
         kirby_reflections_set_enabled(v);
         g_nes_config.reflections = v ? 1 : 0;
+    }
+
+    if (!s_cli_underwater_translucency_set) {
+        const char *ut_env = getenv("NESRECOMP_UNDERWATER_TRANSLUCENCY");
+        if (!ut_env || !*ut_env) {
+            ut_env = getenv("NESRECOMP_WATER_TRANSPARENCY");
+        }
+        int v = (ut_env && *ut_env) ? parse_bool_str(ut_env, cfg_underwater_translucency) : cfg_underwater_translucency;
+        kirby_underwater_translucency_set_enabled(v);
+        g_nes_config.underwater_translucency = v ? 1 : 0;
     }
 
     if (!s_cli_smooth_sprites_set) {
@@ -654,6 +670,19 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_reflections_set = 1;
         return 1;
     }
+    if (strcmp(key, "--underwater-translucency") == 0 || strcmp(key, "--water-transparency") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_underwater_translucency_set_enabled(en);
+        g_nes_config.underwater_translucency = en ? 1 : 0;
+        s_cli_underwater_translucency_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-underwater-translucency") == 0 || strcmp(key, "--no-water-transparency") == 0) {
+        kirby_underwater_translucency_set_enabled(0);
+        g_nes_config.underwater_translucency = 0;
+        s_cli_underwater_translucency_set = 1;
+        return 1;
+    }
     if (strcmp(key, "--wide-actors") == 0) {
         int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
         kirby_wide_actors_set_enabled(en);
@@ -756,6 +785,7 @@ const char *game_arg_usage(void) {
     return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --water-reflections [0|1] Enable planar water reflections (default 0)\n"
+           "  --underwater-translucency [0|1] Enable submerged sprite translucency (default 0)\n"
            "  --wide-actors [0|1]       Enable expanded actor spawning/culling in widescreen (paused in title demo)\n"
            "  --clean-scrolling [0|1]   Mitigate horizontal scrolling seam artifacts (default 1)\n"
            "  --expand-hud [0|1]        Extend HUD border into widescreen margins (default 1)\n"
@@ -794,7 +824,7 @@ void game_run_main(void) {
 }
 
 void game_post_render(uint32_t *framebuf) {
-    if (kirby_reflections_is_enabled()) {
+    if (kirby_reflections_is_enabled() || kirby_underwater_translucency_is_enabled()) {
         kirby_reflections_render(framebuf, g_render_width, 240, g_widescreen_left);
     }
     if (g_render_width <= 256 && kirby_sprite_interpolator_is_enabled()) {
