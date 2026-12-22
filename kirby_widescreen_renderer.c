@@ -517,6 +517,48 @@ static int render_title_widescreen_margins(uint32_t *out, int out_w, int out_h, 
     return 1;
 }
 
+static int render_subgame_explanation_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
+    uint32_t pal0[4] = {
+        bg_color,
+        g_nes_palette[g_ppu_pal[1] & 0x3F],
+        g_nes_palette[g_ppu_pal[2] & 0x3F],
+        g_nes_palette[g_ppu_pal[3] & 0x3F],
+    };
+
+    for (int margin = 0; margin < 2; margin++) {
+        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
+        int x_end   = (margin == 0) ? native_x0 : out_w;
+
+        for (int fb_x = x_start; fb_x < x_end; fb_x++) {
+            int sx = fb_x - native_x0;
+            int tile_x = (sx >= 0) ? (sx >> 3) : -(((-sx) + 7) >> 3);
+            int pixel_in_tile = sx - tile_x * 8;
+            int bit = 7 - pixel_in_tile;
+            int u = ((tile_x % 4) + 4) % 4;
+
+            for (int sy = 0; sy < out_h; sy++) {
+                int ty = sy >> 3;
+                int py = sy & 7;
+                uint8_t tile_id = g_ppu_nt[ty * 32 + u];
+                int chr_off = chr_base + (int)tile_id * 16 + py;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                out[(size_t)sy * out_w + fb_x] = pal0[ci];
+            }
+        }
+    }
+    return 1;
+}
+
 int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             int native_x0, const uint32_t *native,
                             void *user) {
@@ -533,8 +575,11 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             if (kirby_is_title_screen()) {
                 return render_title_widescreen_margins(out, out_w, out_h, native_x0);
             }
-            if (kirby_is_intro_screen()) {
+            if (kirby_is_intro_screen() || kirby_is_story_screen()) {
                 return render_intro_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_subgame_explanation()) {
+                return render_subgame_explanation_widescreen_margins(out, out_w, out_h, native_x0);
             }
         }
         return 0;
