@@ -597,9 +597,11 @@ if ($Mode -eq "prepare") {
         $romParts = @($romLine.Trim() -split '\s+')
         $romCrc = if ($romParts.Count -ge 1 -and $romParts[0]) { $romParts[0] } else { "unknown" }
         $romSize = if ($romParts.Count -ge 3) { $romParts[2] } else { "unknown" }
+        $romBodyCrc = if ($romParts.Count -ge 2 -and $romParts[1]) { $romParts[1] } else { "" }
         $romHint = ""
-        if ($romCrc -eq "5ed6f221") { $romHint = " (looks like USA Rev 1)" }
-        elseif ($romCrc -eq "2c088dc5") { $romHint = " (looks like the Europe release)" }
+        if ($romBodyCrc -eq "5ed6f221") { $romHint = " (looks like USA Rev 1)" }
+        elseif ($romBodyCrc -eq "2c088dc5") { $romHint = " (looks like the Europe release)" }
+        elseif ($romCrc -eq "d7794afc") { $romHint = " (looks like a headerless PRG0 ROM missing the 16-byte iNES header)" }
         $msg = "Error: unsupported ROM. Kirby's Adventure (USA) (PRG0) is required (CRC32 4f20b058). Detected CRC32 $romCrc, $romSize bytes$romHint. USA Rev 1, Europe, Japan, headerless or modified dumps are not supported."
         Write-Log $msg
         [Console]::Error.WriteLine($msg)
@@ -704,7 +706,7 @@ if ($Mode -eq "prepare") {
                 "RECOMPILER=$RecompilerMakePath",
                 "recompiler"
             ) $null
-            if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc }) }
+            if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3 -or $rc -eq 4) { 1 } else { $rc }) }
         }
 
         Write-ProgressLine "0.30" "Recompiling 6502 ROM into C11 translation units..."
@@ -723,12 +725,12 @@ if ($Mode -eq "prepare") {
         $SafeRom = Join-Path $WorkRoot "input.nes"
         Copy-Item -LiteralPath $RomPath -Destination $SafeRom -Force
         $rc = Invoke-LoggedProcess "NESRecomp" $RecompilerBin @($SafeRom, "--game", $GameToml) $WorkBuildDir
-        if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc }) }
+        if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3 -or $rc -eq 4) { 1 } else { $rc }) }
 
         Write-ProgressLine "0.50" "Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
         $PatchScript = Join-Path $SafeInstallDir "patches\patch_generated.py"
         $rc = Invoke-LoggedProcess "Patch Generated Sources" $PythonBin @($PatchScript, "--dir", $GenDir) $null
-        if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc }) }
+        if ($rc -ne 0) { exit $(if ($rc -eq 2 -or $rc -eq 3 -or $rc -eq 4) { 1 } else { $rc }) }
 
         $Jobs = [Environment]::ProcessorCount
         if (-not $Jobs -or $Jobs -lt 1) { $Jobs = 4 }
@@ -786,7 +788,7 @@ if ($Mode -eq "prepare") {
 
         if ($rc -ne 0) {
             Write-FailureDiagnostics "Compile kirby_recomp.exe" $MakeBin $makeArgs $rc $buildLines
-            exit $(if ($rc -eq 2 -or $rc -eq 3) { 1 } else { $rc })
+            exit $(if ($rc -eq 2 -or $rc -eq 3 -or $rc -eq 4) { 1 } else { $rc })
         }
 
         $BuiltExe = Join-Path $WorkBuildDir "kirby_recomp.exe"

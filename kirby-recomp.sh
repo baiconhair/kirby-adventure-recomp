@@ -119,7 +119,7 @@ run_logged() {
     cat "$step_log" >> "$LOG_FILE" 2>/dev/null || true
     if [ "$rc" -ne 0 ]; then
         emit_failure_diagnostics "$step_name" "$rc" "$step_log" "$@"
-        if [ "$rc" -eq 2 ] || [ "$rc" -eq 3 ]; then
+        if [ "$rc" -eq 2 ] || [ "$rc" -eq 3 ] || [ "$rc" -eq 4 ]; then
             exit 1
         fi
         exit "$rc"
@@ -161,13 +161,20 @@ sys.exit(0 if ok else 4)
 PY
 )" || ROM_RC=$?
     if [ "$ROM_RC" -ne 0 ]; then
-        set -- $ROM_CHECK
-        ROM_CRC="${1:-unknown}"
-        ROM_SIZE="${3:-unknown}"
-        case "$ROM_CRC" in
+        read -r ROM_CRC ROM_BODY_CRC ROM_SIZE <<< "$ROM_CHECK" || true
+        ROM_CRC="${ROM_CRC:-unknown}"
+        ROM_BODY_CRC="${ROM_BODY_CRC:-unknown}"
+        ROM_SIZE="${ROM_SIZE:-unknown}"
+        case "$ROM_BODY_CRC" in
             5ed6f221) ROM_HINT=" (looks like USA Rev 1)" ;;
             2c088dc5) ROM_HINT=" (looks like the Europe release)" ;;
-            *) ROM_HINT="" ;;
+            *)
+                if [ "$ROM_CRC" = "d7794afc" ]; then
+                    ROM_HINT=" (looks like a headerless PRG0 ROM missing the 16-byte iNES header)"
+                else
+                    ROM_HINT=""
+                fi
+                ;;
         esac
         ROM_MSG="Error: unsupported ROM. Kirby's Adventure (USA) (PRG0) is required (CRC32 4f20b058). Detected CRC32 $ROM_CRC, $ROM_SIZE bytes$ROM_HINT. USA Rev 1, Europe, Japan, headerless or modified dumps are not supported."
         log_line "$ROM_MSG"
@@ -294,7 +301,7 @@ PY
             make -C "$INSTALL_DIR" -j"$JOBS" CC="$CC_BIN" GEN_OPT_FLAGS="-O1" \
             GEN_DIR="$SAFE_BUILD/generated" OBJ_DIR="$SAFE_BUILD/obj" \
             TARGET="$SAFE_BUILD/kirby_recomp" all
-        if [ "$MAKE_RC" -eq 2 ] || [ "$MAKE_RC" -eq 3 ]; then
+        if [ "$MAKE_RC" -eq 2 ] || [ "$MAKE_RC" -eq 3 ] || [ "$MAKE_RC" -eq 4 ]; then
             exit 1
         fi
         exit "$MAKE_RC"
