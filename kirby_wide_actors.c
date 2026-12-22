@@ -16,20 +16,32 @@ extern uint16_t g_rts_target;
 int g_wide_actors_enabled = 0;
 int16_t g_ws_shadow_0300_x16[64];
 
+static int s_wide_actors_configured = 0;
+static int s_suspended_for_demo = 0;
+
+static void sync_effective_enabled(void);
+
 #define SRAM_BYTE(addr) (g_sram[(addr) - 0x6000])
 
 void kirby_wide_actors_set_enabled(int enabled) {
-    g_wide_actors_enabled = enabled ? 1 : 0;
-    if (g_wide_actors_enabled) {
+    s_wide_actors_configured = enabled ? 1 : 0;
+    if (s_wide_actors_configured) {
         g_ws_oam_sidecar = 1;
     }
+    sync_effective_enabled();
 }
 
 int kirby_wide_actors_is_enabled(void) {
-    return g_wide_actors_enabled;
+    return s_wide_actors_configured;
+}
+
+int kirby_wide_actors_is_suspended_for_demo(void) {
+    sync_effective_enabled();
+    return s_suspended_for_demo;
 }
 
 int kirby_wide_actors_get_pad_px(void) {
+    sync_effective_enabled();
     if (!g_wide_actors_enabled) {
         return 0;
     }
@@ -123,8 +135,36 @@ static void reset_wide_spawn_locks(void) {
     memset(s_pending_native_valid, 0, sizeof(s_pending_native_valid));
 }
 
+/* Reconciles the user's configured WideActors preference with attract-mode
+ * demo state ($07F4 != 0). Keeping WideActors suspended during the demo
+ * preserves input-replay timing and avoids MMC3 CHR bank $0043 conflicts
+ * while keeping widescreen rendering active. */
+static void sync_effective_enabled(void) {
+    int in_demo = kirby_is_attract_demo();
+    int effective = (s_wide_actors_configured && !in_demo) ? 1 : 0;
+    g_wide_actors_enabled = effective;
+
+    if (s_wide_actors_configured && in_demo) {
+        if (!s_suspended_for_demo) {
+            s_suspended_for_demo = 1;
+            reset_wide_spawn_locks();
+            s_reseed_mode = RESEED_NONE;
+            s_reseed_cam_x = 0;
+            s_reseed_cam_y = 0;
+            s_tracked_room_key = 0xFFFFFFFFu;
+            printf("[WideActors] Suspended during attract-mode demo (resumes in gameplay)\n");
+        }
+    } else if (s_suspended_for_demo) {
+        s_suspended_for_demo = 0;
+        if (s_wide_actors_configured) {
+            printf("[WideActors] Resumed (exited attract-mode demo)\n");
+        }
+    }
+}
+
 void kirby_wide_actors_init(void) {
     reset_wide_spawn_locks();
+    s_suspended_for_demo = 0;
     s_tracked_room_key = 0xFFFFFFFFu;
     s_in_wide_spawner = 0;
     s_current_frame = 0;
@@ -140,6 +180,7 @@ void kirby_wide_actors_init(void) {
     s_wa_native_43_allowed = 0;
     s_wa_room_resets = 0;
     s_wa_savestate_reseeds = 0;
+    sync_effective_enabled();
 }
 
 /* Verifica se a entidade `e` já está viva em slots válidos (0x09..0x11) pelo índice em $0576 + x
@@ -233,6 +274,7 @@ static void reseed_locks_from_current_viewport(void) {
 }
 
 void kirby_wide_actors_on_room_load(void) {
+    sync_effective_enabled();
     if (!g_wide_actors_enabled) return;
     reset_wide_spawn_locks();
     s_reseed_mode = RESEED_NONE;
@@ -243,6 +285,7 @@ void kirby_wide_actors_on_room_load(void) {
 }
 
 void kirby_wide_actors_on_native_spawn_committed(uint8_t entity_id) {
+    sync_effective_enabled();
     if (!g_wide_actors_enabled || s_in_wide_spawner) return;
     if (s_pending_native_valid[entity_id]) {
         int wx = s_pending_native_wx[entity_id];
@@ -260,6 +303,7 @@ void kirby_wide_actors_on_native_spawn_committed(uint8_t entity_id) {
 }
 
 int kirby_wide_actors_allow_native_spawn(void) {
+    sync_effective_enabled();
     if (!g_wide_actors_enabled || s_in_wide_spawner) {
         return 1; /* Chamada vinda do próprio spawn_column_internal ou modo 4:3 */
     }
@@ -407,6 +451,7 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
 }
 
 void kirby_wide_actors_hook_room_init(void) {
+    sync_effective_enabled();
     if (!g_wide_actors_enabled) return;
     int pad_px = kirby_wide_actors_get_pad_px();
     if (pad_px <= 0) return;
@@ -434,6 +479,7 @@ void kirby_wide_actors_hook_room_init(void) {
 }
 
 void kirby_wide_actors_stream_wide_edge(int scrolling_right) {
+    sync_effective_enabled();
     if (!g_wide_actors_enabled) return;
     int pad_px = kirby_wide_actors_get_pad_px();
     if (pad_px <= 0) return;
@@ -452,6 +498,7 @@ void kirby_wide_actors_update(uint64_t frame_count) {
                            (frame_count - s_last_update_frame) > 30));
     s_last_update_frame = frame_count;
     s_current_frame = frame_count;
+    sync_effective_enabled();
     if (!g_wide_actors_enabled) {
         reset_wide_spawn_locks();
         s_reseed_mode = RESEED_NONE;
@@ -477,7 +524,7 @@ void kirby_wide_actors_update(uint64_t frame_count) {
         s_tracked_room_key = room_key;
         s_reseed_cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
         s_reseed_cam_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8));
-        s_reseed_mode = had_tracked_room ? RESEED_FULL_VIEWPORT : RESEED_ACTIVE_ONLY;
+        s_reseed_mode = (had_tracked_room || savestate_jump) ? RESEED_FULL_VIEWPORT : RESEED_ACTIVE_ONLY;
     }
     /* While paused ($051E == 0x07) or blanked (!(g_ppumask & 0x08)), preserve locks
      * without running viewport unlock checks or OAM telemetry. */
@@ -537,7 +584,7 @@ void kirby_wide_actors_update(uint64_t frame_count) {
 }
 
 void kirby_wide_actors_report_telemetry(void) {
-    if (!g_wide_actors_enabled) return;
+    if (!s_wide_actors_configured) return;
     printf("WideActors Margin Telemetry: %llu margin frames | Sprites: Left=%llu, Right=%llu (Total=%llu)\n",
            (unsigned long long)s_wa_margin_frames,
            (unsigned long long)s_wa_margin_sprites_left,
@@ -566,7 +613,7 @@ typedef struct {
 } WideActorsStateBlob;
 
 size_t kirby_wide_actors_get_state_blob(uint8_t *buf, size_t cap) {
-    if (!g_wide_actors_enabled) return 0;
+    if (!s_wide_actors_configured) return 0;
     if (!buf || cap < sizeof(WideActorsStateBlob)) return 0;
     WideActorsStateBlob blob;
     memset(&blob, 0, sizeof(blob));
@@ -586,6 +633,7 @@ size_t kirby_wide_actors_get_state_blob(uint8_t *buf, size_t cap) {
 }
 
 int kirby_wide_actors_handle_culling(void) {
+    sync_effective_enabled();
     if (!g_wide_actors_enabled) return 0;
     return 0;
 }

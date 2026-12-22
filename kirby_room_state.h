@@ -133,6 +133,13 @@ static inline int kirby_is_subgame_gameplay(void) {
            kirby_is_quick_draw();
 }
 
+/* Attract-mode title demo sets $07F4 = 1 (Bank 12 $822B) and clears it to 0
+ * when exiting the demo (Bank 31 $E413/$E41E) or starting a normal game
+ * (Bank 12 $87B6). */
+static inline int kirby_is_attract_demo(void) {
+    return g_ram[0x07F4] != 0;
+}
+
 static inline int kirby_is_in_active_room(void) {
     if (mapper_get_mirroring() != 3) return 0;
     if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */

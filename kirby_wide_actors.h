@@ -14,6 +14,7 @@ extern int16_t g_ws_shadow_0300_x16[64];
 void kirby_wide_actors_init(void);
 void kirby_wide_actors_set_enabled(int enabled);
 int  kirby_wide_actors_is_enabled(void);
+int  kirby_wide_actors_is_suspended_for_demo(void);
 int  kirby_wide_actors_get_pad_px(void);
 
 /* Called each frame to handle wide actor spawning and slot maintenance */
