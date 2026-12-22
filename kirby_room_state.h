@@ -55,6 +55,68 @@ static inline int kirby_is_intro_screen(void) {
            g_ram[0x47] == 0xDB;
 }
 
+/* Story screen (Bank 27 $8D93..$8DAD) loads BG CHR 1KB banks $FF, $DB, $F8,
+ * $4C into $0044..$0047 across all pages/illustrations (only sprite banks
+ * $40..$41 rotate per page). Outer borders are 100% tile $C0 (g_ppu_pal[0]). */
+static inline int kirby_is_story_screen(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0xFF &&
+           g_ram[0x45] == 0xDB &&
+           g_ram[0x46] == 0xF8 &&
+           g_ram[0x47] == 0x4C;
+}
+
+/* Subgame explanation screens (Crane Fever, Egg Catcher, Quick Draw — Bank 30
+ * $8111 / Bank 29 $B328) all load BG CHR 1KB banks $FF, $DB, $4D, $4E into
+ * $0044..$0047. Columns 0..3 form a pure 4-column periodic icon wallpaper
+ * (pal 0) across all 30 rows with no frame border invading. */
+static inline int kirby_is_subgame_explanation(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0xFF &&
+           g_ram[0x45] == 0xDB &&
+           g_ram[0x46] == 0x4D &&
+           g_ram[0x47] == 0x4E;
+}
+
+/* Crane Fever gameplay loads BG CHR 1KB banks $00, $66, $67, $60. */
+static inline int kirby_is_crane_fever(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0x00 &&
+           g_ram[0x45] == 0x66 &&
+           g_ram[0x46] == 0x67 &&
+           g_ram[0x47] == 0x60;
+}
+
+/* Egg Catcher gameplay loads BG CHR 1KB banks $00, $61, $5B, $60. */
+static inline int kirby_is_egg_catcher(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0x00 &&
+           g_ram[0x45] == 0x61 &&
+           g_ram[0x46] == 0x5B &&
+           g_ram[0x47] == 0x60;
+}
+
+/* Quick Draw gameplay loads BG CHR 1KB banks $00, $5E, $5F, $77 across both
+ * nametables (NT0 + NT1, 512px wide) for all rounds/opponents/result screens. */
+static inline int kirby_is_quick_draw(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0x00 &&
+           g_ram[0x45] == 0x5E &&
+           g_ram[0x46] == 0x5F &&
+           g_ram[0x47] == 0x77;
+}
+
+static inline int kirby_is_subgame_gameplay(void) {
+    return kirby_is_crane_fever() ||
+           kirby_is_egg_catcher() ||
+           kirby_is_quick_draw();
+}
+
 static inline int kirby_is_in_active_room(void) {
     if (mapper_get_mirroring() != 3) return 0;
     if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
