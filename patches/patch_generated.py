@@ -77,9 +77,9 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
             indent = "    "
             return (
                 f"{m.group(1)}"
-                f"{indent}if (g_wide_actors_enabled) {{\n"
+                f"{indent}if (g_wide_actors_render_enabled) {{\n"
                 f"{indent}    nes_instruction_boundary(0x{tag}, 2);\n"
-                f"{indent}    int pad_px = kirby_wide_actors_get_pad_px();\n"
+                f"{indent}    int pad_px = kirby_wide_actors_get_render_pad_px();\n"
                 f"{indent}    int16_t sx16 = (int16_t)(((uint16_t)(uint8_t)g_cpu.A << 8) | g_ram[({mem} + g_cpu.X) & 0xFFFF]);\n"
                 f"{indent}    if (sx16 < -pad_px || sx16 >= 256 + pad_px) {{\n"
                 f"{indent}        maybe_trigger_vblank({vb});\n"
@@ -93,6 +93,23 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
 
         content = re.sub(pattern, repl, content)
 
+        # Migrate legacy metasprite hooks from g_wide_actors_enabled -> g_wide_actors_render_enabled
+        legacy_meta = (
+            f"label_{tag}:;\n"
+            f"    if (g_wide_actors_enabled) {{\n"
+            f"        nes_instruction_boundary(0x{tag}, 2);\n"
+            f"        int pad_px = kirby_wide_actors_get_pad_px();"
+        )
+        new_meta = (
+            f"label_{tag}:;\n"
+            f"    if (g_wide_actors_render_enabled) {{\n"
+            f"        nes_instruction_boundary(0x{tag}, 2);\n"
+            f"        int pad_px = kirby_wide_actors_get_render_pad_px();"
+        )
+        if legacy_meta in content:
+            stats["metasprites_applied"] += content.count(legacy_meta)
+            content = content.replace(legacy_meta, new_meta)
+
     # 2. In-function metasprite tail-calls -> local goto (avoids loop disruption)
     # Split cleanly at top-level function definitions ("void func_..." or "static void func_...")
     parts = re.split(r"(?m)^(?=(?:static )?void func_)", content)
@@ -104,11 +121,42 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
             rebuilt.append(fn_new)
         content = "".join(rebuilt)
 
-    # Upgrade legacy culling bounds if present
+    # Upgrade legacy culling blocks to selective kirby_wide_actors_get_cull_bounds()
     content = content.replace(
         "sx16 < -16 - pad_px || sx16 > 271 + pad_px",
         "sx16 < -40 - pad_px || sx16 > 295 + pad_px",
     )
+    legacy_cull_block = (
+        "    if (g_wide_actors_enabled) {\n"
+        "        int pad_px = kirby_wide_actors_get_pad_px();\n"
+        "        int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));\n"
+        "        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {\n"
+        "            maybe_trigger_vblank(2);\n"
+        "            goto label_DA01;\n"
+        "        } else {\n"
+        "            maybe_trigger_vblank(1);\n"
+        "            goto label_D9E0;\n"
+        "        }\n"
+        "    }"
+    )
+    selective_cull_block = (
+        "    if (g_wide_actors_enabled || g_wide_actors_render_enabled) {\n"
+        "        int _wa_min_x, _wa_max_x;\n"
+        "        if (kirby_wide_actors_get_cull_bounds(g_cpu.X, &_wa_min_x, &_wa_max_x)) {\n"
+        "            int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));\n"
+        "            if (sx16 < _wa_min_x || sx16 > _wa_max_x) {\n"
+        "                maybe_trigger_vblank(2);\n"
+        "                goto label_DA01;\n"
+        "            } else {\n"
+        "                maybe_trigger_vblank(1);\n"
+        "                goto label_D9E0;\n"
+        "            }\n"
+        "        }\n"
+        "    }"
+    )
+    if legacy_cull_block in content:
+        stats["cull_d9c8_applied"] += content.count(legacy_cull_block)
+        content = content.replace(legacy_cull_block, selective_cull_block)
 
     # 3. Culling at 0xD9C8
     cull_pattern = (
@@ -118,23 +166,10 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
     new_parts = []
     for m in re.finditer(cull_pattern, content):
         new_parts.append(content[pos:m.start()])
-        after = content[m.end():m.end() + 100]
-        if "if (g_wide_actors_enabled)" not in after:
+        after = content[m.end():m.end() + 180]
+        if "kirby_wide_actors_get_cull_bounds" not in after and "if (g_wide_actors_enabled)" not in after:
             stats["cull_d9c8_applied"] += 1
-            new_parts.append(
-                f"{m.group(1)}\n"
-                "    if (g_wide_actors_enabled) {\n"
-                "        int pad_px = kirby_wide_actors_get_pad_px();\n"
-                "        int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));\n"
-                "        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {\n"
-                "            maybe_trigger_vblank(2);\n"
-                "            goto label_DA01;\n"
-                "        } else {\n"
-                "            maybe_trigger_vblank(1);\n"
-                "            goto label_D9E0;\n"
-                "        }\n"
-                "    }"
-            )
+            new_parts.append(f"{m.group(1)}\n{selective_cull_block}")
         else:
             new_parts.append(m.group(1))
         pos = m.end()
@@ -153,23 +188,10 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
     new_parts = []
     for m in re.finditer(d9dx_pattern, content):
         new_parts.append(content[pos:m.start()])
-        after = content[m.end():m.end() + 150]
-        if "if (g_wide_actors_enabled)" not in after:
+        after = content[m.end():m.end() + 180]
+        if "kirby_wide_actors_get_cull_bounds" not in after and "if (g_wide_actors_enabled)" not in after:
             stats["cull_d9dx_applied"] += 1
-            new_parts.append(
-                f"{m.group(1)}\n"
-                "    if (g_wide_actors_enabled) {\n"
-                "        int pad_px = kirby_wide_actors_get_pad_px();\n"
-                "        int16_t sx16 = (int16_t)(((uint16_t)nes_read(0x6B) << 8) | nes_read(0x6A));\n"
-                "        if (sx16 < -40 - pad_px || sx16 > 295 + pad_px) {\n"
-                "            maybe_trigger_vblank(2);\n"
-                "            goto label_DA01;\n"
-                "        } else {\n"
-                "            maybe_trigger_vblank(1);\n"
-                "            goto label_D9E0;\n"
-                "        }\n"
-                "    }"
-            )
+            new_parts.append(f"{m.group(1)}\n{selective_cull_block}")
         else:
             new_parts.append(m.group(1))
         pos = m.end()
@@ -528,13 +550,18 @@ def verify_all_present(gen_dir: str) -> list:
         ("WideActors header include in kirby_full_decls.h", '#include "kirby_wide_actors.h"' in decls_text),
         ("WideActors metasprite shadow (g_ws_shadow_x16)", b31_text.count("g_ws_shadow_x16[") >= 30),
         ("WideActors metasprite shadow (g_ws_shadow_0300_x16)", b31_text.count("g_ws_shadow_0300_x16[") >= 30),
+        ("WideActors metasprite render flag (g_wide_actors_render_enabled)",
+         b31_text.count("if (g_wide_actors_render_enabled)") >= 60
+         and b31_text.count("kirby_wide_actors_get_render_pad_px()") >= 60),
         ("WideActors metasprite local goto (goto label_DAE7)", "goto label_DAE7;" in b31_text),
         ("WideActors func_DCEC metasprite shadow (DD14/DD66)",
-         "nes_instruction_boundary(0xDD14, 2);\n        int pad_px" in b31_text
-         and "nes_instruction_boundary(0xDD66, 2);\n        int pad_px" in b31_text),
+         "nes_instruction_boundary(0xDD14, 2);\n        int pad_px = kirby_wide_actors_get_render_pad_px();" in b31_text
+         and "nes_instruction_boundary(0xDD66, 2);\n        int pad_px = kirby_wide_actors_get_render_pad_px();" in b31_text),
         ("WideActors func_DCEC metasprite local goto (goto label_DD4A/DD9C)",
          "goto label_DD4A;" in b31_text and "goto label_DD9C;" in b31_text),
-        ("WideActors D9C8/D9Dx culling (-40 - pad_px)", b31_text.count("sx16 < -40 - pad_px || sx16 > 295 + pad_px") >= 10),
+        ("WideActors D9C8/D9Dx selective culling (kirby_wide_actors_get_cull_bounds)",
+         b31_text.count("kirby_wide_actors_get_cull_bounds(g_cpu.X, &_wa_min_x, &_wa_max_x)") >= 10
+         and "sx16 < -40 - pad_px || sx16 > 295 + pad_px" not in b31_text),
         ("WideActors bank17 Warp Star bounds (func_85C5_b17)", "dx < -40 - pad_px || dx > 295 + pad_px" in b17_text),
         ("WideActors bank28 hub door culling (label_8162)",
          b28_text.count("sx16 < -128 - pad_px || sx16 > right_max") >= 15),
