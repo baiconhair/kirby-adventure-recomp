@@ -559,6 +559,189 @@ static int render_subgame_explanation_widescreen_margins(uint32_t *out, int out_
     return 1;
 }
 
+static int render_egg_catcher_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    /* Exact 6x6 periodic egg wallpaper on orange backdrop (pal 0). */
+    static const uint8_t s_egg_bg_tiles[6][6] = {
+        { 0x75, 0x02, 0x02, 0x02, 0x55, 0x65 },
+        { 0x76, 0x02, 0x02, 0x02, 0x56, 0x01 },
+        { 0x77, 0x02, 0x02, 0x02, 0x57, 0x67 },
+        { 0x02, 0x02, 0x55, 0x65, 0x75, 0x02 },
+        { 0x02, 0x02, 0x56, 0x01, 0x76, 0x02 },
+        { 0x02, 0x02, 0x57, 0x67, 0x77, 0x02 },
+    };
+
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    uint32_t pal0[4] = {
+        g_nes_palette[g_ppu_pal[0] & 0x3F],
+        g_nes_palette[g_ppu_pal[1] & 0x3F],
+        g_nes_palette[g_ppu_pal[2] & 0x3F],
+        g_nes_palette[g_ppu_pal[3] & 0x3F],
+    };
+
+    for (int margin = 0; margin < 2; margin++) {
+        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
+        int x_end   = (margin == 0) ? native_x0 : out_w;
+
+        for (int fb_x = x_start; fb_x < x_end; fb_x++) {
+            int sx = fb_x - native_x0;
+            int tile_x = (sx >= 0) ? (sx >> 3) : -(((-sx) + 7) >> 3);
+            int pixel_in_tile = sx - tile_x * 8;
+            int bit = 7 - pixel_in_tile;
+            int u = ((tile_x % 6) + 6) % 6;
+
+            for (int sy = 0; sy < out_h; sy++) {
+                int v = (sy >> 3) % 6;
+                int py = sy & 7;
+                uint8_t tile_id = s_egg_bg_tiles[v][u];
+                int chr_off = chr_base + (int)tile_id * 16 + py;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                out[(size_t)sy * out_w + fb_x] = pal0[ci];
+            }
+        }
+    }
+    return 1;
+}
+
+static int render_crane_fever_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    /* 8x30 periodic neon bubble/zigzag wallpaper (pal 3). Row 0 matches
+     * cols 0..1 and 30..31 (0xA8, 0xB8); 2x2 bubbles (0xA4/0xB4/0x03/0xB5)
+     * stay strictly inside u=1..2 and u=4..5 so edges never clip. */
+    static const uint8_t s_crane_bg_tiles[30][8] = {
+        { 0xA8, 0xB8, 0xA8, 0xB8, 0xA8, 0xB8, 0xA8, 0xB8 }, /* r00 */
+        { 0x03, 0x03, 0x45, 0x03, 0x03, 0xA8, 0xB9, 0x03 }, /* r01 */
+        { 0x03, 0xA4, 0xB4, 0x03, 0x03, 0x45, 0x03, 0x03 }, /* r02 */
+        { 0x03, 0x03, 0xB5, 0x03, 0x03, 0x03, 0xA9, 0x03 }, /* r03 */
+        { 0x03, 0x03, 0x03, 0x03, 0xA4, 0xB4, 0x03, 0x03 }, /* r04 */
+        { 0x45, 0x03, 0x03, 0x03, 0x03, 0xB5, 0x03, 0x03 }, /* r05 */
+        { 0x03, 0x03, 0xB9, 0x03, 0x03, 0x03, 0x03, 0x45 }, /* r06 */
+        { 0x03, 0xA8, 0xB8, 0x03, 0x03, 0x45, 0x03, 0x03 }, /* r07 */
+        { 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03 }, /* r08 */
+        { 0x03, 0x03, 0x03, 0x45, 0xA4, 0xB4, 0x03, 0x03 }, /* r09 */
+        { 0x03, 0xA4, 0xB4, 0x03, 0x03, 0xB5, 0x03, 0x03 }, /* r10 */
+        { 0x03, 0x03, 0xB5, 0x03, 0xA9, 0x03, 0x03, 0x03 }, /* r11 */
+        { 0x03, 0x45, 0x03, 0x03, 0x03, 0x03, 0xB8, 0x03 }, /* r12 */
+        { 0x03, 0x03, 0x03, 0xA9, 0x03, 0x03, 0x03, 0x03 }, /* r13 */
+        { 0x03, 0x03, 0x03, 0x03, 0x03, 0x45, 0x03, 0x03 }, /* r14 */
+        { 0x03, 0xA4, 0xB4, 0x03, 0x03, 0x03, 0x03, 0x03 }, /* r15 */
+        { 0x03, 0x03, 0xB5, 0x03, 0x03, 0x03, 0x45, 0x03 }, /* r16 */
+        { 0x03, 0x03, 0x03, 0x03, 0xA9, 0xB9, 0x03, 0x03 }, /* r17 */
+        { 0x45, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03 }, /* r18 */
+        { 0x03, 0x03, 0xB9, 0x03, 0xA4, 0xB4, 0x03, 0x03 }, /* r19 */
+        { 0x03, 0x03, 0x03, 0x03, 0x03, 0xB5, 0x03, 0x45 }, /* r20 */
+        { 0x03, 0x03, 0x45, 0x03, 0x03, 0x03, 0x03, 0x03 }, /* r21 */
+        { 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03 }, /* r22 */
+        { 0x03, 0xB8, 0xB9, 0x03, 0x03, 0xA8, 0xB8, 0x03 }, /* r23 */
+        { 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03 }, /* r24 */
+        { 0x03, 0x03, 0x45, 0x03, 0xA4, 0xB4, 0x03, 0x03 }, /* r25 */
+        { 0x03, 0x03, 0x03, 0x03, 0x03, 0xB5, 0x03, 0x45 }, /* r26 */
+        { 0x03, 0xA9, 0x03, 0x03, 0x03, 0x03, 0xB9, 0x03 }, /* r27 */
+        { 0x03, 0xA4, 0xB4, 0x03, 0x03, 0x03, 0x03, 0x03 }, /* r28 */
+        { 0x03, 0x03, 0xB5, 0x03, 0x45, 0x03, 0x03, 0x03 }, /* r29 */
+    };
+
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    uint32_t pal3[4] = {
+        g_nes_palette[g_ppu_pal[0] & 0x3F],
+        g_nes_palette[g_ppu_pal[3 * 4 + 1] & 0x3F],
+        g_nes_palette[g_ppu_pal[3 * 4 + 2] & 0x3F],
+        g_nes_palette[g_ppu_pal[3 * 4 + 3] & 0x3F],
+    };
+
+    for (int margin = 0; margin < 2; margin++) {
+        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
+        int x_end   = (margin == 0) ? native_x0 : out_w;
+
+        for (int fb_x = x_start; fb_x < x_end; fb_x++) {
+            int sx = fb_x - native_x0;
+            int tile_x = (sx >= 0) ? (sx >> 3) : -(((-sx) + 7) >> 3);
+            int pixel_in_tile = sx - tile_x * 8;
+            int bit = 7 - pixel_in_tile;
+            int u = ((tile_x % 8) + 8) % 8;
+
+            for (int sy = 0; sy < out_h; sy++) {
+                int ty = sy >> 3;
+                int py = sy & 7;
+                uint8_t tile_id = s_crane_bg_tiles[ty][u];
+                int chr_off = chr_base + (int)tile_id * 16 + py;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                out[(size_t)sy * out_w + fb_x] = pal3[ci];
+            }
+        }
+    }
+    return 1;
+}
+
+static int render_quick_draw_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    /* Quick Draw populates both physical nametables (NT0 + NT1 = 512px wide)
+     * with clean desert/clouds/cacti scenery and black letterbox bars (r00..r05
+     * and r22..r29). Read directly with live scroll_x/scroll_y. */
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
+    uint32_t cached_pal_colors[4][4];
+    for (int p = 0; p < 4; p++) {
+        cached_pal_colors[p][0] = bg_color;
+        cached_pal_colors[p][1] = g_nes_palette[g_ppu_pal[(p * 4 + 1) & 0x1F] & 0x3F];
+        cached_pal_colors[p][2] = g_nes_palette[g_ppu_pal[(p * 4 + 2) & 0x1F] & 0x3F];
+        cached_pal_colors[p][3] = g_nes_palette[g_ppu_pal[(p * 4 + 3) & 0x1F] & 0x3F];
+    }
+
+    int scroll_x = ((ppuctrl & 1) << 8) | (int)g_ppuscroll_x;
+    int scroll_y = (int)g_ppuscroll_y;
+
+    for (int margin = 0; margin < 2; margin++) {
+        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
+        int x_end   = (margin == 0) ? native_x0 : out_w;
+
+        for (int fb_x = x_start; fb_x < x_end; fb_x++) {
+            int sx = fb_x - native_x0;
+            int wx = (scroll_x + sx) & 511;
+            int phys_nt = (wx >> 8) & 1;
+            int nt_col = (wx >> 3) & 31;
+            int pixel_in_tile = wx & 7;
+            int bit = 7 - pixel_in_tile;
+            const uint8_t *nt = g_ppu_nt + phys_nt * 0x400;
+
+            for (int sy = 0; sy < out_h; sy++) {
+                int wy = (sy + scroll_y) % 240;
+                int nt_row = wy >> 3;
+                int py = wy & 7;
+                uint8_t tile_id = nt[nt_row * 32 + nt_col];
+                uint8_t attr = nt[0x3C0 + (nt_row >> 2) * 8 + (nt_col >> 2)];
+                int shift = ((nt_row >> 1) & 1) * 4 + ((nt_col >> 1) & 1) * 2;
+                int pal_base = (attr >> shift) & 3;
+                int chr_off = chr_base + (int)tile_id * 16 + py;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                out[(size_t)sy * out_w + fb_x] = cached_pal_colors[pal_base][ci];
+            }
+        }
+    }
+    return 1;
+}
+
 int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             int native_x0, const uint32_t *native,
                             void *user) {
@@ -580,6 +763,15 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             }
             if (kirby_is_subgame_explanation()) {
                 return render_subgame_explanation_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_crane_fever()) {
+                return render_crane_fever_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_egg_catcher()) {
+                return render_egg_catcher_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_quick_draw()) {
+                return render_quick_draw_widescreen_margins(out, out_w, out_h, native_x0);
             }
         }
         return 0;
