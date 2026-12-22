@@ -19,6 +19,7 @@ toolchain/
 saves/
 savestates/
 *.srm
+!tests/fixtures/*.srm
 *.sav
 runtime_faults.log
 summary.txt
