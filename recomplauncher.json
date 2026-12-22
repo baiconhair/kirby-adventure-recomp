@@ -535,6 +535,7 @@
   "exit_codes": {
     "0": "ok",
     "2": "Kirby's Adventure (USA) ROM file was not found.",
-    "3": "Missing required Linux build tools (gcc/clang, make, or python3)."
+    "3": "Missing required Linux build tools (gcc/clang, make, python3) or the SDL2 runtime library libSDL2-2.0.so.0. Debian/Ubuntu: sudo apt install build-essential python3 libsdl2-2.0-0 | Fedora: sudo dnf install gcc make python3 SDL2 | Arch: sudo pacman -S base-devel python sdl2",
+    "4": "Unsupported ROM. Kirby's Adventure (USA) (PRG0) (CRC32 4f20b058) is required. Rev 1, Europe, Japan, headerless or modified dumps are not supported."
   }
 }

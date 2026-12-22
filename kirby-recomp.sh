@@ -149,6 +149,32 @@ if [ "$MODE" = "prepare" ]; then
         fi
     done
 
+    ROM_RC=0
+    ROM_CHECK="$(python3 - "$ROM_PATH" <<'PY'
+import sys, zlib
+d = open(sys.argv[1], 'rb').read()
+f = zlib.crc32(d) & 0xffffffff
+b = zlib.crc32(d[16:]) & 0xffffffff
+ok = d[:4] == b'NES\x1a' and len(d) == 786448 and (f == 0x4F20B058 or b == 0xD7794AFC)
+print('%08x %08x %d' % (f, b, len(d)))
+sys.exit(0 if ok else 4)
+PY
+)" || ROM_RC=$?
+    if [ "$ROM_RC" -ne 0 ]; then
+        set -- $ROM_CHECK
+        ROM_CRC="${1:-unknown}"
+        ROM_SIZE="${3:-unknown}"
+        case "$ROM_CRC" in
+            5ed6f221) ROM_HINT=" (looks like USA Rev 1)" ;;
+            2c088dc5) ROM_HINT=" (looks like the Europe release)" ;;
+            *) ROM_HINT="" ;;
+        esac
+        ROM_MSG="Error: unsupported ROM. Kirby's Adventure (USA) (PRG0) is required (CRC32 4f20b058). Detected CRC32 $ROM_CRC, $ROM_SIZE bytes$ROM_HINT. USA Rev 1, Europe, Japan, headerless or modified dumps are not supported."
+        log_line "$ROM_MSG"
+        echo "$ROM_MSG" >&2
+        exit 4
+    fi
+
     CC_BIN="${CC:-}"
     if [ -z "$CC_BIN" ]; then
         if command -v gcc >/dev/null 2>&1; then

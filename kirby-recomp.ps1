@@ -582,6 +582,30 @@ if ($Mode -eq "prepare") {
         exit 3
     }
 
+    # Validate ROM early: Kirby's Adventure (USA) (PRG0), iNES header + 786448 bytes.
+    $romCode = "import sys,zlib;d=open(sys.argv[1],'rb').read();f=zlib.crc32(d)&0xffffffff;b=zlib.crc32(d[16:])&0xffffffff;ok=d[:4]==b'NES\x1a' and len(d)==786448 and (f==0x4F20B058 or b==0xD7794AFC);print('%08x %08x %d'%(f,b,len(d)));sys.exit(0 if ok else 4)"
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $romOut = @(& $PythonBin -c $romCode $RomPath 2>&1)
+        $romRc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($romRc -ne 0) {
+        $romLine = if ($romOut.Count -gt 0) { [string]$romOut[0] } else { "" }
+        $romParts = @($romLine.Trim() -split '\s+')
+        $romCrc = if ($romParts.Count -ge 1 -and $romParts[0]) { $romParts[0] } else { "unknown" }
+        $romSize = if ($romParts.Count -ge 3) { $romParts[2] } else { "unknown" }
+        $romHint = ""
+        if ($romCrc -eq "5ed6f221") { $romHint = " (looks like USA Rev 1)" }
+        elseif ($romCrc -eq "2c088dc5") { $romHint = " (looks like the Europe release)" }
+        $msg = "Error: unsupported ROM. Kirby's Adventure (USA) (PRG0) is required (CRC32 4f20b058). Detected CRC32 $romCrc, $romSize bytes$romHint. USA Rev 1, Europe, Japan, headerless or modified dumps are not supported."
+        Write-Log $msg
+        [Console]::Error.WriteLine($msg)
+        exit 4
+    }
+
     if (-not $MakeBin) {
         $msg = "Error: GNU Make (mingw32-make or make) was not found. Enable 'Download portable C compiler & Make (w64devkit)' in Easy Setup (or pass --install-w64devkit), or install MSYS2 MinGW-w64 / w64devkit manually."
         Write-Log $msg
