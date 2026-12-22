@@ -497,16 +497,49 @@ static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
     assert(g_ram[0x07F4] == 0);
     assert(kirby_wide_actors_is_enabled() == 1);
     assert(g_wide_actors_enabled == 1);
+    assert(g_wide_actors_render_enabled == 1);
     assert(kirby_wide_actors_get_pad_px() == 96);
+    assert(kirby_wide_actors_get_render_pad_px() == 96);
     assert(kirby_wide_actors_is_suspended_for_demo() == 0);
+    {
+        int min_x = 0, max_x = 0;
+        assert(kirby_wide_actors_get_cull_bounds(0x08, &min_x, &max_x) == 1);
+        assert(min_x == -136 && max_x == 391);
+        assert(kirby_wide_actors_get_cull_bounds(0x09, &min_x, &max_x) == 1);
+        assert(min_x == -136 && max_x == 391);
+    }
 
-    /* 2. Entering attract-mode demo ($07F4 = 1): WideActors suspends immediately */
+    /* 2. Entering attract-mode demo ($07F4 = 1): enemy wide-spawning suspends
+     * immediately, while 16-bit sprites & Kirby projectile culling stay active */
     g_ram[0x07F4] = 1;
+    /* Even BEFORE sync_effective_enabled() runs, fast-path must guard on $07F4 */
+    {
+        int min_x = 0, max_x = 0;
+        assert(kirby_wide_actors_get_cull_bounds(0x09, &min_x, &max_x) == 0);
+        assert(kirby_wide_actors_get_cull_bounds(0x08, &min_x, &max_x) == 1);
+        assert(min_x == -112 && max_x == 367);
+    }
     kirby_wide_actors_on_room_load();
     assert(g_wide_actors_enabled == 0);
+    assert(g_wide_actors_render_enabled == 1);
     assert(kirby_wide_actors_get_pad_px() == 0);
+    assert(kirby_wide_actors_get_render_pad_px() == 96);
     assert(kirby_wide_actors_is_suspended_for_demo() == 1);
     assert(kirby_wide_actors_is_enabled() == 1); /* user preference preserved */
+    {
+        int min_x = 0, max_x = 0;
+        /* Kirby projectile slots 0x02..0x08 use tight widescreen bounds [-16-pad, 271+pad] */
+        for (uint8_t s = 0x02; s <= 0x08; s++) {
+            assert(kirby_wide_actors_get_cull_bounds(s, &min_x, &max_x) == 1);
+            assert(min_x == -112 && max_x == 367);
+        }
+        /* Non-projectile slots (Kirby/enemies/items) fall back to native 4:3 culling */
+        assert(kirby_wide_actors_get_cull_bounds(0x00, &min_x, &max_x) == 0);
+        assert(kirby_wide_actors_get_cull_bounds(0x01, &min_x, &max_x) == 0);
+        assert(kirby_wide_actors_get_cull_bounds(0x09, &min_x, &max_x) == 0);
+        assert(kirby_wide_actors_get_cull_bounds(0x0C, &min_x, &max_x) == 0);
+        assert(kirby_wide_actors_get_cull_bounds(0x11, &min_x, &max_x) == 0);
+    }
 
     /* Margin hooks must NOT spawn any entities during demo */
     g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_ram[0x11] = 0; g_ram[0x01] = 0x02;
@@ -544,10 +577,18 @@ static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
     assert(kirby_wide_actors_is_suspended_for_demo() == 1);
     kirby_wide_actors_set_enabled(0);
     assert(kirby_wide_actors_is_enabled() == 0);
+    assert(g_wide_actors_render_enabled == 0);
+    assert(kirby_wide_actors_get_render_pad_px() == 0);
     assert(kirby_wide_actors_is_suspended_for_demo() == 0);
+    {
+        int min_x = 0, max_x = 0;
+        assert(kirby_wide_actors_get_cull_bounds(0x08, &min_x, &max_x) == 0);
+        assert(kirby_wide_actors_get_cull_bounds(0x09, &min_x, &max_x) == 0);
+    }
     g_ram[0x07F4] = 0;
     kirby_wide_actors_update(13);
     assert(g_wide_actors_enabled == 0);
+    assert(g_wide_actors_render_enabled == 0);
     assert(kirby_wide_actors_get_pad_px() == 0);
 
     /* 5. Savestate transitions crossing gameplay <-> demo */
