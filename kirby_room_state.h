@@ -55,15 +55,16 @@ static inline int kirby_is_intro_screen(void) {
            g_ram[0x47] == 0xDB;
 }
 
-/* Story screen (Bank 27 $8D93..$8DAD) loads BG CHR 1KB banks $FF, $DB, $F8,
- * $4C into $0044..$0047 across all pages/illustrations (only sprite banks
- * $40..$41 rotate per page). Outer borders are 100% tile $C0 (g_ppu_pal[0]). */
+/* Story screen (Bank 27 $8D93..$8DAD) loads BG CHR 1KB banks $FF, $DB, $F8..$FB,
+ * $4C into $0044..$0047 across all pages/illustrations ($46 advances from $F8 on
+ * pages 1-2 to $F9 on page 3+, while sprite banks $40..$41 rotate per page).
+ * Outer borders are 100% tile $C0 (g_ppu_pal[0]). */
 static inline int kirby_is_story_screen(void) {
     if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
     if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
     return g_ram[0x44] == 0xFF &&
            g_ram[0x45] == 0xDB &&
-           g_ram[0x46] == 0xF8 &&
+           g_ram[0x46] >= 0xF8 && g_ram[0x46] <= 0xFB &&
            g_ram[0x47] == 0x4C;
 }
 

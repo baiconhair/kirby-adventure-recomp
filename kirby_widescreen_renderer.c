@@ -382,6 +382,82 @@ static int render_intro_widescreen_margins(uint32_t *out, int out_w, int out_h, 
     return 1;
 }
 
+static int render_story_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    /* Fill margins with universal backdrop color first */
+    render_intro_widescreen_margins(out, out_w, out_h, native_x0);
+
+    /* Replicate the Story screen's falling background stars (8x16 OAM sprites
+     * with prio == 1 and tile in {0x1F, 0x2D, 0x2F}, pal 0/2) periodically
+     * every 256px across the widescreen margins. Including offset 0 (clipped
+     * to outside [native_x0, native_x0 + 256)) finishes stars at x = 249..255. */
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int spr_tall = (ppuctrl & 0x20) != 0;
+    int spr_height = spr_tall ? 16 : 8;
+    int spr_chr_base = (ppuctrl & 0x08) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    int max_tile_off = (out_w > 768) ? 512 : 256;
+
+    for (int s = 0; s < 64; s++) {
+        uint8_t spr_y = g_ppu_oam[s * 4 + 0];
+        if (spr_y >= 0xEF) continue;
+        uint8_t spr_tile = g_ppu_oam[s * 4 + 1];
+        uint8_t spr_attr = g_ppu_oam[s * 4 + 2];
+        if (!(spr_attr & 0x20)) continue; /* Only behind-BG falling stars */
+        if (spr_tile != 0x1F && spr_tile != 0x2D && spr_tile != 0x2F) continue;
+
+        int base_x = (int)g_ppu_oam[s * 4 + 3];
+        int flip_h = (spr_attr >> 6) & 1;
+        int flip_v = (spr_attr >> 7) & 1;
+        int spr_pal = (spr_attr & 0x03) + 4;
+
+        int tile_base, tile_chr_base;
+        if (spr_tall) {
+            tile_chr_base = (spr_tile & 1) ? 0x1000 : 0x0000;
+            tile_base = spr_tile & 0xFE;
+        } else {
+            tile_chr_base = spr_chr_base;
+            tile_base = spr_tile;
+        }
+
+        for (int row = 0; row < spr_height; row++) {
+            int py = spr_y + 1 + row;
+            if (py < 0 || py >= out_h) continue;
+
+            int draw_row = flip_v ? (spr_height - 1 - row) : row;
+            int tile_row = draw_row;
+            int tile_num = tile_base;
+            if (spr_tall && tile_row >= 8) {
+                tile_num = tile_base + 1;
+                tile_row -= 8;
+            }
+
+            int chr_off = tile_chr_base + tile_num * 16 + tile_row;
+            uint8_t lo = chr[chr_off];
+            uint8_t hi = chr[chr_off + 8];
+            uint32_t *row_out = out + (size_t)py * out_w;
+
+            for (int col = 0; col < 8; col++) {
+                int bit = flip_h ? col : (7 - col);
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                if (ci == 0) continue;
+                uint32_t spc = g_nes_palette[g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F];
+
+                for (int off_x = -max_tile_off; off_x <= max_tile_off; off_x += 256) {
+                    int fx = native_x0 + base_x + off_x + col;
+                    if (fx < 0 || fx >= out_w) continue;
+                    if (fx >= native_x0 && fx < native_x0 + 256) continue;
+                    row_out[fx] = spc;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
 static uint8_t s_title_tiles[30][12];
 static uint8_t s_title_pals[30][12];
 static int s_title_tables_init = 0;
@@ -823,8 +899,11 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             if (kirby_is_title_screen()) {
                 return render_title_widescreen_margins(out, out_w, out_h, native_x0);
             }
-            if (kirby_is_intro_screen() || kirby_is_story_screen()) {
+            if (kirby_is_intro_screen()) {
                 return render_intro_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_story_screen()) {
+                return render_story_widescreen_margins(out, out_w, out_h, native_x0);
             }
             if (kirby_is_subgame_explanation()) {
                 return render_subgame_explanation_widescreen_margins(out, out_w, out_h, native_x0);
