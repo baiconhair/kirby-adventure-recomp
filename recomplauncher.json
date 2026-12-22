@@ -31,8 +31,8 @@
     "options": [
       {
         "id": "install_w64devkit",
-        "label": "Download portable C compiler & Make (w64devkit)",
-        "note": "Used only if gcc or make is missing. Downloads w64devkit 2.12.1 (~66 MB) into {data}/toolchain with no admin rights.",
+        "label": "Download portable build tools (w64devkit)",
+        "note": "Used only if required build tools are missing. Downloads w64devkit 2.12.1 (~66 MB) with no admin rights.",
         "os": ["windows"],
         "default": true,
         "args": ["--install-w64devkit"]
@@ -40,7 +40,7 @@
       {
         "id": "install_python",
         "label": "Download portable Python 3",
-        "note": "Used only if Python 3 is missing. Downloads Python 3.12.10 embeddable (~11 MB) into {data}/toolchain with no admin rights.",
+        "note": "Used only if Python 3 is missing. Downloads portable Python 3.12.10 (~11 MB) with no admin rights.",
         "os": ["windows"],
         "default": true,
         "args": ["--install-python"]
@@ -87,7 +87,7 @@
     {
       "id": "widescreen",
       "label": "Aspect Ratio / Widescreen",
-      "help": "Expand the viewport to 16:9, 21:9, or Fit Window with 100% bit-exact 4:3 simulation determinism.",
+      "help": "Expand the view to 16:9, 21:9, or Fit Window while keeping the original gameplay intact.",
       "group": "Display",
       "defaults": {
         "Display/Widescreen": "0",
@@ -230,7 +230,7 @@
     {
       "id": "margin_style",
       "label": "Widescreen Margin Style",
-      "help": "How out-of-bounds lateral margins are rendered in widescreen.",
+      "help": "How the extra side areas of the screen look in widescreen.",
       "group": "Display",
       "when": {
         "Display/Widescreen": "1"
@@ -299,7 +299,7 @@
     {
       "id": "clean_scrolling",
       "label": "Clean Scrolling",
-      "help": "Mitigate horizontal scrolling seam artifacts while keeping bit-exact determinism.",
+      "help": "Reduces flickering edges when the screen scrolls sideways, without changing gameplay.",
       "group": "Enhancements",
       "defaults": {
         "Enhancements/CleanScrolling": "1"
@@ -321,8 +321,8 @@
     },
     {
       "id": "wide_actors",
-      "label": "WideActors",
-      "help": "Expand actor spawning and culling into widescreen margins (paused in title demo).",
+      "label": "Wide Actors",
+      "help": "Lets enemies and objects appear in the extra widescreen areas (paused during the title-screen demo).",
       "group": "Enhancements",
       "when": {
         "Display/Widescreen": "1"
@@ -332,7 +332,7 @@
       },
       "choices": [
         {
-          "label": "Off (Stock 4:3 Simulation)",
+          "label": "Off (Original 4:3)",
           "set": {
             "Enhancements/WideActors": "0"
           }
@@ -348,7 +348,7 @@
     {
       "id": "smooth_sprites",
       "label": "Smooth Sprites",
-      "help": "Smooth dissolve fade-in/fade-out for sprite spawns and edge despawns.",
+      "help": "Smoothly fades characters and objects in and out when appearing or leaving the screen edges.",
       "group": "Enhancements",
       "defaults": {
         "Enhancements/SmoothSprites": "0"
@@ -370,8 +370,8 @@
     },
     {
       "id": "water_reflections",
-      "label": "Planar Water Reflections",
-      "help": "Real-time water reflections driven by the game's collision table.",
+      "label": "Water Reflections",
+      "help": "Adds real-time reflections on water surfaces.",
       "group": "Enhancements",
       "defaults": {
         "Enhancements/Reflections": "0"
@@ -394,7 +394,7 @@
     {
       "id": "underwater_translucency",
       "label": "Underwater Transparency",
-      "help": "Blend submerged sprites naturally with the water behind them using the game's collision table.",
+      "help": "Makes Kirby and enemies slightly transparent while underwater.",
       "group": "Enhancements",
       "defaults": {
         "Enhancements/UnderwaterTranslucency": "0"
@@ -417,7 +417,7 @@
     {
       "id": "no_slowdown",
       "label": "No-Slowdown Mode (CPU Overclock)",
-      "help": "Eliminate original hardware slowdown without altering audio pitch or raster splits.",
+      "help": "Removes original game slowdown without changing audio pitch or visual timing.",
       "group": "Enhancements",
       "defaults": {
         "Enhancements/NoSlowdown": "0"
@@ -440,7 +440,7 @@
     {
       "id": "jump_buffer",
       "label": "Jump Buffer (Frames)",
-      "help": "Remembers an A press before landing (0 = off / stock NES, 6 recommended).",
+      "help": "Remembers an A press before landing (0 = off / original NES, 6 recommended).",
       "group": "Enhancements",
       "defaults": {
         "Enhancements/JumpBuffer": "0"
@@ -456,7 +456,7 @@
     {
       "id": "coyote_time",
       "label": "Coyote Time (Frames)",
-      "help": "Grace window to jump after stepping off a ledge (0 = off / stock NES, 6 recommended).",
+      "help": "Grace window to jump after stepping off a ledge (0 = off / original NES, 6 recommended).",
       "group": "Enhancements",
       "defaults": {
         "Enhancements/CoyoteTime": "0"
@@ -486,8 +486,8 @@
     },
     {
       "id": "stereo_sfx",
-      "label": "Directional Spatial Stereo SFX",
-      "help": "Pan sound effects in stereo based on on-screen actor/event positions.",
+      "label": "Spatial Stereo SFX",
+      "help": "Plays sound effects from the left or right depending on where they happen on screen.",
       "group": "Audio",
       "defaults": {
         "Audio/StereoSfx": "0"
@@ -528,7 +528,7 @@
     {
       "id": "player1_input",
       "label": "Player 1 Input",
-      "help": "Choose whether Player 1 reads from Keyboard, Gamepad, or both simultaneously.",
+      "help": "Choose whether Player 1 uses Keyboard, Gamepad, or both at the same time.",
       "group": "Input",
       "defaults": {
         "Input/Player1Source": "3"
