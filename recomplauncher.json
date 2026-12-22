@@ -322,7 +322,7 @@
     {
       "id": "wide_actors",
       "label": "WideActors",
-      "help": "Expand actor spawning and culling into widescreen lateral margins.",
+      "help": "Expand actor spawning and culling into widescreen margins (paused in title demo).",
       "group": "Enhancements",
       "when": {
         "Display/Widescreen": "1"

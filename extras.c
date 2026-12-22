@@ -756,7 +756,7 @@ const char *game_arg_usage(void) {
     return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --water-reflections [0|1] Enable planar water reflections (default 0)\n"
-           "  --wide-actors [0|1]       Enable expanded simulation/culling window for actors\n"
+           "  --wide-actors [0|1]       Enable expanded actor spawning/culling in widescreen (paused in title demo)\n"
            "  --clean-scrolling [0|1]   Mitigate horizontal scrolling seam artifacts (default 1)\n"
            "  --expand-hud [0|1]        Extend HUD border into widescreen margins (default 1)\n"
            "  --margin-style <mode>     Out-of-bounds margin fill (off|fade|border|mist|raw or 0..4)\n"

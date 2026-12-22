@@ -77,7 +77,7 @@
 - **Visual, Audio & Gameplay Enhancements**:
   - **Widescreen (16:9 / 21:9 / Fit)** (`kirby_widescreen_renderer.c`) with 100% bit-exact 4:3 simulation determinism, zoom modes (`100%` 240p, `115%` 208p, `125%` 192p), configurable out-of-bounds margin styles, and optional HUD expansion.
   - **Clean Scrolling**: Eliminates horizontal scroll-seam artifacts in both 4:3 and widescreen with zero simulation divergence.
-  - **WideActors** (`kirby_wide_actors.c`): Expanded actor spawning, 16-bit metasprite shadow OAM, Warp Star bounds, and culling windows for widescreen margins.
+  - **WideActors** (`kirby_wide_actors.c`): Expanded actor spawning, 16-bit metasprite shadow OAM, Warp Star bounds, and culling windows for widescreen margins (automatically paused during the title-screen attract demo to preserve demo sync and sprite CHR integrity; active in all stages/hubs).
   - **Smooth Sprites** (`kirby_sprite_interpolator.c`): Smooth fade-in/fade-out dissolve interpolation for sprite spawns and edge despawns.
   - **Planar Water Reflections** (`kirby_reflections.c`): Real-time planar water reflections driven by the game's Bank `0x12` collision table and pre-IRQ sprite layer.
   - **Directional Spatial Stereo SFX** (`kirby_spatial_sfx.c`): Stereo panning for sound effects based on on-screen actor/event positions.
@@ -194,6 +194,8 @@ Keybindings can be customized in `keybinds.ini`.
 | **No-Slowdown (Overclock)** | `--overclock <pct>` (`0` disables) | `[Enhancements] NoSlowdown`, `OverclockPercent` | `0`, `100` |
 | **Jump Buffer** | `--jump-buffer [0..15]` / `--no-jump-buffer` | `[Enhancements] JumpBuffer` | `0` |
 | **Coyote Time** | `--coyote-time [0..15]` / `--no-coyote-time` | `[Enhancements] CoyoteTime` | `0` |
+
+> **Note:** `WideActors` (as well as `Jump Buffer` and `Coyote Time`) is automatically paused during the title-screen attract-mode demo to keep demo input playback in sync and prevent sprite CHR bank conflicts; it resumes automatically as soon as you start playing.
 
 <details>
 <summary><b>Environment Overrides & Telemetry Flags</b></summary>
