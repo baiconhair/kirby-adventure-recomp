@@ -785,6 +785,7 @@ static int render_quick_draw_widescreen_margins(uint32_t *out, int out_w, int ou
 
     int scroll_x = ((ppuctrl & 1) << 8) | (int)g_ppuscroll_x;
     int scroll_y = (int)g_ppuscroll_y;
+    int neg_top = (scroll_y >= 240) ? (256 - scroll_y) : 0;
 
     for (int margin = 0; margin < 2; margin++) {
         int x_start = (margin == 0) ? 0 : (native_x0 + 256);
@@ -800,7 +801,11 @@ static int render_quick_draw_widescreen_margins(uint32_t *out, int out_w, int ou
             const uint8_t *nt = g_ppu_nt + phys_nt * 0x400;
 
             for (int sy = 0; sy < out_h; sy++) {
-                int wy = (sy + scroll_y) % 240;
+                if (sy < neg_top) {
+                    out[(size_t)sy * out_w + fb_x] = 0xFF000000u;
+                    continue;
+                }
+                int wy = (scroll_y >= 240) ? (sy - neg_top) : ((sy + scroll_y) % 240);
                 int nt_row = wy >> 3;
                 int py = wy & 7;
                 uint8_t tile_id = nt[nt_row * 32 + nt_col];
@@ -812,6 +817,63 @@ static int render_quick_draw_widescreen_margins(uint32_t *out, int out_w, int ou
                 uint8_t hi = chr[chr_off + 8];
                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
                 out[(size_t)sy * out_w + fb_x] = cached_pal_colors[pal_base][ci];
+            }
+        }
+    }
+
+    /* During negative vertical screen shake (scroll_y >= 240, e.g. 254 = -2px),
+     * the native PPU reads coarse_y = 31 (attribute table bytes) for the top
+     * neg_top scanlines. Mask them black across the center viewport so the
+     * letterbox bar stays clean and matches both margins. */
+    if (neg_top > 0) {
+        int c_end = native_x0 + 256;
+        if (c_end > out_w) c_end = out_w;
+        int c_start = (native_x0 < 0) ? 0 : native_x0;
+        for (int sy = 0; sy < neg_top && sy < out_h; sy++) {
+            uint32_t *row_out = out + (size_t)sy * out_w;
+            for (int fb_x = c_start; fb_x < c_end; fb_x++) {
+                row_out[fb_x] = 0xFF000000u;
+            }
+        }
+    }
+
+    /* Original NES edge bug on "NO BONUS" ($47 == 0x60): residual OAM sprite
+     * tile 0xDA sits at x = 254..255, y = 56, leaking a 2px ')' sliver on the
+     * right edge of the native 4:3 sky. Repaint that tiny rectangle from the
+     * live nametable without modifying OAM or RAM. */
+    if (g_ram[0x47] == 0x60) {
+        for (int s = 0; s < 64; s++) {
+            uint8_t oy = g_ppu_oam[s * 4 + 0];
+            uint8_t otile = g_ppu_oam[s * 4 + 1];
+            uint8_t ox = g_ppu_oam[s * 4 + 3];
+            if (otile == 0xDA && ox >= 252 && oy >= 48 && oy <= 64) {
+                for (int sx = (int)ox; sx < 256; sx++) {
+                    int fb_x = native_x0 + sx;
+                    if (fb_x < 0 || fb_x >= out_w) continue;
+                    int wx = (scroll_x + sx) & 511;
+                    int phys_nt = (wx >> 8) & 1;
+                    int nt_col = (wx >> 3) & 31;
+                    int bit = 7 - (wx & 7);
+                    const uint8_t *nt = g_ppu_nt + phys_nt * 0x400;
+                    for (int sy = (int)oy + 1; sy <= (int)oy + 16 && sy < out_h; sy++) {
+                        if (sy < neg_top) {
+                            out[(size_t)sy * out_w + fb_x] = 0xFF000000u;
+                            continue;
+                        }
+                        int wy = (scroll_y >= 240) ? (sy - neg_top) : ((sy + scroll_y) % 240);
+                        int nt_row = wy >> 3;
+                        int py = wy & 7;
+                        uint8_t tile_id = nt[nt_row * 32 + nt_col];
+                        uint8_t attr = nt[0x3C0 + (nt_row >> 2) * 8 + (nt_col >> 2)];
+                        int shift = ((nt_row >> 1) & 1) * 4 + ((nt_col >> 1) & 1) * 2;
+                        int pal_base = (attr >> shift) & 3;
+                        int chr_off = chr_base + (int)tile_id * 16 + py;
+                        uint8_t lo = chr[chr_off];
+                        uint8_t hi = chr[chr_off + 8];
+                        int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                        out[(size_t)sy * out_w + fb_x] = cached_pal_colors[pal_base][ci];
+                    }
+                }
             }
         }
     }
