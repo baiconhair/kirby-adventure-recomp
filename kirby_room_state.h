@@ -101,14 +101,29 @@ static inline int kirby_is_egg_catcher(void) {
 }
 
 /* Quick Draw gameplay loads BG CHR 1KB banks $00, $5E, $5F, $77 across both
- * nametables (NT0 + NT1, 512px wide) for all rounds/opponents/result screens. */
+ * nametables (NT0 + NT1, 512px wide), switching $47 to $60 when "NO BONUS"
+ * appears while keeping the letterbox bar tile $03 at NT0[0]. */
 static inline int kirby_is_quick_draw(void) {
     if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
     if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
     return g_ram[0x44] == 0x00 &&
            g_ram[0x45] == 0x5E &&
            g_ram[0x46] == 0x5F &&
-           g_ram[0x47] == 0x77;
+           (g_ram[0x47] == 0x77 || g_ram[0x47] == 0x60) &&
+           g_ppu_nt[0] == 0x03;
+}
+
+/* Quick Draw Bonus summary screen uses the same $00, $5E, $5F, $60 BG CHR
+ * banks as "NO BONUS", but renders full-height 240p sky (NT0[0] != $03)
+ * with residual duel tiles left in NT1. */
+static inline int kirby_is_quick_draw_bonus(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0x00 &&
+           g_ram[0x45] == 0x5E &&
+           g_ram[0x46] == 0x5F &&
+           g_ram[0x47] == 0x60 &&
+           g_ppu_nt[0] != 0x03;
 }
 
 static inline int kirby_is_subgame_gameplay(void) {

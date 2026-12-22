@@ -742,6 +742,71 @@ static int render_quick_draw_widescreen_margins(uint32_t *out, int out_w, int ou
     return 1;
 }
 
+static int render_quick_draw_bonus_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    /* Quick Draw Bonus summary screen: full-height sky (tile 0x01, pal 2)
+     * in r00..r22, low cloud wisps (r23, pal 2), and periodic 10-column
+     * desert mesas/horizon/sand (r24..r29, pal 3). Column u=9 (tile_x=-1)
+     * places mesa left half 0x40/0x41 to complete the clipped mesa at col 0. */
+    static const uint8_t s_qd_bonus_horizon[7][10] = {
+        /* r23 (pal 2) */ { 0x01, 0x01, 0x01, 0x59, 0x01, 0x5A, 0x01, 0x01, 0x01, 0x01 },
+        /* r24 (pal 3) */ { 0x50, 0x01, 0x46, 0x48, 0x4A, 0x50, 0x01, 0x01, 0x01, 0x40 },
+        /* r25 (pal 3) */ { 0x51, 0x52, 0x47, 0x49, 0x4B, 0x51, 0x52, 0x53, 0x53, 0x41 },
+        /* r26 (pal 3) */ { 0x57, 0x57, 0x57, 0x54, 0x54, 0x54, 0x56, 0x56, 0x54, 0x57 },
+        /* r27 (pal 3) */ { 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55 },
+        /* r28 (pal 3) */ { 0x00, 0x00, 0x58, 0x58, 0x58, 0x00, 0x00, 0x00, 0x00, 0x00 },
+        /* r29 (pal 3) */ { 0x00, 0x58, 0x58, 0x58, 0x58, 0x58, 0x00, 0x00, 0x00, 0x00 },
+    };
+
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
+    uint32_t cached_pal_colors[4][4];
+    for (int p = 0; p < 4; p++) {
+        cached_pal_colors[p][0] = bg_color;
+        cached_pal_colors[p][1] = g_nes_palette[g_ppu_pal[(p * 4 + 1) & 0x1F] & 0x3F];
+        cached_pal_colors[p][2] = g_nes_palette[g_ppu_pal[(p * 4 + 2) & 0x1F] & 0x3F];
+        cached_pal_colors[p][3] = g_nes_palette[g_ppu_pal[(p * 4 + 3) & 0x1F] & 0x3F];
+    }
+
+    for (int margin = 0; margin < 2; margin++) {
+        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
+        int x_end   = (margin == 0) ? native_x0 : out_w;
+
+        for (int fb_x = x_start; fb_x < x_end; fb_x++) {
+            int sx = fb_x - native_x0;
+            int tile_x = (sx >= 0) ? (sx >> 3) : -(((-sx) + 7) >> 3);
+            int pixel_in_tile = sx - tile_x * 8;
+            int bit = 7 - pixel_in_tile;
+            int u = ((tile_x % 10) + 10) % 10;
+
+            for (int sy = 0; sy < out_h; sy++) {
+                int ty = sy >> 3;
+                int py = sy & 7;
+                uint8_t tile_id;
+                int pal_base;
+                if (ty < 23) {
+                    tile_id = 0x01;
+                    pal_base = 2;
+                } else {
+                    tile_id = s_qd_bonus_horizon[ty - 23][u];
+                    pal_base = (ty == 23) ? 2 : 3;
+                }
+                int chr_off = chr_base + (int)tile_id * 16 + py;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                out[(size_t)sy * out_w + fb_x] = cached_pal_colors[pal_base][ci];
+            }
+        }
+    }
+    return 1;
+}
+
 int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             int native_x0, const uint32_t *native,
                             void *user) {
@@ -772,6 +837,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             }
             if (kirby_is_quick_draw()) {
                 return render_quick_draw_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_quick_draw_bonus()) {
+                return render_quick_draw_bonus_widescreen_margins(out, out_w, out_h, native_x0);
             }
         }
         return 0;
