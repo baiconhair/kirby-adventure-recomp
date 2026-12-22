@@ -14,6 +14,7 @@ extern void func_D796(void);
 extern uint16_t g_rts_target;
 
 int g_wide_actors_enabled = 0;
+int g_wide_actors_render_enabled = 0;
 int16_t g_ws_shadow_0300_x16[64];
 
 static int s_wide_actors_configured = 0;
@@ -40,11 +41,7 @@ int kirby_wide_actors_is_suspended_for_demo(void) {
     return s_suspended_for_demo;
 }
 
-int kirby_wide_actors_get_pad_px(void) {
-    sync_effective_enabled();
-    if (!g_wide_actors_enabled) {
-        return 0;
-    }
+static int compute_widescreen_pad_px(void) {
     if (g_render_width > 256) {
         int margin = (g_render_width - 256) / 2;
         /* Round up to nearest multiple of 16 for clean block/tile alignment */
@@ -54,6 +51,22 @@ int kirby_wide_actors_get_pad_px(void) {
         return 96;
     }
     return 0;
+}
+
+int kirby_wide_actors_get_pad_px(void) {
+    sync_effective_enabled();
+    if (!g_wide_actors_enabled) {
+        return 0;
+    }
+    return compute_widescreen_pad_px();
+}
+
+int kirby_wide_actors_get_render_pad_px(void) {
+    sync_effective_enabled();
+    if (!g_wide_actors_render_enabled) {
+        return 0;
+    }
+    return compute_widescreen_pad_px();
 }
 
 static int count_free_slots(int max_slot) {
@@ -136,13 +149,14 @@ static void reset_wide_spawn_locks(void) {
 }
 
 /* Reconciles the user's configured WideActors preference with attract-mode
- * demo state ($07F4 != 0). Keeping WideActors suspended during the demo
- * preserves input-replay timing and avoids MMC3 CHR bank $0043 conflicts
- * while keeping widescreen rendering active. */
+ * demo state ($07F4 != 0). During the demo, enemy wide-spawning is paused
+ * (g_wide_actors_enabled = 0) to preserve input-replay timing and avoid MMC3
+ * CHR bank $0043 conflicts, while 16-bit metasprites and tight Kirby-projectile
+ * culling remain active (g_wide_actors_render_enabled = 1). */
 static void sync_effective_enabled(void) {
     int in_demo = kirby_is_attract_demo();
-    int effective = (s_wide_actors_configured && !in_demo) ? 1 : 0;
-    g_wide_actors_enabled = effective;
+    g_wide_actors_render_enabled = s_wide_actors_configured ? 1 : 0;
+    g_wide_actors_enabled = (s_wide_actors_configured && !in_demo) ? 1 : 0;
 
     if (s_wide_actors_configured && in_demo) {
         if (!s_suspended_for_demo) {
@@ -152,12 +166,12 @@ static void sync_effective_enabled(void) {
             s_reseed_cam_x = 0;
             s_reseed_cam_y = 0;
             s_tracked_room_key = 0xFFFFFFFFu;
-            printf("[WideActors] Suspended during attract-mode demo (resumes in gameplay)\n");
+            printf("[WideActors] Demo safe mode: enemy wide-spawning paused (16-bit sprites & projectiles active)\n");
         }
     } else if (s_suspended_for_demo) {
         s_suspended_for_demo = 0;
         if (s_wide_actors_configured) {
-            printf("[WideActors] Resumed (exited attract-mode demo)\n");
+            printf("[WideActors] Resumed full mode (exited attract-mode demo)\n");
         }
     }
 }

@@ -409,7 +409,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
                  * Clusters appearing in the screen interior (flicker recovery, items, effects)
                  * start fully opaque to prevent oscillation or unwanted transparency!
                  */
-                int pad_px = kirby_wide_actors_get_pad_px();
+                int pad_px = kirby_wide_actors_get_render_pad_px();
                 int min_edge_x = -pad_px;
                 int max_edge_x = 256 + pad_px;
                 int is_outer_edge = (tc->center_x <= min_edge_x + 16 || tc->center_x >= max_edge_x - 16);
@@ -480,7 +480,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         s_tracked[t].missed_frames++;
         if (s_tracked[t].missed_frames == 1) {
             int last_sx = s_tracked[t].last_screen_x;
-            int pad_px = kirby_wide_actors_get_pad_px();
+            int pad_px = kirby_wide_actors_get_render_pad_px();
             int min_edge_x = -pad_px;
             int max_edge_x = 256 + pad_px;
             if (last_sx <= min_edge_x + BORDER_THRESHOLD_PX || last_sx >= max_edge_x - BORDER_THRESHOLD_PX) {
