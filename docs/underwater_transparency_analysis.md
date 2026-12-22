@@ -5,9 +5,9 @@
 This document details the reverse-engineering analysis and architectural plan for implementing **authentic underwater translucency** for Kirby, stage enemies (e.g., Blipper, Glunk), and submerged entities in *Kirby's Adventure (USA)* on the native PC/Android recompilation platform (`kirby_recomp`).
 
 > [!NOTE]
-> In accordance with project instructions, this document serves strictly as an analytical design and reference record. Underwater sprite translucency is **not** applied to the active runtime rendering pipeline at this time, preserving bit-exact NES baseline visuals.
+> **Status (2026-12):** Implemented as an opt-in enhancement (`UnderwaterTranslucency = 0` by default) inside the unified water compositor (`kirby_reflections.c`), preserving bit-exact NES baseline visuals when disabled.
 >
-> **Update (2026-12):** The planar **Water Reflections** subsystem (`kirby_reflections.c`) is now implemented and shares the exact water-detection, background-snapshot, and pre-IRQ `PPUMASK` infrastructure required for underwater translucency.
+> Planar **Water Reflections** (`kirby_reflections.c`) shares the exact water-detection, background-snapshot, and pre-IRQ `PPUMASK` infrastructure with underwater translucency.
 
 ---
 
@@ -57,7 +57,7 @@ Samples Kirby's/actors' submerged RAM flags (`g_sram[0x60BC + X]`) and applies u
 
 #### Approach C (Recommended): Authentic `$83D3` Metatile Water Mask + Snapshot Compositing
 Reuses the exact infrastructure built for `kirby_reflections.c`:
-1. **Per-pixel water mask:** Classify visible metatiles using `s_kirby_terrain_table_b12` (`is_open_water_col`), refining the top wave crest by advancing through transparent BG pixels (`bg_opaque == 0`) at the surface metatile.
+1. **Per-pixel water mask:** Classify visible metatiles using `s_kirby_terrain_table_b12` (`is_submerged_col`, `(col & 0x80) != 0` — covering open water, submerged thin platforms, and slopes to avoid opaque flickering), refining the top wave crest by advancing through transparent BG pixels (`bg_opaque == 0`) at the surface metatile.
 2. **Pure BG access across 4:3 and Widescreen:**
    - Native viewport: `ppu_renderer_get_bg_color_snapshot()` and `ppu_renderer_get_bg_opaque_snapshot()`.
    - Widescreen margins & `CleanScrolling` seam bands: `kirby_widescreen_get_bg_pixel()`.
@@ -77,21 +77,21 @@ Submerged sprite translucency should utilize 32-bit linear alpha blending agains
 $$C_{\text{out}} = \alpha \cdot C_{\text{sprite}} + (1 - \alpha) \cdot C_{\text{bg}}$$
 
 Where:
-- $\alpha \approx 0.75$ (75% sprite opacity, 25% water background blend).
+- $\alpha \approx 0.75$ (`WATER_TRANS_SPR_ALPHA = 192` / 256: 75% sprite opacity, 25% local water background blend).
 - Color channels (Red, Green, Blue) are extracted, interpolated (integer fixed-point `>> 8`), and packed back into `0xFFRRGGBB`.
-- Palette highlights (e.g., eye whites or specular gleams with NES color `$30`) can optionally retain higher opacity ($\alpha \approx 0.90$) to preserve character readability.
+- Uniform alpha is applied across the submerged sprite pixels (no hardcoded `$30` white exception), blending directly against the local water pixel so stage-native tinted water tiles do not suffer from double-tinting.
 
 ---
 
-## 4. Integration Blueprint for Future Activation
+## 4. Integration Points
 
-When this enhancement is activated in the future, the integration points match the existing enhancement pattern:
+This enhancement is integrated into the existing enhancement pipeline:
 1. **Config & CLI:**
-   - Add `underwater_translucency` (default `0`, opt-in) to `NesConfig` in `nesrecomp/runner/include/config.h` and `config.c` (`[Enhancements] UnderwaterTranslucency`).
-   - Parse in `extras.c` (`read_config_enhancements()`, `NESRECOMP_UNDERWATER_TRANSLUCENCY`, `--underwater-translucency [0|1]`).
-2. **Shared Water Grid / Hook:**
-   - Extract or share the `$83D3` Bank `0x12` open-water grid helper from `kirby_reflections.c` so both planar reflections and underwater translucency use one single source of truth with O(1) per-room caching.
-3. **Compositor Ordering (`game_post_render()`):**
-   - Run planar water reflections first (`kirby_reflections_render()`), then apply submerged sprite translucency (or combine both in a unified water pass) so real submerged sprites blend cleanly over both the water background and any surface reflections.
-4. **Android UI:**
-   - Expose `nativeSetUnderwaterTranslucency` / `nativeGetUnderwaterTranslucency` in `kirby_android_bridge.c` and `KirbyBridge.kt`, and surface it in `QuickMenuDialog.kt`.
+   - `underwater_translucency` (default `0`, opt-in) in `NesConfig` (`nesrecomp/runner/include/config.h` and `config.c`, `[Enhancements] UnderwaterTranslucency`, alias `WaterTransparency`).
+   - Parsed in `extras.c` (`read_config_enhancements()`, `NESRECOMP_UNDERWATER_TRANSLUCENCY` / `NESRECOMP_WATER_TRANSPARENCY`, `--underwater-translucency [0|1]` / `--water-transparency [0|1]`).
+2. **Unified Water Pass (`kirby_reflections.c`):**
+   - Shares the `$83D3` Bank `0x12` collision grid, FNV-1a per-room cache, wave-crest scan, BG snapshots, and pre-IRQ sprite raster layer with planar reflections.
+   - When both are enabled, surface reflections composite onto the water first, and submerged sprites blend over `water + reflection`.
+3. **Android UI & RecompLauncher:**
+   - Exposed via `nativeSetUnderwaterTranslucency` / `nativeGetUnderwaterTranslucency` in `kirby_android_bridge.c`, `KirbyBridge.kt`, and `QuickMenuDialog.kt`.
+   - Exposed in `recomplauncher.json` under `Enhancements` (`underwater_translucency`).

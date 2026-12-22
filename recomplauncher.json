@@ -392,6 +392,29 @@
       ]
     },
     {
+      "id": "underwater_translucency",
+      "label": "Underwater Transparency",
+      "help": "Blend submerged sprites naturally with the water behind them using the game's collision table.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/UnderwaterTranslucency": "0"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/UnderwaterTranslucency": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/UnderwaterTranslucency": "1"
+          }
+        }
+      ]
+    },
+    {
       "id": "no_slowdown",
       "label": "No-Slowdown Mode (CPU Overclock)",
       "help": "Eliminate original hardware slowdown without altering audio pitch or raster splits.",

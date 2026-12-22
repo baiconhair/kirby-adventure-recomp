@@ -80,6 +80,7 @@
   - **WideActors** (`kirby_wide_actors.c`): Expanded actor spawning, 16-bit metasprite shadow OAM, Warp Star bounds, and culling windows for widescreen margins (automatically paused during the title-screen attract demo to preserve demo sync and sprite CHR integrity; active in all stages/hubs).
   - **Smooth Sprites** (`kirby_sprite_interpolator.c`): Smooth fade-in/fade-out dissolve interpolation for sprite spawns and edge despawns.
   - **Planar Water Reflections** (`kirby_reflections.c`): Real-time planar water reflections driven by the game's Bank `0x12` collision table and pre-IRQ sprite layer.
+  - **Underwater Transparency** (`kirby_reflections.c`): Optional submerged sprite translucency blended against the local water background (and reflections when both are enabled) using the Bank `0x12` collision table.
   - **Directional Spatial Stereo SFX** (`kirby_spatial_sfx.c`): Stereo panning for sound effects based on on-screen actor/event positions.
   - **No-Slowdown Mode (CPU Overclock)**: Eliminates original hardware slowdown without altering audio pitch, video timing, or MMC3 raster splits.
   - **Jump Buffer & Coyote Time** (`kirby_jump_assist.c`): Optional platforming assists (off by default for 100% stock NES determinism).
@@ -189,6 +190,7 @@ Keybindings can be customized in `keybinds.ini`.
 | **WideActors** | `--wide-actors [0\|1]` | `[Enhancements] WideActors` | `0` |
 | **Smooth Sprites** | `--smooth-sprites [0\|1]` | `[Enhancements] SmoothSprites` | `0` |
 | **Water Reflections** | `--water-reflections [0\|1]` / `--no-reflections` | `[Enhancements] Reflections` | `0` |
+| **Underwater Transparency** | `--underwater-translucency [0\|1]` / `--water-transparency [0\|1]` | `[Enhancements] UnderwaterTranslucency` | `0` |
 | **Spatial Stereo SFX** | `--stereo-sfx [0\|1]`, `--stereo-sfx-width <0..100>` | `[Audio] StereoSfx`, `StereoSfxWidth` | `0`, `75` |
 | **Fast APU** | `--fast-apu [0\|1]` | `[Audio] FastApu` | `0` |
 | **No-Slowdown (Overclock)** | `--overclock <pct>` (`0` disables) | `[Enhancements] NoSlowdown`, `OverclockPercent` | `0`, `100` |
