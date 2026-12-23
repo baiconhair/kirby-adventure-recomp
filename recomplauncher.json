@@ -230,7 +230,7 @@
     {
       "id": "margin_style",
       "label": "Widescreen Margin Style",
-      "help": "How the extra side areas of the screen look in widescreen.",
+      "help": "How widescreen fills empty space past a stage's start or end. Off: black. Others repeat the end scenery: Fade fades to dark, Border adds a divider and dims, Mist blends into the background, Raw just repeats it.",
       "group": "Display",
       "when": {
         "Display/Widescreen": "1"
