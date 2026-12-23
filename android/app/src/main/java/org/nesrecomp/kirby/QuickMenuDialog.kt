@@ -1,5 +1,6 @@
 package org.nesrecomp.kirby
 
+import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
@@ -46,6 +47,7 @@ class QuickMenuDialog(
     private var currentSlot = 1
     private val slotHasData = BooleanArray(4)
     private var shouldUnpauseOnDismiss = true
+    private var confirmLoadDialog: AlertDialog? = null
 
     private val dp = context.resources.displayMetrics.density
 
@@ -82,6 +84,8 @@ class QuickMenuDialog(
     }
 
     override fun onDetachedFromWindow() {
+        confirmLoadDialog?.dismiss()
+        confirmLoadDialog = null
         super.onDetachedFromWindow()
         if (shouldUnpauseOnDismiss) {
             KirbyBridge.nativeSetMenuPaused(false)
@@ -89,6 +93,8 @@ class QuickMenuDialog(
     }
 
     override fun dismiss() {
+        confirmLoadDialog?.dismiss()
+        confirmLoadDialog = null
         super.dismiss()
         if (shouldUnpauseOnDismiss) {
             KirbyBridge.nativeSetMenuPaused(false)
@@ -365,13 +371,74 @@ class QuickMenuDialog(
         }
         saveRow.addView(btnSave)
 
-        // Load Button
+        // Load Button (with empty-slot guard and confirmation dialog)
         val btnLoad = createActionButton("📂 Load", Color.parseColor("#38BDF8"), Color.parseColor("#3338BDF8")) {
-            KirbyBridge.nativeSavestate(currentSlot, false)
-            onToastRequested("Loaded from Slot $currentSlot!")
-            dismiss()
+            if (!slotHasData[currentSlot - 1]) {
+                onToastRequested("Slot $currentSlot is empty")
+                return@createActionButton
+            }
+            confirmLoadDialog?.dismiss()
+            confirmLoadDialog = AlertDialog.Builder(context)
+                .setTitle("Load Slot $currentSlot?")
+                .setMessage("Current progress will be replaced (a backup is saved automatically).")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Load") { _, _ ->
+                    KirbyBridge.nativeSavestate(currentSlot, false)
+                    onToastRequested("Loaded Slot $currentSlot")
+                    dismiss()
+                }
+                .setOnDismissListener {
+                    confirmLoadDialog = null
+                }
+                .show()
         }
         saveRow.addView(btnLoad)
+
+        // Compact Icon-Only Undo Button (enabled only during the 30s window after a load)
+        lateinit var btnUndo: Button
+        fun refreshUndoButton() {
+            val canUndo = KirbyBridge.nativeCanUndoSavestate()
+            btnUndo.isEnabled = canUndo
+            btnUndo.alpha = if (canUndo) 1.0f else 0.35f
+            btnUndo.setTextColor(Color.parseColor(if (canUndo) "#FBBF24" else "#9CA3AF"))
+            btnUndo.background = GradientDrawable().apply {
+                setColor(Color.parseColor(if (canUndo) "#33FBBF24" else "#1FFFFFFF"))
+                cornerRadius = 10f * dp
+                setStroke((1f * dp).toInt(), Color.parseColor(if (canUndo) "#FBBF24" else "#33FFFFFF"))
+            }
+        }
+        btnUndo = Button(context).apply {
+            text = "↺"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            contentDescription = "Undo Load State"
+            isAllCaps = false
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(0, 0, 0, 0)
+            val sz = (32f * dp).toInt()
+            layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                setMargins((4f * dp).toInt(), 0, (4f * dp).toInt(), 0)
+            }
+            setOnClickListener {
+                if (!KirbyBridge.nativeCanUndoSavestate()) {
+                    refreshUndoButton()
+                    onToastRequested("Undo expired")
+                    return@setOnClickListener
+                }
+                if (KirbyBridge.nativeUndoSavestate()) {
+                    onToastRequested("Undid load state")
+                    dismiss()
+                } else {
+                    refreshUndoButton()
+                    onToastRequested("Undo expired")
+                }
+            }
+        }
+        refreshUndoButton()
+        saveRow.addView(btnUndo)
 
         // Export SRM Button (keep engine paused until SAF completes)
         val btnExportSrm = createActionButton("⬆️ Export .SRM", Color.parseColor("#FBBF24"), Color.parseColor("#33FBBF24")) {

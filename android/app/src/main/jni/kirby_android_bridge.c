@@ -66,6 +66,8 @@ extern void runner_pause_audio(int pause_on);
 extern void runner_savestate_slot_path(int slot, char *out, size_t out_len);
 extern int  runner_savestate_save_slot(int slot);
 extern int  runner_savestate_load_slot(int slot);
+extern int  runner_savestate_can_undo(void);
+extern int  runner_savestate_undo_load_queued(void);
 extern void runner_import_srm_and_reset(const char *temp_path);
 extern void runner_flush_sram(void);
 extern const char *save_ram_path(void);
@@ -128,6 +130,7 @@ enum AndroidCmdType {
     CMD_SET_COYOTE_TIME,
     CMD_SAVESTATE_SAVE,
     CMD_SAVESTATE_LOAD,
+    CMD_SAVESTATE_UNDO,
     CMD_IMPORT_SRM,
     CMD_FLUSH_SRAM
 };
@@ -258,6 +261,9 @@ static void kirby_android_drain_commands(void) {
                 break;
             case CMD_SAVESTATE_LOAD:
                 runner_savestate_load_slot(cmd.arg1);
+                break;
+            case CMD_SAVESTATE_UNDO:
+                runner_savestate_undo_load_queued();
                 break;
             case CMD_IMPORT_SRM:
                 runner_import_srm_and_reset(cmd.str_arg);
@@ -505,11 +511,14 @@ JNIEXPORT jboolean JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeHasSavestate(JNIEnv *env, jclass clazz, jint slot) {
     (void)env; (void)clazz;
     if (slot < 1 || slot > 4) return JNI_FALSE;
-    char path[512];
+    char path[1100];
     runner_savestate_slot_path((int)slot, path, sizeof(path));
     FILE *f = fopen(path, "rb");
     if (!f) return JNI_FALSE;
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return JNI_FALSE;
+    }
     long sz = ftell(f);
     fclose(f);
     return (sz > 0) ? JNI_TRUE : JNI_FALSE;
@@ -520,6 +529,20 @@ Java_org_nesrecomp_kirby_KirbyBridge_nativeSavestate(JNIEnv *env, jclass clazz, 
     (void)env; (void)clazz;
     if (slot < 1 || slot > 4) return JNI_FALSE;
     queue_cmd(isSave ? CMD_SAVESTATE_SAVE : CMD_SAVESTATE_LOAD, (int)slot, NULL);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeCanUndoSavestate(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return runner_savestate_can_undo() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeUndoSavestate(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    if (!runner_savestate_can_undo()) return JNI_FALSE;
+    queue_cmd(CMD_SAVESTATE_UNDO, 0, NULL);
     return JNI_TRUE;
 }
 
