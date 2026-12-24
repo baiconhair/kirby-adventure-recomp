@@ -493,6 +493,29 @@
       ]
     },
     {
+      "id": "emissive_lights",
+      "label": "Emissive Lighting (8-Bit Glow)",
+      "help": "Adds subtle 8-bit dithered light around luminous abilities, stars, bosses, and Cool Spook, including torchlight in dark rooms.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/EmissiveLights": "0"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/EmissiveLights": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/EmissiveLights": "1"
+          }
+        }
+      ]
+    },
+    {
       "id": "no_slowdown",
       "label": "No-Slowdown Mode (CPU Overclock)",
       "help": "Removes original game slowdown without changing audio pitch or visual timing.",
