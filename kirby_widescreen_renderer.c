@@ -1,6 +1,7 @@
 #include "kirby_widescreen_renderer.h"
 #include "kirby_column_oracle.h"
 #include "kirby_reflections.h"
+#include "kirby_emissive_lights.h"
 #include "kirby_sprite_interpolator.h"
 #include "kirby_room_state.h"
 #include "nes_runtime.h"
@@ -1152,7 +1153,8 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     }
 
     const int record_ws_bg = kirby_reflections_is_enabled() ||
-                             kirby_underwater_translucency_is_enabled();
+                             kirby_underwater_translucency_is_enabled() ||
+                             kirby_emissive_lights_is_enabled();
     const int clean_scroll = s_clean_scrolling_enabled;
 
     s_ws_epoch++;

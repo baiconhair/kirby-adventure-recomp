@@ -111,6 +111,7 @@ const char *game_get_name(void) {
 #include "kirby_widescreen_renderer.h"
 #include "kirby_sprite_interpolator.h"
 #include "kirby_reflections.h"
+#include "kirby_emissive_lights.h"
 #include "kirby_wide_actors.h"
 #include "nes_video.h"
 
@@ -260,6 +261,7 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
 
 static int s_cli_reflections_set = 0;
 static int s_cli_underwater_translucency_set = 0;
+static int s_cli_emissive_lights_set = 0;
 static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
 static int s_cli_crt_aspect_set = 0;
@@ -276,6 +278,7 @@ static int s_cli_coyote_time_set = 0;
 
 void game_on_init(void) {
     kirby_reflections_init();
+    kirby_emissive_lights_init();
     kirby_widescreen_init();
     kirby_sprite_interpolator_init();
     kirby_wide_actors_init();
@@ -314,6 +317,12 @@ void game_on_init(void) {
         int v = (ut_env && *ut_env) ? parse_bool_str(ut_env, cfg_underwater_translucency) : cfg_underwater_translucency;
         kirby_underwater_translucency_set_enabled(v);
         g_nes_config.underwater_translucency = v ? 1 : 0;
+    }
+
+    if (!s_cli_emissive_lights_set) {
+        const char *el_env = getenv("NESRECOMP_EMISSIVE_LIGHTS");
+        int v = (el_env && *el_env) ? parse_bool_str(el_env, 0) : 0;
+        kirby_emissive_lights_set_enabled(v);
     }
 
     if (!s_cli_smooth_sprites_set) {
@@ -514,10 +523,12 @@ void game_on_frame(uint64_t frame_count) {
 #if !defined(NESRECOMP_HEADLESS) || !NESRECOMP_HEADLESS
     static Uint8 s_prev_m_key = 0;
     static Uint8 s_prev_h_key = 0;
+    static Uint8 s_prev_l_key = 0;
     int numkeys = 0;
     const Uint8 *keys = SDL_GetKeyboardState(&numkeys);
     Uint8 cur_m = (keys && SDL_SCANCODE_M < numkeys) ? keys[SDL_SCANCODE_M] : 0;
     Uint8 cur_h = (keys && SDL_SCANCODE_H < numkeys) ? keys[SDL_SCANCODE_H] : 0;
+    Uint8 cur_l = (keys && SDL_SCANCODE_L < numkeys) ? keys[SDL_SCANCODE_L] : 0;
     if (cur_m && !s_prev_m_key) {
         int next = (kirby_widescreen_get_oob_style() + 1) % KIRBY_OOB_STYLE_COUNT;
         kirby_widescreen_set_oob_style(next);
@@ -533,8 +544,14 @@ void game_on_frame(uint64_t frame_count) {
         config_save(config_path());
         fprintf(stderr, "[KirbyWS] HUD lateral expansion: %s\n", next ? "ON" : "OFF (black)");
     }
+    if (cur_l && !s_prev_l_key) {
+        int next = !kirby_emissive_lights_is_enabled();
+        kirby_emissive_lights_set_enabled(next);
+        fprintf(stderr, "[EmissiveLights] %s\n", next ? "ON" : "OFF");
+    }
     s_prev_m_key = cur_m;
     s_prev_h_key = cur_h;
+    s_prev_l_key = cur_l;
 #endif
 }
 
@@ -747,6 +764,17 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_underwater_translucency_set = 1;
         return 1;
     }
+    if (strcmp(key, "--emissive-lights") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_emissive_lights_set_enabled(en);
+        s_cli_emissive_lights_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-emissive-lights") == 0) {
+        kirby_emissive_lights_set_enabled(0);
+        s_cli_emissive_lights_set = 1;
+        return 1;
+    }
     if (strcmp(key, "--wide-actors") == 0) {
         int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
         kirby_wide_actors_set_enabled(en);
@@ -852,6 +880,7 @@ const char *game_arg_usage(void) {
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --water-reflections [0|1] Enable planar water reflections (default 0)\n"
            "  --underwater-translucency [0|1] Enable submerged sprite translucency (default 0)\n"
+           "  --emissive-lights [0|1]   [Prototype] Enable diegetic 8-bit emissive lighting (default 0; hotkey L)\n"
            "  --wide-actors [0|1]       Enable expanded actor spawning/culling in widescreen (enemy spawning paused in title demo)\n"
            "  --clean-scrolling [0|1]   Mitigate horizontal scrolling seam artifacts (default 1)\n"
            "  --expand-hud [0|1]        Extend HUD border into widescreen margins (default 1)\n"
@@ -892,6 +921,9 @@ void game_run_main(void) {
 void game_post_render(uint32_t *framebuf) {
     if (kirby_reflections_is_enabled() || kirby_underwater_translucency_is_enabled()) {
         kirby_reflections_render(framebuf, g_render_width, 240, g_widescreen_left);
+    }
+    if (kirby_emissive_lights_is_enabled()) {
+        kirby_emissive_lights_render(framebuf, g_render_width, 240, g_widescreen_left);
     }
     if (g_render_width <= 256 && kirby_sprite_interpolator_is_enabled()) {
         kirby_sprite_interpolator_render_ghosts(framebuf, 256, 240, 0);

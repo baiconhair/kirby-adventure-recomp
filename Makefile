@@ -108,6 +108,7 @@ GAME_SRCS := \
     kirby_widescreen_renderer.c \
     kirby_sprite_interpolator.c \
     kirby_reflections.c \
+    kirby_emissive_lights.c \
     kirby_wide_actors.c \
     kirby_spatial_sfx.c \
     kirby_jump_assist.c \
