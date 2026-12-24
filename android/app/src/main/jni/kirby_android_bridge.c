@@ -81,6 +81,8 @@ extern void kirby_reflections_set_enabled(int enabled);
 extern int  kirby_reflections_is_enabled(void);
 extern void kirby_underwater_translucency_set_enabled(int enabled);
 extern int  kirby_underwater_translucency_is_enabled(void);
+extern void kirby_emissive_lights_set_enabled(int enabled);
+extern int  kirby_emissive_lights_is_enabled(void);
 extern void kirby_clean_scrolling_set_enabled(int enabled);
 extern int  kirby_clean_scrolling_is_enabled(void);
 extern void kirby_widescreen_set_expand_hud(int enabled);
@@ -120,6 +122,7 @@ enum AndroidCmdType {
     CMD_SET_SMOOTH_SPRITES,
     CMD_SET_WATER_REFLECTIONS,
     CMD_SET_UNDERWATER_TRANSLUCENCY,
+    CMD_SET_EMISSIVE_LIGHTS,
     CMD_SET_CLEAN_SCROLLING,
     CMD_SET_EXPAND_HUD,
     CMD_SET_MARGIN_STYLE,
@@ -214,6 +217,11 @@ static void kirby_android_drain_commands(void) {
             case CMD_SET_UNDERWATER_TRANSLUCENCY:
                 kirby_underwater_translucency_set_enabled(cmd.arg1);
                 g_nes_config.underwater_translucency = cmd.arg1 ? 1 : 0;
+                config_save(config_path());
+                break;
+            case CMD_SET_EMISSIVE_LIGHTS:
+                kirby_emissive_lights_set_enabled(cmd.arg1);
+                g_nes_config.emissive_lights = cmd.arg1 ? 1 : 0;
                 config_save(config_path());
                 break;
             case CMD_SET_CLEAN_SCROLLING:
@@ -409,6 +417,18 @@ JNIEXPORT jboolean JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetUnderwaterTranslucency(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return kirby_underwater_translucency_is_enabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEmissiveLights(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_EMISSIVE_LIGHTS, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEmissiveLights(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return kirby_emissive_lights_is_enabled() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
