@@ -261,6 +261,7 @@ static int s_cli_reflections_set = 0;
 static int s_cli_underwater_translucency_set = 0;
 static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
+static int s_cli_crt_aspect_set = 0;
 static int s_cli_wide_actors_set = 0;
 static int s_cli_clean_scrolling_set = 0;
 static int s_cli_expand_hud_set = 0;
@@ -373,6 +374,13 @@ void game_on_init(void) {
         int ct = (ct_env && *ct_env) ? parse_frames_str(ct_env, 6) : cfg_coyote_time;
         kirby_jump_assist_set_coyote_time_frames(ct);
         g_nes_config.coyote_time_frames = kirby_jump_assist_get_coyote_time_frames();
+    }
+
+    if (!s_cli_crt_aspect_set) {
+        const char *crt_env = getenv("NESRECOMP_CRT_ASPECT");
+        if (crt_env && *crt_env) {
+            g_nes_config.crt_aspect = parse_bool_str(crt_env, g_nes_config.crt_aspect) ? 1 : 0;
+        }
     }
 
     if (!s_cli_widescreen_set) {
@@ -616,6 +624,17 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_widescreen_set = 1;
         return 1;
     }
+    if (strcmp(key, "--crt-aspect") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        g_nes_config.crt_aspect = en ? 1 : 0;
+        s_cli_crt_aspect_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-crt-aspect") == 0) {
+        g_nes_config.crt_aspect = 0;
+        s_cli_crt_aspect_set = 1;
+        return 1;
+    }
     if (strcmp(key, "--lag-report") == 0) {
         if (!val) return 0;
         s_lag_report_enabled = 1;
@@ -783,6 +802,8 @@ int game_handle_arg(const char *key, const char *val) {
 
 const char *game_arg_usage(void) {
     return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
+           "  --crt-aspect [0|1]        Stretch 256x240 to 4:3 CRT aspect ratio when widescreen is off (default 0)\n"
+           "  --no-crt-aspect           Disable 4:3 CRT aspect ratio (pixel-perfect 256x240)\n"
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --water-reflections [0|1] Enable planar water reflections (default 0)\n"
            "  --underwater-translucency [0|1] Enable submerged sprite translucency (default 0)\n"
