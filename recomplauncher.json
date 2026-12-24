@@ -176,26 +176,26 @@
     {
       "id": "palette",
       "label": "Color Palette",
-      "help": "Selects the NES color palette used for display. Default (Raw) matches the original build; 2C02 and CRT Warm (FBX) emulate classic NTSC TV color output.",
+      "help": "Changes the game's color tones. Default uses standard NES colors; Bright (Nestopia) is lighter and more vivid; Warm (CRT) uses softer, TV-like colors.",
       "group": "Display",
       "defaults": {
         "Display/Palette": "raw"
       },
       "choices": [
         {
-          "label": "Default (Raw)",
+          "label": "Default",
           "set": {
             "Display/Palette": "raw"
           }
         },
         {
-          "label": "2C02 (Nestopia-like)",
+          "label": "Bright (Nestopia)",
           "set": {
             "Display/Palette": "2c02"
           }
         },
         {
-          "label": "CRT Warm (FBX)",
+          "label": "Warm (CRT)",
           "set": {
             "Display/Palette": "fbx"
           }
