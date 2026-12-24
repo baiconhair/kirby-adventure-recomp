@@ -38,6 +38,10 @@ Uint32 SDL_GetTicks(void) {
     return (Uint32)((SDL_GetPerformanceCounter() * 1000ULL) / SDL_GetPerformanceFrequency());
 }
 
+Uint64 SDL_GetTicks64(void) {
+    return (SDL_GetPerformanceCounter() * 1000ULL) / SDL_GetPerformanceFrequency();
+}
+
 void SDL_Delay(Uint32 ms) {
     Sleep(ms);
 }
@@ -54,6 +58,10 @@ Uint64 SDL_GetPerformanceFrequency(void) {
 
 Uint32 SDL_GetTicks(void) {
     return (Uint32)(SDL_GetPerformanceCounter() / 1000000ULL);
+}
+
+Uint64 SDL_GetTicks64(void) {
+    return SDL_GetPerformanceCounter() / 1000000ULL;
 }
 
 void SDL_Delay(Uint32 ms) {
@@ -97,7 +105,24 @@ int SDL_RenderSetIntegerScale(SDL_Renderer *renderer, SDL_bool enable) { (void)r
 int SDL_SetRenderDrawColor(SDL_Renderer *renderer, Uint8 r, Uint8 g, Uint8 b, Uint8 a) {
     (void)renderer; (void)r; (void)g; (void)b; (void)a; return 0;
 }
+int SDL_GetRenderDrawColor(SDL_Renderer *renderer, Uint8 *r, Uint8 *g, Uint8 *b, Uint8 *a) {
+    (void)renderer;
+    if (r) *r = 0;
+    if (g) *g = 0;
+    if (b) *b = 0;
+    if (a) *a = 255;
+    return 0;
+}
+int SDL_SetRenderDrawBlendMode(SDL_Renderer *renderer, SDL_BlendMode blendMode) {
+    (void)renderer; (void)blendMode; return 0;
+}
+int SDL_GetRenderDrawBlendMode(SDL_Renderer *renderer, SDL_BlendMode *blendMode) {
+    (void)renderer;
+    if (blendMode) *blendMode = SDL_BLENDMODE_NONE;
+    return 0;
+}
 int SDL_RenderClear(SDL_Renderer *renderer) { (void)renderer; return 0; }
+int SDL_RenderDrawRect(SDL_Renderer *renderer, const SDL_Rect *rect) { (void)renderer; (void)rect; return 0; }
 int SDL_RenderFillRect(SDL_Renderer *renderer, const SDL_Rect *rect) { (void)renderer; (void)rect; return 0; }
 int SDL_RenderCopy(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect *srcrect, const SDL_Rect *dstrect) {
     (void)renderer; (void)texture; (void)srcrect; (void)dstrect; return 0;
@@ -118,6 +143,9 @@ void SDL_DestroyTexture(SDL_Texture *texture) { (void)texture; }
 int SDL_UpdateTexture(SDL_Texture *texture, const SDL_Rect *rect, const void *pixels, int pitch) {
     (void)texture; (void)rect; (void)pixels; (void)pitch; return 0;
 }
+int SDL_SetTextureScaleMode(SDL_Texture *texture, SDL_ScaleMode scaleMode) {
+    (void)texture; (void)scaleMode; return 0;
+}
 
 /* Events & Input */
 int SDL_PollEvent(SDL_Event *event) { (void)event; return 0; }
@@ -132,6 +160,7 @@ const Uint8 *SDL_GetKeyboardState(int *numkeys) {
 const char *SDL_GetScancodeName(SDL_Scancode scancode) { (void)scancode; return "Unknown"; }
 SDL_Scancode SDL_GetScancodeFromName(const char *name) { (void)name; return SDL_SCANCODE_UNKNOWN; }
 SDL_Keycode SDL_GetKeyFromScancode(SDL_Scancode scancode) { (void)scancode; return 0; }
+SDL_Keymod SDL_GetModState(void) { return KMOD_NONE; }
 Uint32 SDL_GetMouseState(int *x, int *y) { if (x) *x = 0; if (y) *y = 0; return 0; }
 int SDL_ShowCursor(int toggle) { (void)toggle; return 0; }
 

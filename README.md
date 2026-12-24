@@ -108,7 +108,7 @@ This project ships a [`recomplauncher.json`](recomplauncher.json) manifest and p
 - **Verified Copies:** Automatically verifies `Kirby's Adventure (USA).nes` (PRG0, `786,448` bytes, CRC32 `0x4F20B058`).
 - **One-Click Prepare:** Recompiles and patches the game locally inside `{data}/build/` directly from your ROM without modifying `{install}`.
 - **Optional Portable Windows Toolchain:** On Windows, Easy Setup provides two `default: true` checkboxes (`prepare.options`) to download portable **w64devkit 2.12.1** (`gcc` + `make`, ~66 MB) and **Python 3.12.10 embeddable** (~11 MB) into `{data}/toolchain/` with SHA-256 verification and **no admin rights** — only used if the tools are missing locally.
-- **Launcher Settings & Data Isolation:** Honors `RECOMPLAUNCHER_DATA` for `config.ini`, `saves/`, `savestates/`, and `keybinds.ini`, exposing all 19 Display, Enhancement, Audio, and Input settings directly in the launcher UI (with keyboard and gamepad active simultaneously by default for Player 1).
+- **Launcher Settings & Data Isolation:** Honors `RECOMPLAUNCHER_DATA` for `config.ini`, `saves/`, `savestates/`, and `keybinds.ini`, exposing all 23 Display, Enhancement, Audio, and Input settings directly in the launcher UI (with keyboard and gamepad active simultaneously by default for Player 1).
 
 ---
 

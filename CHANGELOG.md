@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.0] - 2026-12-24 (Experimental / WiP)
+
+Consider this a small Christmas gift for everyone playing: this update introduces optional **8-bit Emissive Lighting** around glowing Copy Abilities, stars, Warp Stars, Cool Spook, and luminous boss attacks (including torchlight in dark rooms), brings major **rendering performance gains** (~3× faster in 4:3 and ~2.8× in 16:9), adds new **display and audio options** (**CRT 4:3 aspect ratio**, **224p overscan crop**, **NES color palettes**, native **Linux Wayland** support, and a classic **14 kHz NES low-pass filter**), makes **savestates safer** with automatic pre-load backups, `Ctrl+Z` undo, OSD toasts, and Android confirmation/undo controls, and fixes parallax scrolling in final-stage scenes along with missing code paths for **Meta Knight** and the **ending credits**.
+
+### Added
+- **Diegetic 8-Bit Emissive Lighting (`kirby_emissive_lights.c`, `kirby_emissive_lights.h`, `extras.c`, `nesrecomp`, Android, `recomplauncher.json`)**: added optional integer Bayer 4×4 dithered local lighting (`Enhancements/EmissiveLights`, off by default, CLI `--emissive-lights` / `--no-emissive-lights`, env `NESRECOMP_EMISSIVE_LIGHTS`, desktop hotkey `L`) covering luminous Copy Abilities (Fire, Spark, Fireball, Beam, Laser, Light, Crash, UFO, Star Rod, Invincibility Candy), stars, Warp Stars, Cool Spook, and bosses (Mr. Shine & Mr. Bright, Kracko, Heavy Mole, Dedede, Nightmare), including short-range torchlight in dark rooms and proper 16:9 BG mask alignment, persisted in `config.ini` and exposed in **RecompLauncher** and the **Android** QuickMenu/JNI bridge.
+- **Display Presentation Options (`nesrecomp`, `extras.c`, `recomplauncher.json`, `README.md`)**: added optional **CRT 4:3 Aspect Ratio** (`Display/CrtAspect`, `--crt-aspect` / `--no-crt-aspect`, `NESRECOMP_CRT_ASPECT`), **Crop Overscan (224p)** (`Display/OverscanCrop`, `--overscan-crop` / `--no-overscan-crop`, `NESRECOMP_OVERSCAN_CROP`), and selectable **Color Palette** (`Display/Palette`: `raw`, `2c02`, `fbx`, `--palette`, `NESRECOMP_PALETTE`).
+- **Savestate Undo Safety & OSD Toasts (`nesrecomp`, Android)**: added rotating pre-load undo backups (`undo_1.sav`–`undo_3.sav`), atomic SRAM `backup_bytes` / `force_flush` helpers, desktop `Ctrl+Z` undo within 30 seconds (with hold-to-confirm override after 30 s) and top-left OSD toasts, plus load confirmation dialogs and a compact undo button in the **Android** QuickMenu.
+- **Authentic 14 kHz NES Hardware Low-Pass Filter (`nesrecomp`)**: added a 1st-order 14 kHz RC low-pass stage to the APU filter chain alongside the existing 90 Hz / 440 Hz high-pass filters.
+- **Native Wayland Video Preference on Linux (`nesrecomp`, `README.md`)**: automatically prefers the native `wayland` SDL2 video driver when `WAYLAND_DISPLAY` is set (falling back cleanly to default SDL drivers if unavailable) and logs the active video driver and VSync state on startup.
+- **Widescreen Technical Notes (`docs/kirby_widescreen/`)**: updated widescreen documentation with dark-room HUD palette splits, 16:9 snapshot coordinates, Cool Spook class, ending credits demo state, and Meta Knight jump tables.
+
+### Fixed
+- **Missing Recompiled Entrypoints (`game.toml`)**: seeded missing `bank16` / `bank17` ending credits entrypoints and `bank21` Meta Knight `JMP ($6038)` jump-table targets.
+- **Multi-Band Parallax & Mid-Frame `$2005` IRQs (`kirby_widescreen_renderer.c`, `nesrecomp`)**: preserved vertical scroll on mid-frame `$2005`-only IRQs, exposed per-scanline scroll from the PPU, and rendered continuous per-scanline parallax in final IRQ scenes.
+- **Clean 224p Overscan Texture Sizing (`nesrecomp`)**: sized the native SDL texture to visible height for clean 224p overscan presentation and preserved `NESRECOMP_PALETTE` fallback handling.
+- **Headless SDL2 Stubs (`kirby_headless_stubs.c`)**: added missing stubs for `SDL_GetTicks64`, `SDL_GetRenderDrawColor`, `SDL_GetRenderDrawBlendMode`, `SDL_SetRenderDrawBlendMode`, `SDL_RenderDrawRect`, `SDL_GetModState`, and `SDL_SetTextureScaleMode` so `make headless` links cleanly.
+
+### Changed
+- **Clearer RecompLauncher Settings & README (`recomplauncher.json`, `README.md`, `extras.c`)**: refined labels and help text for *Aspect Ratio / Widescreen* (`Off (Original)`), *Color Palette*, *Widescreen Margin Style*, *Wide Actors*, and *Emissive Lighting*, listed `--overscan-crop` / `--no-overscan-crop` / `--palette` in CLI usage, and updated the documented launcher settings count to 23.
+
+### Performance
+- **Stage 6 PPU & Widescreen Optimizations (`nesrecomp`, `kirby_widescreen_renderer.c`, `BENCHMARK_BASELINE.md`)**: added an unrolled 8-pixel native BG span fast-path, hoisted scanline/column invariants, skipped dead pre-BG fills, widened margin clears, gated reflection snapshot writes on active features, and converted `fill_hud_margin` to row-major order. Measured **1,976.4 FPS** (minimal), **1,383.0 FPS** (SDL present 4:3, `ppu_render` **3.13×** faster), and **977.9 FPS** (SDL present 16:9, `ppu_render` **2.80×** faster).
+
+---
+
 ## [0.4.0] - 2026-12-22 (Experimental / WiP)
 
 This update adds optional **underwater sprite translucency** so Kirby and submerged characters blend naturally beneath water surfaces, brings **widescreen** and **vertical zoom** support to the Story screen and all three minigames (**Crane Fever**, **Egg Catcher**, and **Quick Draw**, including explanation and bonus summary screens), keeps the title-screen attract demo running smoothly when **WideActors** is enabled, and makes **RecompLauncher** Easy Setup on Windows and Linux much more reliable with early ROM verification and clearer settings descriptions.

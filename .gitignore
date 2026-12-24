@@ -52,3 +52,6 @@ Thumbs.db
 # Launcher user configuration and cached rom path
 config.ini
 rom.cfg
+
+# Local technical notes (kept untracked)
+docs/kirby_ram_sram_reference.md
