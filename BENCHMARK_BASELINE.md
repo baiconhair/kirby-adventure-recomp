@@ -1,7 +1,7 @@
 # Performance & Determinism Baseline — Kirby's Adventure Recomp
 
-**Date:** December 22, 2026  
-**Revision:** `master` @ `818f1ae` (`nesrecomp` @ `61a08f5`)  
+**Date:** December 23, 2026  
+**Revision:** `master` @ `35e7e17` (`nesrecomp` @ `3985a92`)  
 **Environment:** Linux `x86_64` (kernel `7.0.0-48-generic`), `Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz` (2 cores / 4 threads, base/turbo clock step)  
 **Compiler & Flags:** `gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0`, `-O2 -std=c11 -flto=auto` (selective LTO, no PGO)  
 **Workload:** `tests/inputs/vv_gameplay.inp` (1,023 input commands; 1,024 lines including header comment)  
@@ -24,42 +24,50 @@
 | **Post Stage 3 (Sub 3.1, 3.2, 3.3)** | **720.3 FPS** | **1.388 ms** | **+151.9%** | `72e0ed6`, `289b3e6`, `2f865cd` |
 | **Post Stage 4 (Sub 4.1, 4.2, 4.3, 4.4)** | **1,213.1 FPS** (Headless) | **0.824 ms** | **+324.2% (4.24×)** | `8e4f7ac`, `86e751d`, `f79886d`, `4fbc9fc` |
 | **Post Stage 5 (Sub 5.1, 5.2, 5.3)** | **1,376.3 FPS** (Headless) / **1,139.1 FPS** (SDL*) | **0.727 ms** / **0.878 ms** | **+381.2% (4.81×)** | `0472b49`, `9d5b168`, `0d57e35` |
-| **Current Re-measurement (Dec 22, 2026)** | **1,900.0 FPS** (Headless minimal) / **859.8 FPS** (SDL present 4:3) | **0.526 ms** / **1.163 ms** | **+564.3% (6.64×)** Headless / **+200.6% (3.01×)** SDL 4:3 | `818f1ae` (`nesrecomp@61a08f5`) |
+| **Pre-Stage 6 Re-measurement (Dec 22, 2026)** | **1,900.0 FPS** (Headless minimal) / **859.8 FPS** (SDL present 4:3) | **0.526 ms** / **1.163 ms** | **+564.3% (6.64×)** Minimal / **+200.6% (3.01×)** SDL 4:3 | `818f1ae` (`nesrecomp@61a08f5`) |
+| **Post Stage 6 (Sub 6.1, 6.2 — Dec 23, 2026)** | **1,976.4 FPS** (Minimal) / **1,383.0 FPS** (SDL present 4:3) / **977.9 FPS** (SDL present 16:9) | **0.506 ms** / **0.723 ms** / **1.023 ms** | **+591.0% (6.91×)** Minimal / **+383.6% (4.84×)** SDL 4:3 | `09d223a` (`nesrecomp@3985a92`), `35e7e17` |
 
-**Per-run range (Dec 22, 2026, 3 runs each, build `Dec 22 2026 17:34:14`):**
-- **Headless minimal (`kirby_recomp_headless`):** `1,588.8 – 1,905.5 FPS` (`final_frame_crc32: 644b46ed`, `render_width: 256`) — **+38.1% (1.38×)** vs. Stage 5 Headless.
-- **SDL present 4:3 (`kirby_recomp --benchmark-sdl`, `offscreen/opengl`):** `817.2 – 987.5 FPS` (`final_frame_crc32: c9d77f0b`, `render_width: 256`).
+**Per-run range (Dec 23, 2026, 3 runs each, `./kirby_recomp`, build `Dec 23 2026 12:12:34`):**
+- **Minimal 4:3 (`--benchmark`):** `1,969.3 – 2,004.8 FPS` (`final_frame_crc32: 644b46ed`, `render_width: 256`).
+- **SDL present 4:3 (`--benchmark-sdl`, `offscreen/opengl`):** `1,110.1 – 1,387.0 FPS` (`final_frame_crc32: c9d77f0b`, `render_width: 256`; `ppu_render` **3.13× faster** vs. Dec 22, clock-invariant `ppu/guest`: `0.760× → 0.243×`).
+- **SDL present 16:9 (`--benchmark-sdl --widescreen`, `offscreen/opengl`):** `912.2 – 1,106.8 FPS` (`final_frame_crc32: 7a8d7c66`, `render_width: 426`; `ppu_render` **2.80× faster** vs. Dec 22, `ppu/guest`: `1.308× → 0.467×`).
 
-> *Methodology caveat:* In Stage 5 (`67906f6`), commit `4fbc9fc` was already present, so the historical `1,139.1 FPS (SDL*)` label also skipped SDL initialization and ran `ppu_simulate_frame_minimal()` rather than real SDL rendering/present. It is therefore **not** directly comparable to the new `--benchmark-sdl` (`sdl_present`) numbers above. In addition, Stages 1–5 did not record CPU model, compiler version, or hermetic `RECOMPLAUNCHER_DATA` isolation. On this laptop CPU (`i5-7200U`), bimodal base/turbo frequency scaling (~2.5 GHz vs. ~3.1 GHz, ~1.24× ratio) accounts for the ~20–25% jumps seen across runs.
+> *Methodology caveat:* In Stage 5 (`67906f6`), commit `4fbc9fc` was already present, so the historical `1,139.1 FPS (SDL*)` label also skipped SDL initialization and ran `ppu_simulate_frame_minimal()` rather than real SDL rendering/present. It is therefore **not** directly comparable to the `--benchmark-sdl` (`sdl_present`) numbers above. In addition, Stages 1–5 did not record CPU model, compiler version, or hermetic `RECOMPLAUNCHER_DATA` isolation. On this laptop CPU (`i5-7200U`), bimodal base/turbo frequency scaling (~2.5 GHz vs. ~3.1 GHz, ~1.24× ratio) accounts for the ~20–25% jumps seen across runs; for PPU comparisons, the clock-invariant **`ppu/guest`** ratio is therefore reported alongside wall-clock FPS.
 
-### Additional Modes (Dec 22, 2026 — Median of 3 Runs)
+### Additional Modes (Dec 23, 2026 — Median of 3 Runs, `./kirby_recomp`)
 
-| Mode | Binary & Flags / Env | Width | Median FPS (Range) | Frame Time | `final_frame_crc32` |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **Fast APU (minimal)** | `headless --fast-apu 1` | 256 | **1,543.9 FPS** (1,543.6 – 1,905.3) | **0.648 ms** | `644b46ed` |
-| **Full Render 4:3 (no present)** | `headless` + `NESRECOMP_FORCE_RENDER=1 --clean-scrolling 0` | 256 | **1,128.4 FPS** (906.8 – 1,128.7) | **0.886 ms** | `c9d77f0b` |
-| **Full Render 16:9 (no present)** | `headless` + `NESRECOMP_FORCE_RENDER=1 --widescreen --clean-scrolling 0` | 426 | **770.4 FPS** (672.7 – 836.0) | **1.298 ms** | `7a8d7c66` |
-| **SDL Present 4:3** (`offscreen/opengl`) | `sdl --benchmark-sdl --clean-scrolling 0` | 256 | **859.8 FPS** (817.2 – 987.5) | **1.163 ms** | `c9d77f0b` |
-| **SDL Present 16:9** (`offscreen/opengl`) | `sdl --benchmark-sdl --widescreen --clean-scrolling 0` | 426 | **749.3 FPS** (593.1 – 751.4) | **1.335 ms** | `7a8d7c66` |
-| **SDL Present 16:9 + WideActors** (`offscreen/opengl`) | `sdl --benchmark-sdl --widescreen --clean-scrolling 0 --wide-actors 1` | 426 | **596.0 FPS** (580.6 – 644.4) | **1.678 ms** | `7a8d7c66` |
+| Mode | Flags / Env | Width | Median FPS (Range) | Frame Time | `ppu_render` (`ppu/guest`) | `final_frame_crc32` |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Minimal 4:3** | `--clean-scrolling 0` | 256 | **1,976.4 FPS** (1,969.3 – 2,004.8) | **0.506 ms** | 0.005 ms (0.013×) | `644b46ed` |
+| **Fast APU (minimal)** | `--fast-apu 1 --clean-scrolling 0` | 256 | **1,675.6 FPS** (1,426.7 – 1,852.6) | **0.597 ms** | 0.007 ms (0.014×) | `644b46ed` |
+| **Full Render 4:3 (CS=0, no present)** | `NESRECOMP_FORCE_RENDER=1 --clean-scrolling 0` | 256 | **1,339.9 FPS** (1,310.3 – 1,500.1)* | **0.746 ms** | 0.129 ms (**0.243×**) | `c9d77f0b` |
+| **Full Render 4:3 (CS=1, no present)** | `NESRECOMP_FORCE_RENDER=1 --clean-scrolling 1` | 256 | **1,597.1 FPS** (1,291.1 – 1,604.6) | **0.626 ms** | 0.127 ms (**0.296×**) | `10ce0b62` |
+| **Full Render 16:9 (CS=0, no present)** | `NESRECOMP_FORCE_RENDER=1 --widescreen --clean-scrolling 0` | 426 | **1,422.6 FPS** (1,092.3 – 1,427.6) | **0.703 ms** | 0.203 ms (**0.471×**) | `7a8d7c66` |
+| **Full Render 16:9 (CS=1, no present)** | `NESRECOMP_FORCE_RENDER=1 --widescreen --clean-scrolling 1` | 426 | **1,167.1 FPS** (1,130.7 – 1,409.3) | **0.857 ms** | 0.255 ms (**0.490×**) | `7a8d7c66` |
+| **Full Render 21:9 (CS=1, no present)** | `NESRECOMP_FORCE_RENDER=1 --widescreen 21:9 --clean-scrolling 1` | 560 | **1,030.0 FPS** (1,028.5 – 1,265.5) | **0.971 ms** | 0.351 ms (**0.657×**) | `dfe33713` |
+| **SDL Present 4:3** (`offscreen/opengl`) | `--benchmark-sdl --clean-scrolling 0` | 256 | **1,383.0 FPS** (1,110.1 – 1,387.0) | **0.723 ms** | 0.106 ms (**0.243×**) | `c9d77f0b` |
+| **SDL Present 16:9** (`offscreen/opengl`) | `--benchmark-sdl --widescreen --clean-scrolling 0` | 426 | **977.9 FPS** (912.2 – 1,106.8) | **1.023 ms** | 0.239 ms (**0.479×**) | `7a8d7c66` |
+| **SDL Present 16:9 + WideActors** (`offscreen/opengl`) | `--benchmark-sdl --widescreen --clean-scrolling 0 --wide-actors 1` | 426 | **949.6 FPS** (915.8 – 966.1) | **1.053 ms** | 0.238 ms (**0.465×**) | `7a8d7c66` |
+| **SDL Present 16:9 + VFX** (`offscreen/opengl`) | `--benchmark-sdl --widescreen --clean-scrolling 1 --water-reflections 1 --smooth-sprites 1` | 426 | **764.1 FPS** (762.2 – 768.8)† | **1.309 ms** | 0.342 ms (**0.631×**) | `41abbfb5` |
 
-- **Fast APU note:** In benchmark mode, audio mixing and IIR filtering are already bypassed when audio output is inactive; the turbo-clock run (`1,905.3 FPS`) matches default headless (`1,905.5 FPS`), while two runs executed at base clock (`1,543.6 – 1,543.9 FPS`).
-- **WideActors / 16:9 note:** `sdl_present_169` and `sdl_present_169_wa` have virtually identical phase percentages (`guest` `33.82%` vs. `33.81%`, `ppu_render` `45.82%` vs. `45.80%`, `sdl_present` `14.41%` vs. `14.23%`) and share `final_frame_crc32: 7a8d7c66` at frame 1,300 because WideActors margin activity occurs later in `vv_gameplay.inp`. The median gap reflects CPU clock state (turbo vs. base) during those runs.
+- *\*Clock note:* In the Dec 23 `Force Render 4:3 (CS=0)` batch, all 3 runs executed at base/mixed CPU clock (`2.50 GHz`, `guest = 0.533 ms`); at turbo (`3.10 GHz`, `guest = 0.429 ms`, measured immediately after Sub-stage 6.1), the same path reaches **1,664.7 FPS** (`0.601 ms`, `ppu = 0.104 ms`, `ppu/guest = 0.243×`).
+- *†VFX note:* All 3 `SDL Present 16:9 + VFX` runs executed at `2.50 GHz`; `post_render` (`kirby_reflections_render`) accounts for `0.112 ms/frame` (`8.6%`).
+- **WideActors / 16:9 note:** `sdl_169` and `sdl_169_wa` remain virtually identical in phase percentages (`ppu_render` `23.4%` vs. `22.6%`, `sdl_present` `19.6%` vs. `20.3%`) and share `final_frame_crc32: 7a8d7c66` at frame 1,300 because WideActors margin activity occurs later in `vv_gameplay.inp`.
 
-### Frame Time Breakdown (`--benchmark-breakdown`, Median Run)
+### Frame Time Breakdown (`--benchmark-breakdown`, Median Run — Dec 23, 2026)
 
-| Phase | Headless Minimal | Force Render 4:3 | Force Render 16:9 | SDL Present 4:3 | SDL Present 16:9 | SDL Present 16:9 + WA |
+| Phase | Minimal 4:3 | Force Render 4:3 | Force Render 16:9 | SDL Present 4:3 | SDL Present 16:9 | SDL Present 16:9 + WA |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `guest_between_callbacks` | 0.450 ms (85.59%) | 0.451 ms (50.89%) | 0.521 ms (40.13%) | 0.516 ms (44.35%) | 0.451 ms (33.82%) | 0.567 ms (33.81%) |
-| `nmi` | 0.068 ms (13.00%) | 0.070 ms (7.88%) | 0.080 ms (6.20%) | 0.080 ms (6.89%) | 0.070 ms (5.28%) | 0.092 ms (5.47%) |
-| `ppu_render` | 0.006 ms (1.09%) | 0.363 ms (41.00%) | 0.694 ms (53.47%) | 0.418 ms (35.94%) | 0.612 ms (45.82%) | 0.768 ms (45.80%) |
-| `sdl_present` | — | — | — | 0.140 ms (12.05%) | 0.192 ms (14.41%) | 0.239 ms (14.23%) |
-| `post_nmi` | <0.001 ms (0.03%) | <0.001 ms (0.02%) | <0.001 ms (0.02%) | <0.001 ms (0.02%) | <0.001 ms (0.02%) | 0.001 ms (0.05%) |
-| `sprite0_predict` | <0.001 ms (0.07%) | <0.001 ms (0.04%) | <0.001 ms (0.03%) | <0.001 ms (0.04%) | <0.001 ms (0.03%) | 0.001 ms (0.03%) |
-| `post_render` | 0.000 ms (0.00%) | <0.001 ms (0.01%) | <0.001 ms (0.00%) | <0.001 ms (0.01%) | <0.001 ms (0.01%) | <0.001 ms (0.01%) |
-| `callback_other` | 0.001 ms (0.23%) | 0.002 ms (0.18%) | 0.002 ms (0.16%) | 0.008 ms (0.71%) | 0.008 ms (0.62%) | 0.010 ms (0.60%) |
+| `guest_between_callbacks` | 0.433 ms (85.6%) | 0.533 ms (71.4%) | 0.432 ms (61.5%) | 0.435 ms (60.2%) | 0.499 ms (48.8%) | 0.511 ms (48.6%) |
+| `nmi` | 0.065 ms (12.8%) | 0.081 ms (10.9%) | 0.066 ms (9.4%) | 0.066 ms (9.1%) | 0.077 ms (7.5%) | 0.081 ms (7.6%) |
+| `ppu_render` | 0.005 ms (1.1%) | **0.129 ms (17.3%)** | **0.203 ms (28.9%)** | **0.106 ms (14.6%)** | **0.239 ms (23.4%)** | **0.238 ms (22.6%)** |
+| `sdl_present` | — | — | — | 0.111 ms (15.4%) | 0.201 ms (19.6%) | 0.214 ms (20.3%) |
+| `post_nmi` | <0.001 ms (0.03%) | <0.001 ms (0.03%) | <0.001 ms (0.03%) | <0.001 ms (0.05%) | <0.001 ms (0.06%) | 0.001 ms (0.06%) |
+| `sprite0_predict` | <0.001 ms (0.07%) | <0.001 ms (0.05%) | <0.001 ms (0.04%) | <0.001 ms (0.05%) | <0.001 ms (0.04%) | <0.001 ms (0.04%) |
+| `post_render` | 0.000 ms (0.00%) | <0.001 ms (0.01%) | <0.001 ms (0.01%) | <0.001 ms (0.01%) | <0.001 ms (0.01%) | <0.001 ms (0.01%) |
+| `callback_other` | 0.002 ms (0.38%) | 0.002 ms (0.29%) | 0.002 ms (0.26%) | 0.005 ms (0.69%) | 0.007 ms (0.68%) | 0.008 ms (0.81%) |
 
-### Applied Optimizations (Stages 1 to 5)
+### Applied Optimizations (Stages 1 to 6)
 
 - **Stage 1 (`b9e059e`):** Fixed `s_open_bus` pollution in `kirby_wide_actors.c` (direct `g_ram`/`g_sram` access), removed unconditional `"C:/temp/ppu_trace.csv"` I/O, and added an early return in `mod_audio.c`.
 - **Sub-stage 2.1 (`828ea97`):** Added `static inline` fast-paths in `nes_runtime.h` for `nes_read16zp`, `nes_read`, and `nes_write` on internal RAM (`addr < 0x2000`), and branchless `FLAG_NZ` macros in `kirby_full_decls.h`.
@@ -75,12 +83,14 @@
 - **Sub-stage 5.1 (`0472b49`):** Partitioned dispatch table by bank (`dispatch_bank_00` .. `dispatch_bank_31`) indexed by the O(1) `s_bank_dispatchers[32]` array, replacing the monolithic 14,167-case `switch` (>1.1 MB reduction in dispatch source size and eliminating I-cache overflow).
 - **Sub-stage 5.2 (`9d5b168`):** Added selective LTO (`-flto=auto` on runner and game objects without blowing up the 102 bank translation units), automated 2-stage `make pgo` target, and `make headless` producing a standalone binary with no runtime `libSDL2` dependency.
 - **Sub-stage 5.3 (`0d57e35`):** Implemented optional recompiler codegen flags: `--opt-coalesce-cycles` (basic-block cycle coalescing) and `--opt-dead-flags` (omitting `FLAG_NZ` when unconditionally overwritten within the same basic block).
+- **Sub-stage 6.1 (`09d223a` / `nesrecomp@3985a92`):** Optimized `ppu_renderer.c` with an unrolled 8-pixel BG span fast-path (`render_bg_span8_fast`, `restrict` pointers, endian-safe interleave/opacity LUTs, zero-mask sky shortcut), per-scanline nametable/attribute row pointer precomputation, dead pre-BG fill/copy elimination when BG covers 100% of the active framebuffer width, 64-bit lateral-margin-only pre-clear in `ppu_render_frame()`, and cached `getenv("NESRECOMP_SPLIT_DEBUG")` (~3.1× faster native 4:3 `ppu_render`).
+- **Sub-stage 6.2 (`35e7e17`):** Optimized `kirby_widescreen_renderer.c` by pre-applying `apply_oob_style()` once per column across the 16 BG palette entries, grouping the inner vertical loop into 8-pixel tile rows (hoisting column decode and CleanScrolling `0xFA` `/30` checks), hoisting frame/column invariants, gating `s_ws_bg_color`/`s_ws_bg_written` writes on `WaterReflections`/`UnderwaterTranslucency`, and moving `fill_hud_margin` to a sequential row-major pass (~2.8–2.9× total `ppu_render` speedup in 16:9 and ~2.75× in 21:9 combined with 6.1).
 
 ---
 
 ## 2. Verified Determinism Invariants (5,950 Frames)
 
-Verified live via `./test_determinism.sh` (5,950 frames, zero desyncs, `dispatch_miss_count == 0` on all cases, matching `tests/determinism_baselines.env`):
+Verified live via `./test_determinism.sh --full` (12/12 cases, 5,950 frames, zero desyncs, `dispatch_miss_count == 0` on all cases, matching `tests/determinism_baselines.env`):
 
 - **4:3 Baseline (`BASE_43`):**
   - Framebuffer Hash (Frame 5600): `09e481be`
