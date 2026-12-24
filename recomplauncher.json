@@ -151,6 +151,58 @@
       ]
     },
     {
+      "id": "overscan_crop",
+      "label": "Crop Overscan (224p)",
+      "help": "Hides the top and bottom 8 lines normally cut off by CRT TVs, removing edge artifacts. In Original mode without CRT 4:3, displays at 8:7 (256x224).",
+      "group": "Display",
+      "defaults": {
+        "Display/OverscanCrop": "0"
+      },
+      "choices": [
+        {
+          "label": "Off (240p Full)",
+          "set": {
+            "Display/OverscanCrop": "0"
+          }
+        },
+        {
+          "label": "On (224p CRT Overscan)",
+          "set": {
+            "Display/OverscanCrop": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "palette",
+      "label": "Color Palette",
+      "help": "Selects the NES color palette used for display. Default (Raw) matches the original build; 2C02 and CRT Warm (FBX) emulate classic NTSC TV color output.",
+      "group": "Display",
+      "defaults": {
+        "Display/Palette": "raw"
+      },
+      "choices": [
+        {
+          "label": "Default (Raw)",
+          "set": {
+            "Display/Palette": "raw"
+          }
+        },
+        {
+          "label": "2C02 (Nestopia-like)",
+          "set": {
+            "Display/Palette": "2c02"
+          }
+        },
+        {
+          "label": "CRT Warm (FBX)",
+          "set": {
+            "Display/Palette": "fbx"
+          }
+        }
+      ]
+    },
+    {
       "id": "fullscreen",
       "label": "Display Mode",
       "group": "Display",

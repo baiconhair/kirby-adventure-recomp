@@ -198,6 +198,8 @@ Keybindings can be customized in `keybinds.ini`.
 | :--- | :--- | :--- | :---: |
 | **Widescreen** | `--widescreen [16:9\|21:9\|fit]` | `[Display] Widescreen` | `0` (Original) |
 | **CRT 4:3 Aspect Ratio** | `--crt-aspect [0\|1]` / `--no-crt-aspect` | `[Display] CrtAspect` | `0` (Pixel-Perfect) |
+| **Crop Overscan (224p)** | `--overscan-crop [0\|1]` / `--no-overscan-crop` | `[Display] OverscanCrop` | `0` (240p Full) |
+| **Color Palette** | `--palette <raw\|2c02\|fbx>` | `[Display] Palette` | `raw` |
 | **Margin Style** | `--margin-style <off\|fade\|border\|mist\|raw>` | `[Enhancements] MarginStyle` | `fade` |
 | **Expand HUD** | `--expand-hud [0\|1]` | `[Enhancements] ExpandHud` | `1` |
 | **Clean Scrolling** | `--clean-scrolling [0\|1]` | `[Enhancements] CleanScrolling` | `1` |
@@ -216,7 +218,7 @@ Keybindings can be customized in `keybinds.ini`.
 <details>
 <summary><b>Environment Overrides & Telemetry Flags</b></summary>
 
-- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `RECOMPLAUNCHER_DATA`.
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `RECOMPLAUNCHER_DATA`.
 - **Linux Wayland default:** On Wayland sessions (`WAYLAND_DISPLAY` set), the runner automatically prefers the native `wayland` SDL2 video driver (falling back to X11/default SDL drivers if unavailable) to avoid XWayland + NVIDIA PRIME fullscreen tearing. Override manually with `SDL_VIDEODRIVER=x11` (or any SDL2 video driver).
 - **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.
 
