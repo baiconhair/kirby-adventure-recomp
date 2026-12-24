@@ -156,6 +156,37 @@ O jogo mantém **18 slots de entidade (`0..17`)** em arrays paralelos com stride
 
 ---
 
-## 7. Notas / Acréscimos Futuros (*Append*)
+## 7. Créditos Finais (Demo dos Chefes) e Máquina de Estados do Meta Knight (`bank21`)
+
+### Loop de Demo dos Créditos Finais (`func_E54D` / `func_E5B1` em bank 31, `func_81F7_b12` / `func_8283_b12` em bank 12)
+- O loop principal em `$E54D..$E55B` incrementa **`$6601`** (SRAM, índice `1..6` percorrendo os showcases dos chefes: Whispy Woods, Paint Roller, Mr. Shine & Mr. Bright, Kracko, Heavy Mole, Meta Knight, King Dedede), chama `func_E5B1` para cada cena e encerra chamando `func_82EE_b12` (`$E55D`).
+- `func_81F7_b12` (`$8214..$8282` em bank 12) configura o modo demo gravado:
+  - **`$07F4 = 1`**: flag global de demo/créditos (impede input real do jogador e habilita reprodução gravada).
+  - **`$058A = 1`**, **`$05EA = 0xEE`**: estado de cena/HUD de demo.
+  - **`$E8/$E9`**: ponteiro 16-bit para o stream de botões gravados da cena atual.
+  - **`$6602`** (SRAM): contador de duração da cena atual.
+  - **`$E6/$E7`**: botões injetados por `func_8283_b12` a cada frame até **`$056A != 0`** (testado em `$E5FF` para encerrar a cena e avançar `$6601`).
+- **Entrypoints críticos no recompilador (`game.toml`):**
+  - `bank16`: `0xA049`, `0xA72A`, `0xA874`, `0xA921`, `0xA92F`, `0xA99E` (rotinas de texto/créditos e controle de cena; sem elas a tela de Whispy Woods trava com sprites corrompidos).
+  - `bank17`: `0x8D21`, `0x8DDC` (chamadas diretamente pela IA do Meta Knight em `bank21`).
+
+### Meta Knight (`bank21`, 8KB PRG bank `0x2B` mapeado em `$A000–$BFFF`) e Armadilha de `JMP ($6038)` + `PLA`
+- A máquina de estados do Meta Knight (`$A3CC..$A4E8`) empilha 2 bytes temporários na pilha 6502 (`PHA; PHA`) antes de despachar via **`$A410: JMP ($6038)`** usando a tabela dividida **`$A508` (lo) / `$A50B` (hi)**:
+  - `Y = 0`: `$A413` (descoberto estaticamente via `$A3BE: BEQ $A413` / `$A360: JMP $A413`)
+  - `Y = 1`: **`$A466`** (**alcançado apenas via `$A410: JMP ($6038)`**)
+  - `Y = 2`: `$A422` (descoberto estaticamente via `$A3C0: JMP $A422` / `$A366: JMP $A422`)
+- **Por que `$A466` causava fechamento do jogo se caísse no interpretador de fallback (`interp_run`):**
+  - `$A466` executa `LDA #$10; JSR $C8DD; STA $11; LDX $6E; PLA ($A46F); STA $10; PLA ($A472); STA $61DC,X; ...` e, em `$A49B`, `PLA; PLA; JMP $ADC9` (descartando o endereço de retorno do `JSR` chamador para retornar direto ao dispatcher de entidades `$CCFC` via `$CCA7`).
+  - No interpretador de fallback do `nesrecomp`, a guarda `stop_on_stack_lift` (`g_cpu.S > S_floor`) interpreta o primeiro `PLA` em `$A46F` como retorno prematuro ao código nativo (`NES_INTERP_EXIT_STACK_ESCAPE`), abortando `$A466` no meio com `S` desalinhado (`delta = -3`) e disparando unwind em cascata (`[JSRMismatch]` → `game_run_main` / `save-state guest resume returned unexpectedly`).
+- **Todas as 5 tabelas `JMP ($6038)` em `bank21` (`0x2B`)** cujos alvos foram semeados em `game.toml`:
+  - `$A410` (`$A508/$A50B`): `$A466`
+  - `$A57D` (`$A580/$A583`): `$A586`, `$A5CC`, `$A64A`
+  - `$A7F5` (`$A7F8/$A7FA`): `$A7FC`, `$A852`
+  - `$A8D4` (`$A8D7/$A8D9`): `$A8DB`, `$A8FF`
+  - `$B2A0` (`$B396/$B39B`): `$B2A3`, `$B2D6`, `$B309`, `$B326`, `$B34E`
+
+---
+
+## 8. Notas / Acréscimos Futuros (*Append*)
 
 - *(Adicionar aqui novos chefes, habilidades, endereços de áudio/câmera/colisão ou correções encontradas em futuras sessões.)*
