@@ -201,7 +201,7 @@ static int parse_frames_str(const char *v, int default_enabled_frames) {
 
 static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out,
                                      int *expand_hud_out, int *margin_style_out, int *reflections_out,
-                                     int *underwater_translucency_out,
+                                     int *underwater_translucency_out, int *emissive_lights_out,
                                      int *jump_buffer_out, int *coyote_time_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
@@ -246,6 +246,8 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                     *reflections_out = val;
                 } else if ((strcmp(k, "UnderwaterTranslucency") == 0 || strcmp(k, "WaterTransparency") == 0) && underwater_translucency_out) {
                     *underwater_translucency_out = val;
+                } else if (strcmp(k, "EmissiveLights") == 0 && emissive_lights_out) {
+                    *emissive_lights_out = val;
                 } else if (strcmp(k, "FastApu") == 0) {
                     apu_set_fast_mode(val != 0);
                 } else if ((strcasecmp(k, "JumpBuffer") == 0 || strcasecmp(k, "jump_buffer") == 0) && jump_buffer_out) {
@@ -292,11 +294,12 @@ void game_on_init(void) {
     int cfg_margin_style = g_nes_config.margin_style;
     int cfg_reflections = g_nes_config.reflections;
     int cfg_underwater_translucency = g_nes_config.underwater_translucency;
+    int cfg_emissive_lights = g_nes_config.emissive_lights;
     int cfg_jump_buffer = g_nes_config.jump_buffer_frames;
     int cfg_coyote_time = g_nes_config.coyote_time_frames;
     read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling,
                              &cfg_expand_hud, &cfg_margin_style, &cfg_reflections,
-                             &cfg_underwater_translucency,
+                             &cfg_underwater_translucency, &cfg_emissive_lights,
                              &cfg_jump_buffer, &cfg_coyote_time);
 
     if (!s_cli_reflections_set) {
@@ -321,8 +324,9 @@ void game_on_init(void) {
 
     if (!s_cli_emissive_lights_set) {
         const char *el_env = getenv("NESRECOMP_EMISSIVE_LIGHTS");
-        int v = (el_env && *el_env) ? parse_bool_str(el_env, 0) : 0;
+        int v = (el_env && *el_env) ? parse_bool_str(el_env, cfg_emissive_lights) : cfg_emissive_lights;
         kirby_emissive_lights_set_enabled(v);
+        g_nes_config.emissive_lights = v ? 1 : 0;
     }
 
     if (!s_cli_smooth_sprites_set) {
@@ -547,6 +551,8 @@ void game_on_frame(uint64_t frame_count) {
     if (cur_l && !s_prev_l_key) {
         int next = !kirby_emissive_lights_is_enabled();
         kirby_emissive_lights_set_enabled(next);
+        g_nes_config.emissive_lights = next;
+        config_save(config_path());
         fprintf(stderr, "[EmissiveLights] %s\n", next ? "ON" : "OFF");
     }
     s_prev_m_key = cur_m;
@@ -767,11 +773,13 @@ int game_handle_arg(const char *key, const char *val) {
     if (strcmp(key, "--emissive-lights") == 0) {
         int en = val ? parse_bool_str(val, 1) : 1;
         kirby_emissive_lights_set_enabled(en);
+        g_nes_config.emissive_lights = en ? 1 : 0;
         s_cli_emissive_lights_set = 1;
         return 1;
     }
     if (strcmp(key, "--no-emissive-lights") == 0) {
         kirby_emissive_lights_set_enabled(0);
+        g_nes_config.emissive_lights = 0;
         s_cli_emissive_lights_set = 1;
         return 1;
     }
@@ -880,7 +888,7 @@ const char *game_arg_usage(void) {
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --water-reflections [0|1] Enable planar water reflections (default 0)\n"
            "  --underwater-translucency [0|1] Enable submerged sprite translucency (default 0)\n"
-           "  --emissive-lights [0|1]   [Prototype] Enable diegetic 8-bit emissive lighting (default 0; hotkey L)\n"
+           "  --emissive-lights [0|1]   Enable diegetic 8-bit emissive lighting (default 0; hotkey L)\n"
            "  --wide-actors [0|1]       Enable expanded actor spawning/culling in widescreen (enemy spawning paused in title demo)\n"
            "  --clean-scrolling [0|1]   Mitigate horizontal scrolling seam artifacts (default 1)\n"
            "  --expand-hud [0|1]        Extend HUD border into widescreen margins (default 1)\n"
