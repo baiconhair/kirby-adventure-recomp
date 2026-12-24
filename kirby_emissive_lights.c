@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define EMISSIVE_MAX_LIGHTS     8
+#define EMISSIVE_MAX_LIGHTS     16
 #define EMISSIVE_MAX_RADIUS     40
 #define EMISSIVE_KIRBY_SLOT     1
 #define EMISSIVE_TOTAL_SLOTS    18
@@ -31,6 +31,7 @@
 #define ENT_CLASS_ABILITY_STAR  0x05  /* sub0=0x01: Dropped bouncing Ability Star (sub0=0x00 is normal item) */
 #define ENT_CLASS_WARP_STAR     0x06  /* sub0=0x00 frame=0x10/0x12: idle Warp Star; sub0=0x02 frame=0x24: Star Rod piece; sub0=0x07: burst */
 #define ENT_CLASS_BOSS_FX       0x0D  /* sub0=0x0C frame=0x04: boss defeat explosions */
+#define ENT_CLASS_COOL_SPOOK    0x37  /* Cool Spook (Light ability enemy) */
 #define ENT_CLASS_KRACKO        0x3D  /* Kracko (sub0=0x7F: lightning beam segments) */
 #define ENT_CLASS_NIGHTMARE_ORB 0x3F  /* Nightmare Orb (s==boss_slot: body; s!=boss_slot: cosmic shots) */
 #define ENT_CLASS_SHINE_BRIGHT  0x45  /* Mr. Shine (frame<0x20) & Mr. Bright (frame>=0x20) */
@@ -139,62 +140,91 @@ static inline uint32_t rgb_max_chan(uint32_t rgb) {
     return (m > b) ? m : b;
 }
 
-/* Returns 1 when a drawn BG tile pixel (non-sky/backdrop) exists at (fb_x, y).
- * Restricting lighting to opaque BG surfaces eliminates the "spotlight painted
- * on empty sky" look and makes light bounce naturally off terrain/walls/floors. */
-static inline int sample_bg_opaque_only(int fb_x, int y, int native_x0,
-                                        const uint8_t *bg_opq_snap, int bg_snap_w,
-                                        const uint32_t *framebuf, int out_w,
-                                        uint32_t bg_universal) {
-    uint32_t dummy_c;
+/* Returns 1 when a drawn BG tile pixel (non-sky/backdrop) exists at (fb_x, y),
+ * and writes the pre-sprite BG color to *out_bg_color when available.
+ * Note: ppu_renderer's bg_opq_snap / bg_col_snap are already in framebuffer X
+ * coordinates (0..out_w-1), NOT native-relative coordinates (fb_x - native_x0). */
+static inline int sample_bg_pixel_info(int fb_x, int y,
+                                       const uint8_t *bg_opq_snap,
+                                       const uint32_t *bg_col_snap, int bg_snap_w,
+                                       const uint32_t *framebuf, int out_w,
+                                       uint32_t bg_universal,
+                                       uint32_t *out_bg_color, int *out_has_bg_color) {
+    uint32_t c;
     int opq;
-    if (kirby_widescreen_get_bg_pixel(fb_x, y, &dummy_c, &opq)) {
+    if (kirby_widescreen_get_bg_pixel(fb_x, y, &c, &opq)) {
+        *out_bg_color = c;
+        *out_has_bg_color = 1;
         return opq;
     }
-    int sx = fb_x - native_x0;
-    if (bg_opq_snap && sx >= 0 && sx < bg_snap_w) {
-        return (bg_opq_snap[(size_t)y * (size_t)bg_snap_w + (size_t)sx] != 0) ? 1 : 0;
+    if (bg_opq_snap && fb_x >= 0 && fb_x < bg_snap_w) {
+        size_t off = (size_t)y * (size_t)bg_snap_w + (size_t)fb_x;
+        if (bg_col_snap) {
+            *out_bg_color = bg_col_snap[off];
+            *out_has_bg_color = 1;
+        } else {
+            *out_bg_color = bg_universal;
+            *out_has_bg_color = 0;
+        }
+        return (bg_opq_snap[off] != 0) ? 1 : 0;
     }
+    *out_bg_color = bg_universal;
+    *out_has_bg_color = 0;
     return (framebuf[(size_t)y * (size_t)out_w + (size_t)fb_x] != bg_universal) ? 1 : 0;
 }
 
-/* Computes ambient modulation scale (0..256) from active BG palette g_ppu_pal[0..15].
- * Sets *out_dark_room = 1 when BG palette is pure black while Kirby's sprite palette
- * ($3F10..$3F13) is visible (unlit dark room before Light -> Torch mode).
+/* Computes ambient modulation scale (0..256) from active playfield BG palettes
+ * g_ppu_pal[0..11] (excluding BG palette 3 at $3F0C..$3F0F, which is the HUD palette).
+ * Sets *out_dark_room = 1 when playfield BG palettes are dark/black (unlit dark room
+ * awaiting Light — e.g. 0F 0F 0F 13 / 0F 0F 0F 13 / 0F 0F 0F 0F) while Kirby's
+ * sprite palette ($3F11..$3F13) is visible -> Torch mode.
  * Returns 0 during full-screen blackouts / door fade-outs (both BG and sprites black). */
 static int compute_env_scale(int *out_dark_room) {
     *out_dark_room = 0;
 
-    uint32_t max_bg_chan = 0;
     uint32_t fg_luma_sum = 0;
+    uint32_t max_pf_luma = 0;
     int fg_count = 0;
+    int black_pf_count = 0;
 
     uint32_t bg0_rgb = g_nes_palette[g_ppu_pal[0] & 0x3F];
     uint32_t bg0_luma = rgb_luma(bg0_rgb);
     uint32_t bg0_max = rgb_max_chan(bg0_rgb);
-    if (bg0_max > max_bg_chan) max_bg_chan = bg0_max;
 
-    for (int i = 1; i < 16; i++) {
-        if ((i & 3) == 0) continue; /* $3F04/$3F08/$3F0C mirror universal backdrop */
+    /* Playfield uses BG sub-palettes 0, 1, 2 (indices 1..11, skipping backdrop mirrors 4, 8).
+     * Sub-palette 3 (12..15) is the HUD palette and stays bright even in dark rooms. */
+    for (int i = 1; i < 12; i++) {
+        if ((i & 3) == 0) continue;
         uint32_t c = g_nes_palette[g_ppu_pal[i] & 0x3F];
         uint32_t mc = rgb_max_chan(c);
-        if (mc > max_bg_chan) max_bg_chan = mc;
-        fg_luma_sum += rgb_luma(c);
+        uint32_t lu = rgb_luma(c);
+        if (mc < 16u) {
+            black_pf_count++;
+        }
+        if (lu > max_pf_luma) max_pf_luma = lu;
+        fg_luma_sum += lu;
         fg_count++;
     }
 
-    if (max_bg_chan < 16u) {
-        /* Check if Kirby's sprite palette ($3F11..$3F13) is still lit -> dark room! */
-        uint32_t max_spr0_chan = 0;
-        for (int i = 17; i < 20; i++) {
-            uint32_t mc = rgb_max_chan(g_nes_palette[g_ppu_pal[i] & 0x3F]);
-            if (mc > max_spr0_chan) max_spr0_chan = mc;
-        }
+    uint32_t max_spr0_chan = 0;
+    for (int i = 17; i < 20; i++) {
+        uint32_t mc = rgb_max_chan(g_nes_palette[g_ppu_pal[i] & 0x3F]);
+        if (mc > max_spr0_chan) max_spr0_chan = mc;
+    }
+
+    if (bg0_max < 16u && black_pf_count == 9) {
         if (max_spr0_chan >= 32u) {
             *out_dark_room = 1;
-            return 256; /* Torch mode active in dark room */
+            return 256; /* Pitch-black dark room -> Torch mode */
         }
         return 0; /* Full screen blackout / fade-out */
+    }
+
+    /* Dark rooms like room $00EA use black for most playfield colors (7/9 = 0x0F)
+     * plus a single dark-purple silhouette color (0x13, luma ~38) for doors/edges. */
+    if (bg0_max < 16u && black_pf_count >= 6 && max_pf_luma < 72u && max_spr0_chan >= 32u) {
+        *out_dark_room = 1;
+        return 256; /* Unlit dark room -> Torch mode */
     }
 
     uint32_t avg_fg_luma = (fg_count > 0) ? (fg_luma_sum / (uint32_t)fg_count) : bg0_luma;
@@ -386,8 +416,9 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
         if (s <= 8) {
             /* Player projectile & effect slots (2..8), strict whitelist by (cls, sub0, frame). */
             if (cls == ENT_CLASS_KIRBY_PROJ) {
-                if (sub0 == 0x0A && frame >= 0x10 && frame <= 0x13) {
-                    /* Spit star / Star Rod ground shot (excludes sub0=0x02 Air Puff and frame=0x2F Freeze ice block) */
+                if ((sub0 == 0x0A || sub0 == 0x00) && frame >= 0x10 && frame <= 0x13) {
+                    /* Spit star / Star Rod ground shot (sub0 can tick down to 0x00 while still flying;
+                     * excludes sub0=0x02 Air Puff and frame=0x2F Freeze ice block). */
                     int is_rod = (kirby_ab == ABILITY_STAR_ROD);
                     push_light(lights, count, slot_world_x(s), slot_world_y(s),
                                is_rod ? 22 : 20,
@@ -445,21 +476,28 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                 /* Boss defeat explosion bursts */
                 push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
                            0xFF, 0xDC, 0xA4, 96, 165);
+            } else if (cls == ENT_CLASS_COOL_SPOOK && sub0 > 0) {
+                /* Cool Spook (Light enemy): casts warm lantern glow (and torchlight in dark rooms) */
+                int inten = 74 + pulse_tri16(g_frame_count + (uint64_t)s * 5u, 8);
+                push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
+                           0xFF, 0xF8, 0xDC, (uint8_t)inten, 165);
             } else if (cls == ENT_CLASS_KRACKO && sub0 == 0x7F) {
                 /* Kracko lightning beam segments sweeping below the boss */
                 int inten = 104 + (((g_frame_count & 2u) != 0) ? 10 : -8);
                 push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
                            0xBC, 0xEC, 0xFF, (uint8_t)inten, 185);
-            } else if (cls == ENT_CLASS_NIGHTMARE_ORB && sub0 > 0) {
+            } else if (cls == ENT_CLASS_NIGHTMARE_ORB) {
                 /* Nightmare Orb body (s == boss_slot) & cosmic star/vortex projectiles (s != boss_slot) */
                 if (s == boss_slot) {
-                    int inten = 96 + pulse_tri16(g_frame_count, 10);
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 30,
-                               0xD8, 0xB8, 0xFF, (uint8_t)inten, 190);
+                    if (sub0 > 0) {
+                        int inten = 96 + pulse_tri16(g_frame_count, 10);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 30,
+                                   0xD8, 0xB8, 0xFF, (uint8_t)inten, 190);
+                    }
                 } else if (sub0 >= 0x02) {
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
                                0xD0, 0xB8, 0xFF, 96, 175);
-                } else {
+                } else if (sub0 == 0x01 || frame <= 0x06) {
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
                                0xFF, 0xE8, 0xB0, 84, 160);
                 }
@@ -468,8 +506,8 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                 int inten = 72 + pulse_tri16(g_frame_count, 8);
                 push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
                            0xC8, 0xB4, 0xFF, (uint8_t)inten, 170);
-            } else if (cls == ENT_CLASS_NM_STARS && sub0 > 0) {
-                /* Nightmare Wizard star volleys (sub0=0x05) & floor burst stars (sub0=0x09) */
+            } else if (cls == ENT_CLASS_NM_STARS && (sub0 > 0 || (frame >= 0x1E && frame <= 0x21))) {
+                /* Nightmare Wizard star volleys (sub0=0x05..0x00) & floor burst stars (sub0=0x09) */
                 if (sub0 == 0x09) {
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
                                0xFF, 0xDC, 0xB0, 92, 165);
@@ -518,7 +556,7 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                     /* Falling moon stars */
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
                                0xC8, 0xE8, 0xFF, 84, 155);
-                } else if (sub0 == 0x02 && frame <= 0x02) {
+                } else if ((sub0 == 0x02 || sub0 == 0x00) && frame <= 0x02) {
                     /* Ground impact stars */
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 14,
                                0xFF, 0xEC, 0xB0, 76, 145);
@@ -527,7 +565,8 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                 /* Heavy Mole missile rocket exhaust */
                 push_light(lights, count, slot_world_x(s), slot_world_y(s), 15,
                            0xFF, 0xCC, 0x8C, 72, 130);
-            } else if (cls == ENT_CLASS_DEDEDE_STARS && sub0 == 0x09) {
+            } else if (cls == ENT_CLASS_DEDEDE_STARS &&
+                       (sub0 == 0x09 || (sub0 <= 0x01 && frame <= 0x02))) {
                 /* King Dedede hammer/landing impact stars */
                 push_light(lights, count, slot_world_x(s), slot_world_y(s), 14,
                            0xFF, 0xEC, 0xB0, 76, 145);
@@ -597,14 +636,12 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
     s_sources_this_frame = num_lights;
 
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
-    uint8_t bg_mode = g_ram[0x051E];
     int total_world_width = (int)num_screens * 256;
     if (total_world_width <= 0) return;
 
-    uint16_t raw_bg_x = (bg_mode >= 1 && bg_mode <= 6)
-        ? (uint16_t)(g_ram[0xEB] | (g_ram[0xEC] << 8))
-        : (uint16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
-    int cam_x = (int)(int16_t)raw_bg_x + (int8_t)g_ram[0x01A3];
+    /* Entity coordinates ($6074/$6086) are always anchored to room camera $DD/$DE
+     * (never $EB/$EC, which scrolls independently for parallax BG layers). */
+    int cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
     int cam_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8)) + (int8_t)g_ram[0x01A4];
 
     int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0)
@@ -612,12 +649,15 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
     if (hud_split_y > out_h) hud_split_y = out_h;
     if (hud_split_y <= 0) return;
 
+    uint8_t irq_mode = g_ram[0x0180];
+    int is_parallax_irq = (num_screens == 1 && (irq_mode == 2 || irq_mode == 3 || irq_mode == 5));
+
     int oob_style = kirby_widescreen_get_oob_style();
     int clip_left = 0;
     int clip_right = out_w;
     if (out_w <= 256 && !(ppumask & 0x04)) {
         clip_left = 8;
-    } else if (oob_style == KIRBY_OOB_STYLE_OFF) {
+    } else if (!is_parallax_irq && oob_style == KIRBY_OOB_STYLE_OFF) {
         int room_left_fb  = native_x0 - cam_x;
         int room_right_fb = native_x0 + (total_world_width - cam_x);
         if (room_left_fb > clip_left) clip_left = room_left_fb;
@@ -625,26 +665,39 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
     }
     if (clip_left >= clip_right) return;
 
-    int bg_opq_w = 0;
-    const uint8_t *bg_opq_snap = ppu_renderer_get_bg_opaque_snapshot(&bg_opq_w);
+    int bg_opq_w = 0, bg_col_w = 0;
+    const uint8_t  *bg_opq_snap = ppu_renderer_get_bg_opaque_snapshot(&bg_opq_w);
+    const uint32_t *bg_col_snap = ppu_renderer_get_bg_color_snapshot(&bg_col_w);
+    if (bg_col_w != bg_opq_w) bg_col_snap = NULL;
     uint32_t bg_universal = g_nes_palette[g_ppu_pal[0] & 0x3F];
+    /* Pure-black night/space/cave backdrop (not a pre-Light dark room): allow a
+     * gentle outer dithered halo in open dark sky so mid-air stars & bosses glow
+     * subtly instead of vanishing in empty space, while keeping daytime skies clean. */
+    int black_sky = (!dark_room && rgb_max_chan(bg_universal) < 16u) ? 1 : 0;
 
     int lit_pixels = 0;
 
     for (int i = 0; i < num_lights; i++) {
         const EmissiveLight *lt = &lights[i];
         int eff_intensity = ((int)lt->intensity * env_scale) >> 8;
+        int rad = (int)lt->radius;
         if (dark_room) {
-            /* Torch mode: keep silhouette glow atmospheric (~65% cap) so the room still
-             * feels dark and Light remains rewarding, while boosting passive aura slightly
-             * so Kirby's luminous abilities cast a readable short-range lantern glow. */
-            if (eff_intensity < 68) eff_intensity = 68;
-            eff_intensity = (eff_intensity * 168) >> 8;
+            /* Torch mode: reveal nearby dark-room terrain silhouettes (~40% passive,
+             * ~60% during attacks/projectiles) while keeping the rest of the room
+             * pitch-dark so Light remains rewarding. */
+            if (eff_intensity < 64) {
+                /* Passive luminous ability lantern glow */
+                eff_intensity = 76 + (eff_intensity >> 1); /* ~92..106 */
+            } else {
+                /* Active attack / projectile flare */
+                eff_intensity = 104 + (eff_intensity >> 1); /* ~136..170 */
+                if (eff_intensity > 172) eff_intensity = 172;
+            }
+            if (rad < 28) rad = 28;
+            else if (rad + 6 <= EMISSIVE_MAX_RADIUS) rad += 6;
         }
         if (eff_intensity <= 4) continue;
 
-        int rad = (int)lt->radius;
-        if (dark_room && rad < 20) rad = 20;
         if (rad > EMISSIVE_MAX_RADIUS) rad = EMISSIVE_MAX_RADIUS;
         int r2  = rad * rad;
         int inv_r2 = (int)s_inv_r2_lut[rad];
@@ -680,11 +733,19 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
                 int d2 = dx * dx + dy2;
                 if (d2 >= r2) continue;
 
-                /* 1) Only light drawn BG surfaces (terrain, walls, platforms, caves),
-                 *    never empty sky/air, preventing the "spotlight disk" look. */
-                if (!sample_bg_opaque_only(px, py, native_x0, bg_opq_snap, bg_opq_w,
-                                           framebuf, out_w, bg_universal)) {
-                    continue;
+                /* 1) Prefer drawn BG surfaces (terrain, walls, platforms, caves),
+                 *    never empty daytime sky. In pure-black night/space arenas,
+                 *    allow a soft outer halo (d2 >= 36) over black sky pixels so
+                 *    mid-air stars/bosses remain readable without tinting core outlines. */
+                uint32_t bg_c = bg_universal;
+                int has_bg_c = 0;
+                int is_bg_opq = sample_bg_pixel_info(px, py, bg_opq_snap, bg_col_snap, bg_opq_w,
+                                                     framebuf, out_w, bg_universal,
+                                                     &bg_c, &has_bg_c);
+                int sky_glow = 0;
+                if (!is_bg_opq) {
+                    if (!black_sky || d2 < 36) continue;
+                    sky_glow = 1;
                 }
 
                 uint32_t dst = row_ptr[px];
@@ -692,12 +753,22 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
                 uint32_t dg = (dst >> 8)  & 0xFFu;
                 uint32_t db =  dst        & 0xFFu;
 
-                /* 2) Normal rooms: preserve crisp 8-bit black pixel-art outlines (#000000).
-                 *    Dark rooms (Torch mode): only reveal currently-black BG terrain pixels,
-                 *    leaving Kirby and other visible sprites untouched. */
+                /* 2) Dark rooms (Torch mode): reveal unoccluded BG terrain pixels
+                 *    (both black #000000 and faint dark-purple $13) by matching dst == bg_c,
+                 *    skipping sprites (Kirby, enemies) so they stay 100% crisp.
+                 *    Black-sky outer glow: only affect pure black empty sky pixels.
+                 *    Normal rooms: preserve crisp 8-bit black pixel-art outlines (#000000). */
                 uint32_t max_c = (dr > dg) ? dr : dg;
                 if (db > max_c) max_c = db;
                 if (dark_room) {
+                    if (has_bg_c) {
+                        if (dst != bg_c) continue; /* sprite pixel on top -> leave untouched */
+                    } else if (max_c >= 16u) {
+                        continue;
+                    }
+                    /* Keep emitter's own inner core clean if it overlaps black terrain */
+                    if (max_c < 16u && d2 < 25) continue;
+                } else if (sky_glow) {
                     if (max_c >= 16u) continue;
                 } else {
                     if (max_c < 16u) continue;
@@ -719,7 +790,13 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
                 if (band == 0) continue;
 
                 int weight = (band * eff_intensity) >> 2;
-                if (wx < 0 || wx >= total_world_width) {
+                if (sky_glow) {
+                    /* Keep empty night-sky glow soft (~34%) so it reads as subtle
+                     * starlight rather than a bright spotlight disk. */
+                    weight = (weight * 88) >> 8;
+                    if (weight <= 0) continue;
+                }
+                if (!is_parallax_irq && (wx < 0 || wx >= total_world_width)) {
                     weight = oob_attenuate_weight(weight, wx, total_world_width, oob_style);
                     if (weight <= 0) continue;
                 }
