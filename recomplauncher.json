@@ -95,7 +95,7 @@
       },
       "choices": [
         {
-          "label": "Off (4:3)",
+          "label": "Off (Original)",
           "set": {
             "Display/Widescreen": "0",
             "Display/AspectMode": "0"
@@ -120,6 +120,32 @@
           "set": {
             "Display/Widescreen": "1",
             "Display/AspectMode": "4"
+          }
+        }
+      ]
+    },
+    {
+      "id": "crt_aspect",
+      "label": "CRT 4:3 Aspect Ratio",
+      "help": "Stretches the 256x240 image to a 4:3 CRT aspect ratio. Best used with Linear Texture Filtering for even pixels.",
+      "group": "Display",
+      "when": {
+        "Display/Widescreen": "0"
+      },
+      "defaults": {
+        "Display/CrtAspect": "0"
+      },
+      "choices": [
+        {
+          "label": "Off (Pixel-Perfect)",
+          "set": {
+            "Display/CrtAspect": "0"
+          }
+        },
+        {
+          "label": "On (4:3 TV)",
+          "set": {
+            "Display/CrtAspect": "1"
           }
         }
       ]
@@ -332,7 +358,7 @@
       },
       "choices": [
         {
-          "label": "Off (Original 4:3)",
+          "label": "Off (Original)",
           "set": {
             "Enhancements/WideActors": "0"
           }

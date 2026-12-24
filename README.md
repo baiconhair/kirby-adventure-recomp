@@ -107,7 +107,7 @@ This project ships a [`recomplauncher.json`](recomplauncher.json) manifest and p
 - **Verified Copies:** Automatically verifies `Kirby's Adventure (USA).nes` (PRG0, `786,448` bytes, CRC32 `0x4F20B058`).
 - **One-Click Prepare:** Recompiles and patches the game locally inside `{data}/build/` directly from your ROM without modifying `{install}`.
 - **Optional Portable Windows Toolchain:** On Windows, Easy Setup provides two `default: true` checkboxes (`prepare.options`) to download portable **w64devkit 2.12.1** (`gcc` + `make`, ~66 MB) and **Python 3.12.10 embeddable** (~11 MB) into `{data}/toolchain/` with SHA-256 verification and **no admin rights** — only used if the tools are missing locally.
-- **Launcher Settings & Data Isolation:** Honors `RECOMPLAUNCHER_DATA` for `config.ini`, `saves/`, `savestates/`, and `keybinds.ini`, exposing all 18 Display, Enhancement, Audio, and Input settings directly in the launcher UI (with keyboard and gamepad active simultaneously by default for Player 1).
+- **Launcher Settings & Data Isolation:** Honors `RECOMPLAUNCHER_DATA` for `config.ini`, `saves/`, `savestates/`, and `keybinds.ini`, exposing all 19 Display, Enhancement, Audio, and Input settings directly in the launcher UI (with keyboard and gamepad active simultaneously by default for Player 1).
 
 ---
 
@@ -184,7 +184,8 @@ Keybindings can be customized in `keybinds.ini`.
 
 | Feature | CLI Flag | `config.ini` Key | Default |
 | :--- | :--- | :--- | :---: |
-| **Widescreen** | `--widescreen [16:9\|21:9\|fit]` | `[Display] Widescreen` | `0` (4:3) |
+| **Widescreen** | `--widescreen [16:9\|21:9\|fit]` | `[Display] Widescreen` | `0` (Original) |
+| **CRT 4:3 Aspect Ratio** | `--crt-aspect [0\|1]` / `--no-crt-aspect` | `[Display] CrtAspect` | `0` (Pixel-Perfect) |
 | **Margin Style** | `--margin-style <off\|fade\|border\|mist\|raw>` | `[Enhancements] MarginStyle` | `fade` |
 | **Expand HUD** | `--expand-hud [0\|1]` | `[Enhancements] ExpandHud` | `1` |
 | **Clean Scrolling** | `--clean-scrolling [0\|1]` | `[Enhancements] CleanScrolling` | `1` |
@@ -203,7 +204,7 @@ Keybindings can be customized in `keybinds.ini`.
 <details>
 <summary><b>Environment Overrides & Telemetry Flags</b></summary>
 
-- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `RECOMPLAUNCHER_DATA`.
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `RECOMPLAUNCHER_DATA`.
 - **Linux Wayland default:** On Wayland sessions (`WAYLAND_DISPLAY` set), the runner automatically prefers the native `wayland` SDL2 video driver (falling back to X11/default SDL drivers if unavailable) to avoid XWayland + NVIDIA PRIME fullscreen tearing. Override manually with `SDL_VIDEODRIVER=x11` (or any SDL2 video driver).
 - **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.
 
