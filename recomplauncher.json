@@ -494,8 +494,8 @@
     },
     {
       "id": "emissive_lights",
-      "label": "Emissive Lighting (8-Bit Glow)",
-      "help": "Adds subtle 8-bit dithered light around luminous abilities, stars, bosses, and Cool Spook, including torchlight in dark rooms.",
+      "label": "Emissive Lighting",
+      "help": "Adds subtle light around light sources.",
       "group": "Enhancements",
       "defaults": {
         "Enhancements/EmissiveLights": "0"
