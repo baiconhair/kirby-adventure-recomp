@@ -6,6 +6,7 @@
 #include "game_extras.h"
 #include "nes_runtime.h"
 #include "nes_video.h"
+#include "color_lut.h"
 #include "mapper.h"
 #include "config.h"
 #include "apu.h"
@@ -262,6 +263,8 @@ static int s_cli_underwater_translucency_set = 0;
 static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
 static int s_cli_crt_aspect_set = 0;
+static int s_cli_overscan_crop_set = 0;
+static int s_cli_palette_set = 0;
 static int s_cli_wide_actors_set = 0;
 static int s_cli_clean_scrolling_set = 0;
 static int s_cli_expand_hud_set = 0;
@@ -380,6 +383,26 @@ void game_on_init(void) {
         const char *crt_env = getenv("NESRECOMP_CRT_ASPECT");
         if (crt_env && *crt_env) {
             g_nes_config.crt_aspect = parse_bool_str(crt_env, g_nes_config.crt_aspect) ? 1 : 0;
+        }
+    }
+
+    if (!s_cli_overscan_crop_set) {
+        const char *ov_env = getenv("NESRECOMP_OVERSCAN_CROP");
+        if (ov_env && *ov_env) {
+            g_nes_config.overscan_crop = parse_bool_str(ov_env, g_nes_config.overscan_crop) ? 1 : 0;
+        }
+    }
+
+    if (!s_cli_palette_set) {
+        const char *pal_env = getenv("NESRECOMP_PALETTE");
+        if (pal_env && *pal_env) {
+            NesPaletteKind k = NES_PALETTE_RAW;
+            if (nes_palette_kind_from_name(pal_env, &k)) {
+                g_nes_config.palette = (int)k;
+            } else {
+                fprintf(stderr, "[Video] Unknown NESRECOMP_PALETTE='%s' (raw|2c02|fbx); keeping %s\n",
+                        pal_env, nes_palette_kind_name((NesPaletteKind)g_nes_config.palette));
+            }
         }
     }
 
@@ -633,6 +656,28 @@ int game_handle_arg(const char *key, const char *val) {
     if (strcmp(key, "--no-crt-aspect") == 0) {
         g_nes_config.crt_aspect = 0;
         s_cli_crt_aspect_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--overscan-crop") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        g_nes_config.overscan_crop = en ? 1 : 0;
+        s_cli_overscan_crop_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-overscan-crop") == 0) {
+        g_nes_config.overscan_crop = 0;
+        s_cli_overscan_crop_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--palette") == 0) {
+        if (!val) return 0;
+        NesPaletteKind k = NES_PALETTE_RAW;
+        if (nes_palette_kind_from_name(val, &k)) {
+            g_nes_config.palette = (int)k;
+            s_cli_palette_set = 1;
+        } else {
+            fprintf(stderr, "[Video] Unknown --palette '%s' (expected raw, 2c02, or fbx)\n", val);
+        }
         return 1;
     }
     if (strcmp(key, "--lag-report") == 0) {
