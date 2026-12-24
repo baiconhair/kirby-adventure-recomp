@@ -946,6 +946,131 @@ static int render_quick_draw_bonus_widescreen_margins(uint32_t *out, int out_w, 
     return 1;
 }
 
+static void extend_hud_widescreen_margins(uint32_t *out, int out_w, int out_h,
+                                          int native_x0, int hud_split_y,
+                                          int clip_over) {
+    if (out_w <= 256 || hud_split_y >= out_h) return;
+    int left_end = native_x0 + clip_over;
+    if (left_end < 0) left_end = 0;
+    if (left_end > out_w) left_end = out_w;
+    int right_start = native_x0 + 256;
+    if (right_start < 0) right_start = 0;
+    if (right_start > out_w) right_start = out_w;
+    if (s_expand_hud_enabled) {
+        int left_src = native_x0 + clip_over;
+        int right_src = native_x0 + 255;
+        int have_left = (left_end > 0 && left_src >= 0 && left_src < out_w);
+        int have_right = (right_start < out_w && right_src >= 0 && right_src < out_w);
+        for (int sy = hud_split_y; sy < out_h; sy++) {
+            uint32_t *row_out = out + (size_t)sy * out_w;
+            if (have_left) {
+                uint32_t lc = row_out[left_src];
+                for (int fb_x = 0; fb_x < left_end; fb_x++) row_out[fb_x] = lc;
+            }
+            if (have_right) {
+                uint32_t rc = row_out[right_src];
+                for (int fb_x = right_start; fb_x < out_w; fb_x++) row_out[fb_x] = rc;
+            }
+        }
+    } else {
+        for (int sy = hud_split_y; sy < out_h; sy++) {
+            uint32_t *row_out = out + (size_t)sy * out_w;
+            for (int fb_x = 0; fb_x < left_end; fb_x++) row_out[fb_x] = 0xFF000000u;
+            for (int fb_x = right_start; fb_x < out_w; fb_x++) row_out[fb_x] = 0xFF000000u;
+        }
+    }
+}
+
+/* Continuous per-scanline parallax / horizontal-loop widescreen renderer for
+ * 1-screen-wide IRQ-driven scenes:
+ *   - $0180 == 2 (Room $000F): Nightmare Orb flight (multi-band parallax $FB86)
+ *   - $0180 == 3 (Room $0011): Ending Credits (multi-band parallax $FB86)
+ *   - $0180 == 5 (Room $0010): Nightmare Wizard / Moon (fast scroll $CB0B)
+ * Reads each scanline's exact PPU scroll recorded by render_frame_native() and
+ * wraps the 256px horizontal nametable seamlessly into both widescreen margins
+ * (plus leftmost 8px unclip), avoiding OOB fade seams and clean-scrolling tear. */
+static int render_parallax_irq_widescreen(uint32_t *out, int out_w, int out_h,
+                                          int native_x0, int hud_split_y,
+                                          uint8_t ppuctrl, uint8_t play_mask,
+                                          const uint8_t *chr, uint32_t bg_color,
+                                          const uint32_t cached_pal_colors[4][4],
+                                          int world_y, int record_ws_bg,
+                                          uint16_t ws_epoch) {
+    int clip_over = (!(play_mask & 0x02)) ? 8 : 0;
+    int spr_clip_over = (!(play_mask & 0x04)) ? 8 : 0;
+    int is_nightmare_orb = (kirby_current_room_id() == 0x000F);
+
+    int left_end = native_x0 + clip_over;
+    if (left_end < 0) left_end = 0;
+    if (left_end > out_w) left_end = out_w;
+    int right_start = native_x0 + 256;
+    if (right_start < 0) right_start = 0;
+    if (right_start > out_w) right_start = out_w;
+
+    for (int sy = 0; sy < hud_split_y; sy++) {
+        PpuScanlineScroll sc;
+        if (!ppu_renderer_get_scanline_scroll(sy, &sc)) continue;
+
+        int chr_base = (sc.ppuctrl & 0x10) ? 0x1000 : 0x0000;
+        int phys_nt = sc.nt_row & 1; /* mirroring == 3 (horizontal) */
+        const uint8_t *nt_tiles = g_ppu_nt + ((phys_nt * 0x400 + sc.local_ty * 32) & 0x0FFF);
+        const uint8_t *nt_attrs = g_ppu_nt + ((phys_nt * 0x400 + 0x3C0 + (sc.local_ty >> 2) * 8) & 0x0FFF);
+        int attr_shift_y = ((sc.local_ty >> 1) & 1) << 2;
+        int wy = world_y + sy;
+        int suppress_moon = is_nightmare_orb && (wy >= 72) && (wy < 160);
+        uint32_t *row_out = out + (size_t)sy * out_w;
+
+        for (int band = 0; band < 2; band++) {
+            int x_start = (band == 0) ? 0 : right_start;
+            int x_end   = (band == 0) ? left_end : out_w;
+            for (int fb_x = x_start; fb_x < x_end; fb_x++) {
+                int sx = fb_x - native_x0;
+                int nt_x = (sc.origin_x + sx) & 0xFF;
+                int nt_col = nt_x >> 3;
+                int bit = 7 - (nt_x & 7);
+
+                /* In ultrawide (>16:9, e.g. 21:9), avoid repeating the single
+                 * centered Moon landmark (cols 12..19) in the outer margins by
+                 * sampling adjacent starry sky on the same scanline. */
+                if (suppress_moon && (fb_x < native_x0 || fb_x >= native_x0 + 256) &&
+                    nt_col >= 12 && nt_col <= 19) {
+                    nt_col = (nt_col + 12) & 31;
+                }
+
+                uint8_t tile_id = nt_tiles[nt_col];
+                uint8_t attr = nt_attrs[nt_col >> 2];
+                int pal_base = (attr >> (attr_shift_y | (nt_col & 2))) & 0x03;
+                int chr_off = chr_base + (int)tile_id * 16 + sc.tile_row;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                uint32_t px = cached_pal_colors[pal_base][ci];
+                row_out[fb_x] = px;
+
+                if (fb_x >= 0 && fb_x < NES_MAX_RENDER_WIDTH) {
+                    s_bg_opaque[sy][fb_x] = (ci != 0) ? ws_epoch : 0;
+                    if (record_ws_bg) {
+                        s_ws_bg_color[sy][fb_x] = px;
+                        s_ws_bg_written[sy][fb_x] = ws_epoch;
+                    }
+                }
+            }
+        }
+    }
+
+    extend_hud_widescreen_margins(out, out_w, out_h, native_x0, hud_split_y, clip_over);
+
+    render_widescreen_margin_sprites(out, out_w, out_h, native_x0, hud_split_y,
+                                     ppuctrl, chr, bg_color,
+                                     0, 256, spr_clip_over, 256);
+
+    if (out_w > 256) {
+        kirby_sprite_interpolator_render_ghosts(out, out_w, out_h, native_x0);
+    }
+
+    return 1;
+}
+
 int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             int native_x0, const uint32_t *native,
                             void *user) {
@@ -1003,9 +1128,11 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     extern int g_render_irq_scanline;
     extern int g_render_irq_fired;
     extern uint8_t g_render_irq_ppuctrl_before;
+    extern uint8_t g_render_irq_ppumask_before;
     int hud_split_y = (g_render_irq_fired && g_render_irq_scanline >= 0) ? (g_render_irq_scanline + 1) : 184;
     if (hud_split_y > out_h) hud_split_y = out_h;
     uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    uint8_t play_mask = g_render_irq_fired ? g_render_irq_ppumask_before : g_ppumask;
 
     /* Universal background color */
     uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
@@ -1038,6 +1165,15 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     const uint16_t ws_epoch = s_ws_epoch;
     if (record_ws_bg) {
         s_ws_bg_frame = g_frame_count;
+    }
+
+    /* 1-screen IRQ parallax/scroll scenes (Nightmare Orb, Credits, Nightmare Wizard) */
+    uint8_t irq_mode = g_ram[0x0180];
+    if (num_screens == 1 && (irq_mode == 2 || irq_mode == 3 || irq_mode == 5)) {
+        return render_parallax_irq_widescreen(out, out_w, out_h, native_x0,
+                                              hud_split_y, ppuctrl, play_mask,
+                                              chr, bg_color, cached_pal_colors,
+                                              world_y, record_ws_bg, ws_epoch);
     }
 
     /* Tile and palette caches for column decoding */
@@ -1275,37 +1411,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
 
     /* Extend HUD border horizontally (or black out) in outer widescreen margins
      * and blanked leftmost 8px — done row-major for sequential memory writes. */
-    if (out_w > 256 && hud_split_y < out_h) {
-        int left_end = native_x0 + clip_over;
-        if (left_end < 0) left_end = 0;
-        if (left_end > out_w) left_end = out_w;
-        int right_start = native_x0 + 256;
-        if (right_start < 0) right_start = 0;
-        if (right_start > out_w) right_start = out_w;
-        if (s_expand_hud_enabled) {
-            int left_src = native_x0 + clip_over;
-            int right_src = native_x0 + 255;
-            int have_left = (left_end > 0 && left_src >= 0 && left_src < out_w);
-            int have_right = (right_start < out_w && right_src >= 0 && right_src < out_w);
-            for (int sy = hud_split_y; sy < out_h; sy++) {
-                uint32_t *row_out = out + (size_t)sy * out_w;
-                if (have_left) {
-                    uint32_t lc = row_out[left_src];
-                    for (int fb_x = 0; fb_x < left_end; fb_x++) row_out[fb_x] = lc;
-                }
-                if (have_right) {
-                    uint32_t rc = row_out[right_src];
-                    for (int fb_x = right_start; fb_x < out_w; fb_x++) row_out[fb_x] = rc;
-                }
-            }
-        } else {
-            for (int sy = hud_split_y; sy < out_h; sy++) {
-                uint32_t *row_out = out + (size_t)sy * out_w;
-                for (int fb_x = 0; fb_x < left_end; fb_x++) row_out[fb_x] = 0xFF000000u;
-                for (int fb_x = right_start; fb_x < out_w; fb_x++) row_out[fb_x] = 0xFF000000u;
-            }
-        }
-    }
+    extend_hud_widescreen_margins(out, out_w, out_h, native_x0, hud_split_y, clip_over);
 
     /* Render sprites falling into the lateral margins and reconstructed seam bands */
     render_widescreen_margin_sprites(out, out_w, out_h, native_x0, hud_split_y, ppuctrl, chr, bg_color,
