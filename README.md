@@ -178,6 +178,18 @@ Or run the binary directly:
 
 Keybindings can be customized in `keybinds.ini`.
 
+### Savestates & Undo Safety
+
+| Action | Desktop | Android (Quick Menu) |
+| :--- | :--- | :--- |
+| **Save State** | `Shift+F1`–`F12` | **Save** button (Slots 1–4) |
+| **Load State** | `F1`–`F12` | **Load** button (prompts confirmation on non-empty slots) |
+| **Undo Load** | `Ctrl+Z` (suppresses `Z` as **A** while `Ctrl` is held) | Compact `↺` button (active for 30 s after a load) |
+
+- Every successful load rotates up to 3 automatic pre-load backups in `savestates/` (`undo_1.sav` newest → `undo_3.sav`) and backs up live battery SRAM (including unsaved dirty writes) to `<save>.srm.bak` when changed.
+- On desktop, `Ctrl+Z` immediately undoes the latest load (`undo_1.sav`) within **30 seconds** (and force-flushes restored SRAM to disk). After 30 seconds, it displays a warning toast and requires holding `Ctrl+Z` for ~1.2 s to confirm.
+- Desktop displays brief top-left OSD status toasts for save, load, undo, and empty-slot/error events.
+
 ---
 
 ## Enhancements & CLI Options

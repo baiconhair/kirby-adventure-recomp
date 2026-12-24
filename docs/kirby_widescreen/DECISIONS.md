@@ -1,5 +1,14 @@
 # Kirby's Adventure (USA) — Architecture Decisions
 
+> [!NOTE]
+> **Historical Record (Commit `0b190f7`, 2026-10-05):** The core architectural choice (**Strategy 1: Direct Virtual Column Fetch from WRAM** via `ppu_renderer_set_custom_render`) remains intact, but several implementation details below were superseded across 151 subsequent commits (through `v0.4.0` / `3920310`). See [README.md](../../README.md), [CHANGELOG.md](../../CHANGELOG.md), and [BENCHMARK_BASELINE.md](../../BENCHMARK_BASELINE.md) for current documentation.
+>
+> **What changed since this document:**
+> - **Section 2 (Scratch Buffer & 4:3 Hook):** `render_frame_native(s_native_scratch)` and the intermediate 256×240 scratch buffer were removed (`64c36b1` / `nesrecomp` `8c729aa`). `ppu_render_frame()` now renders strided directly into `framebuf + g_widescreen_left` with stride `g_render_width`. When `out_w <= 256`, `ppu_render_frame()` still invokes `s_custom_render_fn` (`nesrecomp` `e9ad33d`) so `CleanScrolling` runs in 4:3 (`d63ae15`).
+> - **Section 3 (Compositing Plan):** Row-by-row `memcpy` of `native` into `out` is obsolete (`native` is now unused in `kirby_widescreen_render`), and per-frame buffer clears were replaced by epoch tagging (`1c67c5f`). HUD margins and out-of-bounds areas are no longer strictly black (`0xFF000000`); they are configurable via `ExpandHud` and `MarginStyle` (`0..4`, default `1` = fade) (`a3d99de`, `3d05cb6`), and `hud_split_y` derives from `g_render_irq_scanline + 1` (fallback `184`). Margin decoding reads `ppu_renderer_get_pre_irq_chr()` rather than `g_chr_ram`, supports 2D vertical scrolling (`$E0`/`$E1` + shake `$01A4`, `cf4c048`), and reads visual BG scroll `$EB`/`$EC` when `$051E` is `1..6` (`682b55f`).
+> - **Section 4 (Gating Conditions):** The `g_ram[0x055E]` check was replaced by `kirby_is_in_active_room()` in `kirby_room_state.h` (`88ae4be`, `8433acb`, `bbfdc64`, `3ddf79f`), using the `$055F == 0xFF` sentinel (fixing World 1 hub `0x0000`) and excluding pause (`$051E == 0x07`) and non-stage IRQ modes (`$0180 == 0 || 6`). Non-stage screens no longer unconditionally return `0` for pillarbox: dedicated widescreen handlers exist for Pause, Title/File Select, Intro, Story, subgame explanations, Crane Fever, Egg Catcher, and Quick Draw (including Bonus / No Bonus). Rooms with non-horizontal mirroring (`mapper_get_mirroring() != 3`) still fall back to pillarbox.
+> - **Beyond BG Terrain:** Optional `WideActors` (`kirby_wide_actors.c`, with selective demo mode in `870c0c2` / `124359a`), `SmoothSprites` (`kirby_sprite_interpolator.c`), water reflections, and `UnderwaterTranslucency` (`kirby_reflections.c`, `7197c4d`) now layer on top of Strategy 1.
+
 ## 1. Strategy Selection: Strategy 1 (Virtual Column Fetch from WRAM)
 
 Based on Phase 1 reverse-engineering findings, the entire room metatile map is decompressed and retained in SRAM (`g_sram[$68C8..]`) for the lifetime of the room.

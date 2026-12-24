@@ -1,5 +1,12 @@
 # Kirby's Adventure (USA) — Phase 1 Reverse-Engineering Findings
 
+> [!NOTE]
+> **Historical Record (Commit `0b190f7`, 2026-10-05):** The ROM/SRAM reverse-engineering findings in this document (`$67EE`, `$67F6`, `$ED55/$ED65`, `$7A00..$7E00`, MMC3 IRQ CHR swap at scanline 192) remain accurate. Only a few runtime implementation details have evolved since then (through `v0.4.0` / `3920310`):
+> - **Section 2 (Scroll Coordinates):** Runtime rendering and the oracle (`kirby_widescreen_renderer.c`, `kirby_column_oracle.c`) now also apply screen shake (`(int8_t)g_ram[0x01A3]`, `(int8_t)g_ram[0x01A4]`), support 2D vertical screen scrolling (`$E0`/`$E1`, `kirby_decode_world_column_row()` in `cf4c048` / `c575bfb`), and read visual BG scroll `$EB`/`$EC` when `$051E` is `1..6` (Butter Building tower rooms, `682b55f` / `096df1f`).
+> - **Section 4 & Section 5 (OOB Margins & Edge Unclipping):** Out-of-bounds areas are now optionally styled via `MarginStyle` (`0..4`, default `1` = fade) instead of always blank/black (`a3d99de`, `3d05cb6`), and `CleanScrolling` (`d63ae15`) extends column/sprite edge repair to 16 pixels (`left_over = 16`, `right_start_sx = 240`) in both 4:3 and widescreen.
+> - **Section 5 (Pre-IRQ CHR Snapshot):** `s_chr_pre_irq` is no longer copied unconditionally at frame start; `nesrecomp/runner/src/ppu_renderer.c` captures it lazily on scanline IRQ and invalidates it when `mapper_get_chr_epoch()` does not change (`0593e45` / `nesrecomp` `4361614`).
+> - **Section 1 & Section 5 (Split Height):** `hud_split_y` is now computed dynamically as `g_render_irq_scanline + 1` (fallback `184`) rather than a fixed `192`.
+
 ## 1. Level Representation in RAM
 
 Kirby's Adventure uses cartridge WRAM (battery-backed SRAM, `$6000..$7FFF`, represented in the recomp runtime as `g_sram[addr - 0x6000]`) to store the active level layout.
