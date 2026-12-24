@@ -31,13 +31,21 @@
 #define ENT_CLASS_ABILITY_STAR  0x05  /* sub0=0x01: Dropped bouncing Ability Star (sub0=0x00 is normal item) */
 #define ENT_CLASS_WARP_STAR     0x06  /* sub0=0x00 frame=0x10/0x12: idle Warp Star; sub0=0x02 frame=0x24: Star Rod piece; sub0=0x07: burst */
 #define ENT_CLASS_BOSS_FX       0x0D  /* sub0=0x0C frame=0x04: boss defeat explosions */
+#define ENT_CLASS_KRACKO        0x3D  /* Kracko (sub0=0x7F: lightning beam segments) */
+#define ENT_CLASS_NIGHTMARE_ORB 0x3F  /* Nightmare Orb (s==boss_slot: body; s!=boss_slot: cosmic shots) */
 #define ENT_CLASS_SHINE_BRIGHT  0x45  /* Mr. Shine (frame<0x20) & Mr. Bright (frame>=0x20) */
+#define ENT_CLASS_NIGHTMARE_WIZ 0x4E  /* Nightmare Wizard body */
 #define ENT_CLASS_ENEMY_BEAM    0x50  /* Waddle Doo beam orbs */
 #define ENT_CLASS_ENEMY_LASER   0x51  /* Laser Ball laser shot */
 #define ENT_CLASS_ENEMY_SPARK   0x52  /* Sparky electric sparks */
 #define ENT_CLASS_ENEMY_FIREB   0x54  /* Hot Head launched fireball */
 #define ENT_CLASS_ENEMY_FIRE    0x56  /* Hot Head flame stream */
-#define ENT_CLASS_SB_PROJ       0x5C  /* Mr. Shine & Mr. Bright attacks (sunbeam, floor flame, fireball, falling stars) */
+#define ENT_CLASS_SB_PROJ       0x5C  /* Mr. Shine & Mr. Bright attacks (sunbeam, floor flame, fireball, crescent, stars) */
+#define ENT_CLASS_HMOLE_MISSILE 0x5D  /* Heavy Mole missiles (sub0=0x02: active rocket exhaust) */
+#define ENT_CLASS_NM_STARS      0x60  /* Nightmare Wizard star volleys & floor burst stars */
+#define ENT_CLASS_NM_SPIRAL     0x61  /* Nightmare Wizard spiral/vortex wave */
+#define ENT_CLASS_NM_VORTEX     0x62  /* Nightmare Wizard swooping/exposed vortex core */
+#define ENT_CLASS_DEDEDE_STARS  0x64  /* King Dedede hammer/slam stars (sub0=0x09) */
 
 typedef struct {
     int16_t  wx;
@@ -351,6 +359,7 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
 static void collect_entity_lights(EmissiveLight *lights, int *count) {
     const int do_dump = dump_enabled();
     uint8_t kirby_ab = g_ram[0x05E3];
+    int boss_slot = (int)(g_ram[0x059A] & 0x7Fu);
 
     for (int s = 2; s < EMISSIVE_TOTAL_SLOTS; s++) {
         if (!slot_is_visible(s)) {
@@ -369,19 +378,25 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
             s_dump_last_cls[s] = cls;
             s_dump_last_sub0[s] = sub0;
             fprintf(stderr,
-                    "[LightDump f=%llu] slot=%d cls=0x%02X sub0=0x%02X frame=0x%02X wx=%d wy=%d ab=0x%02X boss=%u\n",
+                    "[LightDump f=%llu] slot=%d cls=0x%02X sub0=0x%02X frame=0x%02X wx=%d wy=%d ab=0x%02X boss=%d\n",
                     (unsigned long long)g_frame_count, s, cls, sub0, frame,
-                    (int)slot_world_x(s), (int)slot_world_y(s), kirby_ab,
-                    (unsigned)(g_ram[0x059A] & 0x7Fu));
+                    (int)slot_world_x(s), (int)slot_world_y(s), kirby_ab, boss_slot);
         }
 
         if (s <= 8) {
             /* Player projectile & effect slots (2..8), strict whitelist by (cls, sub0, frame). */
             if (cls == ENT_CLASS_KIRBY_PROJ) {
                 if (sub0 == 0x0A && frame >= 0x10 && frame <= 0x13) {
-                    /* Spit star / Star Shot (excludes sub0=0x02 Air Puff and frame=0x2F Freeze ice block) */
+                    /* Spit star / Star Rod ground shot (excludes sub0=0x02 Air Puff and frame=0x2F Freeze ice block) */
+                    int is_rod = (kirby_ab == ABILITY_STAR_ROD);
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s),
+                               is_rod ? 22 : 20,
+                               0xFF, is_rod ? 0xF2 : 0xEE, is_rod ? 0xBC : 0xB4,
+                               is_rod ? 104 : 94, is_rod ? 185 : 175);
+                } else if (sub0 == 0x01 && frame >= 0x10 && frame <= 0x13 && kirby_ab == ABILITY_STAR_ROD) {
+                    /* Star Rod flight-mode star shot (Nightmare Orb shooter battle) */
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
-                               0xFF, 0xEE, 0xB4, 94, 175);
+                               0xFF, 0xF2, 0xBC, 102, 185);
                 } else if (sub0 == 0x05) {
                     /* Fire breath flames */
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
@@ -418,10 +433,10 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                 push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
                            0xFF, 0xEE, 0xB4, (uint8_t)inten, 180);
             } else if (cls == ENT_CLASS_WARP_STAR &&
-                       ((sub0 == 0x00 && (frame == 0x10 || frame == 0x12)) ||
-                        (sub0 == 0x02 && frame == 0x24) ||
+                       ((sub0 <= 0x02 && (frame == 0x10 || frame == 0x12)) ||
+                        (sub0 == 0x02 && frame >= 0x20 && frame <= 0x2F) ||
                         sub0 == 0x07)) {
-                /* Idle Warp Star, Star Rod victory piece, or Warp Star takeoff burst stars */
+                /* Idle/Fountain Warp Star, Star Rod victory piece, or Warp Star takeoff burst stars */
                 int inten = 104 + pulse_tri16(g_frame_count, 10);
                 push_light(lights, count, slot_world_x(s), slot_world_y(s),
                            (sub0 == 0x07) ? 16 : 26,
@@ -430,6 +445,46 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                 /* Boss defeat explosion bursts */
                 push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
                            0xFF, 0xDC, 0xA4, 96, 165);
+            } else if (cls == ENT_CLASS_KRACKO && sub0 == 0x7F) {
+                /* Kracko lightning beam segments sweeping below the boss */
+                int inten = 104 + (((g_frame_count & 2u) != 0) ? 10 : -8);
+                push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
+                           0xBC, 0xEC, 0xFF, (uint8_t)inten, 185);
+            } else if (cls == ENT_CLASS_NIGHTMARE_ORB && sub0 > 0) {
+                /* Nightmare Orb body (s == boss_slot) & cosmic star/vortex projectiles (s != boss_slot) */
+                if (s == boss_slot) {
+                    int inten = 96 + pulse_tri16(g_frame_count, 10);
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 30,
+                               0xD8, 0xB8, 0xFF, (uint8_t)inten, 190);
+                } else if (sub0 >= 0x02) {
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                               0xD0, 0xB8, 0xFF, 96, 175);
+                } else {
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
+                               0xFF, 0xE8, 0xB0, 84, 160);
+                }
+            } else if (cls == ENT_CLASS_NIGHTMARE_WIZ && sub0 > 0) {
+                /* Nightmare Wizard body: subtle eerie lavender glow */
+                int inten = 72 + pulse_tri16(g_frame_count, 8);
+                push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
+                           0xC8, 0xB4, 0xFF, (uint8_t)inten, 170);
+            } else if (cls == ENT_CLASS_NM_STARS && sub0 > 0) {
+                /* Nightmare Wizard star volleys (sub0=0x05) & floor burst stars (sub0=0x09) */
+                if (sub0 == 0x09) {
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                               0xFF, 0xDC, 0xB0, 92, 165);
+                } else {
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
+                               0xD8, 0xC4, 0xFF, 86, 160);
+                }
+            } else if (cls == ENT_CLASS_NM_SPIRAL) {
+                /* Nightmare Wizard spiral/vortex wave */
+                push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
+                           0xC8, 0xD8, 0xFF, 98, 175);
+            } else if (cls == ENT_CLASS_NM_VORTEX && sub0 > 0) {
+                /* Nightmare Wizard swooping/exposed vortex core */
+                push_light(lights, count, slot_world_x(s), slot_world_y(s), 28,
+                           0xD4, 0xB8, 0xFF, 104, 185);
             } else if (cls == ENT_CLASS_SHINE_BRIGHT && sub0 > 0) {
                 /* Mr. Bright (Sun: frame >= 0x20) & Mr. Shine (Moon: frame < 0x20) */
                 int is_sun = (frame >= 0x20);
@@ -452,9 +507,13 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
                                0xFF, 0xC8, 0x88, 104, 175);
                 } else if (sub0 == 0x02 && frame == 0x55) {
-                    /* Fireball / crescent shot */
+                    /* Mr. Bright fireball shot */
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
                                0xFF, 0xCC, 0x8C, 92, 160);
+                } else if (sub0 == 0x02 && frame == 0x57) {
+                    /* Mr. Shine lunar crescent cutter */
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                               0xC0, 0xE8, 0xFF, 90, 160);
                 } else if (sub0 == 0x02 && frame == 0x5F) {
                     /* Falling moon stars */
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
@@ -464,6 +523,14 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 14,
                                0xFF, 0xEC, 0xB0, 76, 145);
                 }
+            } else if (cls == ENT_CLASS_HMOLE_MISSILE && sub0 == 0x02) {
+                /* Heavy Mole missile rocket exhaust */
+                push_light(lights, count, slot_world_x(s), slot_world_y(s), 15,
+                           0xFF, 0xCC, 0x8C, 72, 130);
+            } else if (cls == ENT_CLASS_DEDEDE_STARS && sub0 == 0x09) {
+                /* King Dedede hammer/landing impact stars */
+                push_light(lights, count, slot_world_x(s), slot_world_y(s), 14,
+                           0xFF, 0xEC, 0xB0, 76, 145);
             } else if (cls == ENT_CLASS_ENEMY_BEAM && sub0 == 0x01) {
                 push_light(lights, count, slot_world_x(s), slot_world_y(s), 14,
                            0xFF, 0xEE, 0xB4, 72, 120);
