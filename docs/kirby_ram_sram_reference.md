@@ -57,8 +57,10 @@ O jogo mantém **18 slots de entidade (`0..17`)** em arrays paralelos com stride
 | `0x08` | `9..17` | Faíscas de impacto em chefe | `sub0=0x00, frame=0x00..0x03`: partículas/recuo ao acertar chefes (Paint Roller, Dedede, Nightmare Wizard) |
 | `0x0D` | `9..17` | Efeitos de chefe / ambiente | `sub0=0x0C, frame=0x04`: rajada de explosões ao derrotar chefe |
 | `0x2F` | `9..17` | Inimigo: Starman (Hi-Jump) | Observado na torre do Kracko |
+| `0x37` | `9..17` | Inimigo: Cool Spook (Light) | `sub0=0x02`, observado em salas escuras (`0x00EA`, spawn type `0x93`); emana luz própria (e Modo Tocha em salas escuras) |
 | `0x3D` | `9..17` | Chefe: Kracko / Kracko Jr. | `slot=14` corpo (`sub0` = HP até `0x3C`); `slot=16, sub0=0x01` olho; `sub0=0x7F` (slots `10,12,13,15`): **raios elétricos (lightning beam)** |
 | `0x3F` | `9..17` | Chefe: Nightmare Orb + projéteis | `slot == boss_slot` (`slot=12`, `boss=12`): corpo do **Nightmare Orb** (`sub0` = HP até `0x3C`); `slot != boss_slot` (`11,13,14,15`): projéteis cósmicos (`sub0=0x01` estrelas, `sub0=0x0C..0x02` orbes/vórtices destrutíveis) |
+| `0x41` | `9..17` | Inimigo: Blade Knight (Sword) | Observado na sala escura `0x00EA` (não emissivo) |
 | `0x42` | `9..17` | Chefe: Meta Knight | `slot=10` corpo (`sub0` = HP até `0x3C`); espada no chão: `cls=0x05, sub0=0x05, frame=0x73` (não emissivo) |
 | `0x43` | `9..17` | Chefe: Whispy Woods | `sub0` = HP |
 | `0x44` | `9..17` | Chefe: Paint Roller | `sub0` = HP |
@@ -85,18 +87,22 @@ O jogo mantém **18 slots de entidade (`0..17`)** em arrays paralelos com stride
 
 ## 3. Paleta PPU e Detecção de Salas Escuras (*Light*)
 
-- **Sala escura aguardando *Light* vs. Fade-out/Blackout:**
-  - Em **salas escuras**, todas as entradas de paleta de BG (`g_ppu_pal[0..15]`, ignorando os espelhos de backdrop `$3F04/$3F08/$3F0C`) ficam pretas (`max_chan < 16`), **mas a paleta de sprite do Kirby (`g_ppu_pal[17..19]`) permanece acesa (`max_chan >= 32`)**.
-  - Em **fade-out / transição**, tanto BG quanto sprites vão para preto.
-- **Estimativa de luminosidade do ambiente:** ponderar o backdrop universal (`g_ppu_pal[0]`) com peso maior (~5/8) sobre a média do restante de `g_ppu_pal[1..15]` (~3/8) separa bem cavernas/noite de fases diurnas.
+- **Separação entre paletas de gameplay (`0..2`) e paleta do HUD (`3`):**
+  - No playfield, o jogo usa apenas as **3 primeiras subpaletas de BG (`g_ppu_pal[0..11]`)**.
+  - A **subpaleta 3 (`g_ppu_pal[12..15]`, ex.: `0F 37 27 07`) é a paleta do HUD** e permanece acesa mesmo em salas escuras! Portanto, **nunca** inclua `g_ppu_pal[12..15]` ao medir escuridão da cena ou detectar salas escuras.
+- **Sala escura aguardando *Light* vs. Fade-out/Blackout (verificado na sala `0x00EA`):**
+  - Em **salas escuras**, `g_ppu_pal[0]` é preto (`0x0F`) e as 9 entradas de playfield (`g_ppu_pal[1..11]` sem os espelhos `4, 8`) são quase todas pretas (`0x0F`), podendo manter apenas um contorno roxo escuro (`0x13`, luma ~38) — ex.: `0F 0F 0F 13 | 0F 0F 0F 13 | 0F 0F 0F 0F` — enquanto a paleta de sprite do Kirby (`g_ppu_pal[17..19]`) permanece acesa (`max_chan >= 32`).
+  - Em **fade-out / transição**, tanto as 9 entradas de playfield quanto os sprites vão para preto.
+- **Estimativa de luminosidade do ambiente:** ponderar o backdrop universal (`g_ppu_pal[0]`) com peso maior (~5/8) sobre a média das subpaletas de playfield `g_ppu_pal[1..11]` (~3/8) separa bem cavernas/noite de fases diurnas sem distorção pela paleta clara do HUD.
 
 ---
 
 ## 4. Contrato de Pós-Processamento em Widescreen
 
-- **`s_bg_opaque` nas margens 16:9 / 21:9:**
+- **`s_bg_opaque` nas margens 16:9 / 21:9 e `bg_opq_snap`/`bg_col_snap` do `ppu_renderer`:**
   - Em `kirby_widescreen_renderer.c`, a gravação do buffer de opacidade de fundo (`record_ws_bg`) só é ligada quando algum consumidor de `kirby_widescreen_get_bg_pixel()` está ativo (reflexos de água, transparência subaquática, luzes emissivas, etc.).
-  - Qualquer novo efeito pós-render que dependa de distinguir céu/vazio (`bg_opq == 0`) de terreno sólido (`bg_opq == 1`) em widescreen precisa incluir seu `*_is_enabled()` na condição de `record_ws_bg`.
+  - **Armadilha de coordenadas em 16:9/21:9:** os snapshots retornados por `ppu_renderer_get_bg_opaque_snapshot()` e `ppu_renderer_get_bg_color_snapshot()` já são alocados com largura `g_render_width` e **indexados diretamente por `fb_x`** (`0..out_w-1`), **NÃO** por `fb_x - native_x0`! Subtrair `native_x0` desloca a máscara de fundo 85 px para a esquerda em 16:9.
+  - **Armadilha de câmera X para entidades em salas com parallax (`$051E` em `1..6`):** as posições de entidades em SRAM (`$6074/$6086`) são sempre relativas à câmera da sala **`$DD/$DE + $01A3`**, nunca ao scroll independente de parallax `$EB/$EC`.
 - **Dica estética 8-bit (pixel art NES):**
   - Em efeitos de luz/tint pós-render, restringir a composição a superfícies opacas de terreno (`bg_opq == 1`) e preservar pixels de contorno preto (`#000000`, `max_c < 16`) evita efeito de "holofote no céu" / "airbrush" e mantém a nitidez do pixel art original.
 
