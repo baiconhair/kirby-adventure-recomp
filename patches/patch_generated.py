@@ -441,33 +441,42 @@ def patch_jump_assist_file(content: str, stats: dict) -> str:
     if "kirby_jump_assist_on_entity_loop_enter" not in content:
         content = re.sub(cce5_pattern, cce5_repl, content, count=1)
 
-    # 3. Post-script hook in func_CD24_body (bank 31)
-    if "void func_CD24_body(int _entry) {" in content and "kirby_jump_assist_post_script" not in content:
-        content, n1 = re.subn(
-            r"(void func_CD24_body\(int _entry\) \{\n)(    switch \(_entry\) \{)",
-            r"\1    int _ja_post_script_ran = 0;\n\2",
-            content,
-            count=1,
-        )
-        cd91_pattern = (
-            r"(label_CD91:;)\n"
-            r"([ \t]*/\*\s*\$CD91:\s*A6\s*\*/\s*nes_instruction_boundary\(0xCD91,\s*3\);\s*g_cpu\.X = nes_read\(0x6E\);\s*FLAG_NZ\(g_cpu\.X\);)"
-        )
-        cd91_repl = (
-            r"\1\n"
-            "    if (!_ja_post_script_ran) {\n"
-            "        extern int kirby_jump_assist_post_script(void);\n"
-            "        if (kirby_jump_assist_post_script()) {\n"
-            "            _ja_post_script_ran = 1;\n"
-            "            g_cpu.X = nes_read(0x6E);\n"
-            "            goto label_CD7E;\n"
-            "        }\n"
-            "    }\n"
-            r"\2"
-        )
-        content, n2 = re.subn(cd91_pattern, cd91_repl, content, count=1)
-        if n1 == 1 and n2 == 1:
-            stats["ja_cd91_applied"] += 1
+    # 3. Post-script hook in func_CD24_body (bank 31) — strictly scoped to func_CD24_body
+    if "void func_CD24_body(int _entry) {" in content:
+        parts = re.split(r"(?m)^(?=(?:static )?void func_)", content)
+        rebuilt = [parts[0]]
+        for fn in parts[1:]:
+            if fn.startswith("void func_CD24_body(int _entry) {"):
+                if "kirby_jump_assist_post_script" not in fn:
+                    fn, n1 = re.subn(
+                        r"(void func_CD24_body\(int _entry\) \{\n)(    switch \(_entry\) \{)",
+                        r"\1    int _ja_post_script_ran = 0;\n\2",
+                        fn,
+                        count=1,
+                    )
+                    if n1 == 0 and "int _ja_post_script_ran = 0;" in fn:
+                        n1 = 1
+                    cd91_pattern = (
+                        r"(label_CD91:;)\n"
+                        r"([ \t]*/\*\s*\$CD91:\s*A6\s*\*/\s*nes_instruction_boundary\(0xCD91,\s*3\);\s*g_cpu\.X = nes_read\(0x6E\);\s*FLAG_NZ\(g_cpu\.X\);)"
+                    )
+                    cd91_repl = (
+                        r"\1\n"
+                        "    if (!_ja_post_script_ran) {\n"
+                        "        extern int kirby_jump_assist_post_script(void);\n"
+                        "        if (kirby_jump_assist_post_script()) {\n"
+                        "            _ja_post_script_ran = 1;\n"
+                        "            g_cpu.X = nes_read(0x6E);\n"
+                        "            goto label_CD7E;\n"
+                        "        }\n"
+                        "    }\n"
+                        r"\2"
+                    )
+                    fn, n2 = re.subn(cd91_pattern, cd91_repl, fn, count=1)
+                    if n1 == 1 and n2 == 1:
+                        stats["ja_cd91_applied"] += 1
+            rebuilt.append(fn)
+        content = "".join(rebuilt)
 
     return content
 
