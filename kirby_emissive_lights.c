@@ -173,14 +173,39 @@ static inline int sample_bg_pixel_info(int fb_x, int y,
     return (framebuf[(size_t)y * (size_t)out_w + (size_t)fb_x] != bg_universal) ? 1 : 0;
 }
 
+static inline int pal_max_nes_row(int start, int count) {
+    /* Returns highest NES brightness row (0..3) among non-black entries, or -1 if all black. */
+    int max_row = -1;
+    for (int i = 0; i < count; i++) {
+        uint8_t idx = g_ppu_pal[start + i] & 0x3F;
+        if ((idx & 0x0F) >= 0x0E || idx == 0x0D) continue; /* NES black entries */
+        int row = (idx >> 4) & 3;
+        if (row > max_row) max_row = row;
+    }
+    return max_row;
+}
+
 /* Computes ambient modulation scale (0..256) from active playfield BG palettes
  * g_ppu_pal[0..11] (excluding BG palette 3 at $3F0C..$3F0F, which is the HUD palette).
  * Sets *out_dark_room = 1 when playfield BG palettes are dark/black (unlit dark room
  * awaiting Light — e.g. 0F 0F 0F 13 / 0F 0F 0F 13 / 0F 0F 0F 0F) while Kirby's
- * sprite palette ($3F11..$3F13) is visible -> Torch mode.
- * Returns 0 during full-screen blackouts / door fade-outs (both BG and sprites black). */
+ * sprite palette ($3F11..$3F13) and HUD palette ($3F0D..$3F0F) are at normal brightness
+ * -> Torch mode.
+ * Returns 0 during screen fades (door transitions) and full-screen blackouts. */
 static int compute_env_scale(int *out_dark_room) {
     *out_dark_room = 0;
+
+    /* Suppress lighting during palette fades (e.g. entering/exiting doors):
+     * Kirby's Adventure fades all 32 palette entries together by -0x10 per step,
+     * so both the HUD ($3F0D..$3F0F, normally containing $37/$30) and Kirby's
+     * sprite palette ($3F11..$3F13, normally containing $3x) drop below row 3
+     * simultaneously, whereas real dark rooms keep both HUD and Kirby at full
+     * brightness. */
+    int hud_row  = pal_max_nes_row(13, 3);
+    int spr0_row = pal_max_nes_row(17, 3);
+    if (hud_row < 3 && spr0_row < 3) {
+        return 0;
+    }
 
     uint32_t fg_luma_sum = 0;
     uint32_t max_pf_luma = 0;
