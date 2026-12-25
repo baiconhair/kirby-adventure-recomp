@@ -187,7 +187,7 @@ Keybindings can be customized in `keybinds.ini`.
 | **Toggle Expand HUD** | `H` | `expand_hud` |
 | **Toggle Emissive Lighting** | `L` | `emissive_lights` |
 
-The `[hotkeys]` section is generated automatically in `keybinds.ini` on first launch (and appended on upgrades). Each hotkey accepts SDL key names, modifier combinations (`Ctrl+`, `Alt+`, `Shift+`, e.g. `Ctrl+M` or `Shift+L`), or `none` to disable. Reserved runner keys (`Tab`, `Escape`, `F1`–`F12`, `Alt+Enter`, `Ctrl+Z`) are rejected, and unmodified hotkeys that conflict with Player 1 bindings are ignored with a warning.
+The `[hotkeys]` section is generated automatically in `keybinds.ini` on first launch (and appended on upgrades). Each hotkey accepts SDL key names, modifier combinations (`Ctrl+`, `Alt+`, `Shift+`, e.g. `Ctrl+M` or `Shift+L`), or `none` to disable. Reserved runner keys (`Tab`, `Escape`, `F1`–`F12`, `Alt+Enter`, `Ctrl+Z`) are rejected, and unmodified hotkeys that conflict with Player 1 bindings are ignored with a warning. On desktop, each hotkey displays a 3-second top-left OSD toast matching savestate notifications (`margin_style` and `expand_hud` only change when widescreen is active).
 
 ### Savestates & Undo Safety
 
