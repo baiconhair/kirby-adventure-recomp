@@ -179,6 +179,16 @@ Or run the binary directly:
 
 Keybindings can be customized in `keybinds.ini`.
 
+### Runtime Hotkeys (Enhancements)
+
+| Action | Default Key | `keybinds.ini` Key (`[hotkeys]`) |
+| :--- | :---: | :--- |
+| **Cycle Margin Style** | `M` | `margin_style` |
+| **Toggle Expand HUD** | `H` | `expand_hud` |
+| **Toggle Emissive Lighting** | `L` | `emissive_lights` |
+
+The `[hotkeys]` section is generated automatically in `keybinds.ini` on first launch (and appended on upgrades). Each hotkey accepts SDL key names, modifier combinations (`Ctrl+`, `Alt+`, `Shift+`, e.g. `Ctrl+M` or `Shift+L`), or `none` to disable. Reserved runner keys (`Tab`, `Escape`, `F1`–`F12`, `Alt+Enter`, `Ctrl+Z`) are rejected, and unmodified hotkeys that conflict with Player 1 bindings are ignored with a warning.
+
 ### Savestates & Undo Safety
 
 | Action | Desktop | Android (Quick Menu) |
