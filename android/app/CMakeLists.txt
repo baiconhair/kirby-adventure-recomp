@@ -89,6 +89,13 @@ set(GAME_SRCS
     ${KIRBY_ROOT}/generated/kirby_dispatch.c
 )
 
+# Aggressive per-file optimization for 240p software post-processing hot loops (LTO is off on Android)
+set_source_files_properties(
+    ${KIRBY_ROOT}/kirby_emissive_lights.c
+    ${KIRBY_ROOT}/kirby_widescreen_renderer.c
+    PROPERTIES COMPILE_OPTIONS "-O3"
+)
+
 file(GLOB BANK_SRCS "${KIRBY_ROOT}/generated/kirby_full_bank*.c")
 
 set(ALL_SRCS
