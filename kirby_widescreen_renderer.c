@@ -143,19 +143,41 @@ void kirby_widescreen_init(void) {
 
 
 
+/* s_bg_opaque encodes both "written by WS this frame" and "opaque" using an even
+ * per-frame epoch (2, 4, 6, ...):
+ *   tag == ws_epoch + 1 (odd)  => WS-written & opaque (ci != 0)
+ *   tag == ws_epoch     (even) => WS-written & transparent (ci == 0 / OOB fill)
+ *   (tag & ~1u) != ws_epoch    => not written by WS this frame */
 static uint16_t s_bg_opaque[240][NES_MAX_RENDER_WIDTH];
 static uint16_t s_spr_drawn[240][NES_MAX_RENDER_WIDTH];
 static uint32_t s_ws_bg_color[240][NES_MAX_RENDER_WIDTH];
-static uint16_t s_ws_bg_written[240][NES_MAX_RENDER_WIDTH];
-static uint64_t s_ws_bg_frame = (uint64_t)-1;
+static uint64_t s_ws_bg_opq_frame = (uint64_t)-1;
+static uint64_t s_ws_bg_col_frame = (uint64_t)-1;
 static uint16_t s_ws_epoch = 0;
+static int      s_ws_left_end = 0;
+static int      s_ws_right_start = 0;
 
 int kirby_widescreen_get_bg_pixel(int fb_x, int sy, uint32_t *out_color, int *out_opaque) {
-    if (s_ws_bg_frame != g_frame_count) return 0;
+    if (s_ws_bg_opq_frame != g_frame_count) return 0;
     if (fb_x < 0 || fb_x >= NES_MAX_RENDER_WIDTH || sy < 0 || sy >= 240) return 0;
-    if (s_ws_bg_written[sy][fb_x] != s_ws_epoch) return 0;
-    if (out_color)  *out_color  = s_ws_bg_color[sy][fb_x];
-    if (out_opaque) *out_opaque = (s_bg_opaque[sy][fb_x] == s_ws_epoch) ? 1 : 0;
+    uint16_t tag = s_bg_opaque[sy][fb_x];
+    if ((uint16_t)(tag & ~1u) != s_ws_epoch) return 0;
+    if (out_color) {
+        if (s_ws_bg_col_frame != g_frame_count) return 0;
+        *out_color = s_ws_bg_color[sy][fb_x];
+    }
+    if (out_opaque) *out_opaque = (tag & 1u) ? 1 : 0;
+    return 1;
+}
+
+int kirby_widescreen_get_bg_snapshot(KirbyWsBgSnapshot *out) {
+    if (!out || s_ws_bg_opq_frame != g_frame_count) return 0;
+    out->bg_opaque   = &s_bg_opaque[0][0];
+    out->bg_color    = (s_ws_bg_col_frame == g_frame_count) ? &s_ws_bg_color[0][0] : NULL;
+    out->stride      = NES_MAX_RENDER_WIDTH;
+    out->epoch       = s_ws_epoch;
+    out->left_end    = s_ws_left_end;
+    out->right_start = s_ws_right_start;
     return 1;
 }
 
@@ -233,7 +255,7 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
                 if (ci == 0) continue;
 
-                if (priority && s_bg_opaque[py][fx] == s_ws_epoch) continue;
+                if (priority && s_bg_opaque[py][fx] == (uint16_t)(s_ws_epoch + 1u)) continue;
 
                 size_t off = (size_t)py * out_w + fx;
                 uint8_t nes_color = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
@@ -1007,6 +1029,8 @@ static int render_parallax_irq_widescreen(uint32_t *out, int out_w, int out_h,
     int right_start = native_x0 + 256;
     if (right_start < 0) right_start = 0;
     if (right_start > out_w) right_start = out_w;
+    s_ws_left_end = left_end;
+    s_ws_right_start = right_start;
 
     for (int sy = 0; sy < hud_split_y; sy++) {
         PpuScanlineScroll sc;
@@ -1049,10 +1073,9 @@ static int render_parallax_irq_widescreen(uint32_t *out, int out_w, int out_h,
                 row_out[fb_x] = px;
 
                 if (fb_x >= 0 && fb_x < NES_MAX_RENDER_WIDTH) {
-                    s_bg_opaque[sy][fb_x] = (ci != 0) ? ws_epoch : 0;
+                    s_bg_opaque[sy][fb_x] = (uint16_t)(ws_epoch + (uint16_t)(ci != 0));
                     if (record_ws_bg) {
                         s_ws_bg_color[sy][fb_x] = px;
-                        s_ws_bg_written[sy][fb_x] = ws_epoch;
                     }
                 }
             }
@@ -1152,21 +1175,23 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
         cached_pal_colors[p][3] = g_nes_palette[g_ppu_pal[(p * 4 + 3) & 0x1F] & 0x3F];
     }
 
-    const int record_ws_bg = kirby_reflections_is_enabled() ||
-                             kirby_underwater_translucency_is_enabled() ||
-                             kirby_emissive_lights_is_enabled();
+    /* Emissive lighting only reads s_ws_bg_color in dark rooms (Torch mode),
+     * which strictly requires a pure-black universal backdrop ((bg_color & 0x00F0F0F0u) == 0). */
+    const int record_ws_bg_color = kirby_reflections_is_enabled() ||
+                                   kirby_underwater_translucency_is_enabled() ||
+                                   (kirby_emissive_lights_is_enabled() && ((bg_color & 0x00F0F0F0u) == 0u));
     const int clean_scroll = s_clean_scrolling_enabled;
 
-    s_ws_epoch++;
+    s_ws_epoch = (uint16_t)(s_ws_epoch + 2u);
     if (s_ws_epoch == 0) {
         memset(s_bg_opaque, 0, sizeof(s_bg_opaque));
         memset(s_spr_drawn, 0, sizeof(s_spr_drawn));
-        memset(s_ws_bg_written, 0, sizeof(s_ws_bg_written));
-        s_ws_epoch = 1;
+        s_ws_epoch = 2;
     }
     const uint16_t ws_epoch = s_ws_epoch;
-    if (record_ws_bg) {
-        s_ws_bg_frame = g_frame_count;
+    s_ws_bg_opq_frame = g_frame_count;
+    if (record_ws_bg_color) {
+        s_ws_bg_col_frame = g_frame_count;
     }
 
     /* 1-screen IRQ parallax/scroll scenes (Nightmare Orb, Credits, Nightmare Wizard) */
@@ -1175,7 +1200,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
         return render_parallax_irq_widescreen(out, out_w, out_h, native_x0,
                                               hud_split_y, ppuctrl, play_mask,
                                               chr, bg_color, cached_pal_colors,
-                                              world_y, record_ws_bg, ws_epoch);
+                                              world_y, record_ws_bg_color, ws_epoch);
     }
 
     /* Tile and palette caches for column decoding */
@@ -1209,6 +1234,12 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     int spr_clip_over = (!(g_ppumask & 0x04)) ? 8 : 0;
     int spr_left_over = clean_scroll ? 16 : spr_clip_over;
     int base_wt_col = world_x >> 3;
+    s_ws_left_end    = native_x0 + left_over;
+    if (s_ws_left_end < 0) s_ws_left_end = 0;
+    if (s_ws_left_end > out_w) s_ws_left_end = out_w;
+    s_ws_right_start = native_x0 + right_start_sx;
+    if (s_ws_right_start < 0) s_ws_right_start = 0;
+    if (s_ws_right_start > out_w) s_ws_right_start = out_w;
 
     for (int margin = 0; margin < 2; margin++) {
         int x_start = (margin == 0) ? 0 : (native_x0 + right_start_sx);
@@ -1220,7 +1251,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             int is_oob_repeat = 0;
             int oob_dist = 0;
             const int fb_x_valid = (fb_x >= 0 && fb_x < NES_MAX_RENDER_WIDTH);
-            const int rec_bg_col = record_ws_bg && fb_x_valid;
+            const int rec_bg_col = record_ws_bg_color && fb_x_valid;
 
             /* Handle out-of-bounds world pixels in widescreen margins */
             if (wx_pixel < 0 || wx_pixel >= total_world_width) {
@@ -1231,10 +1262,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             *out_p = 0xFF000000u;
                             out_p += out_w;
                             if (fb_x_valid) {
-                                s_bg_opaque[sy][fb_x] = 0;
+                                s_bg_opaque[sy][fb_x] = ws_epoch;
                                 if (rec_bg_col) {
                                     s_ws_bg_color[sy][fb_x] = 0xFF000000u;
-                                    s_ws_bg_written[sy][fb_x] = ws_epoch;
                                 }
                             }
                         }
@@ -1291,10 +1321,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                 if (allow_bg_fill) {
                     out[(size_t)sy * out_w + fb_x] = col_bg_color;
                     if (fb_x_valid) {
-                        s_bg_opaque[sy][fb_x] = 0;
+                        s_bg_opaque[sy][fb_x] = ws_epoch;
                         if (rec_bg_col) {
                             s_ws_bg_color[sy][fb_x] = col_bg_color;
-                            s_ws_bg_written[sy][fb_x] = ws_epoch;
                         }
                     }
                 }
@@ -1332,10 +1361,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                                 *out_p = col_bg_color;
                                 out_p += out_w;
                                 if (fb_x_valid) {
-                                    s_bg_opaque[cur_sy][fb_x] = 0;
+                                    s_bg_opaque[cur_sy][fb_x] = ws_epoch;
                                     if (rec_bg_col) {
                                         s_ws_bg_color[cur_sy][fb_x] = col_bg_color;
-                                        s_ws_bg_written[cur_sy][fb_x] = ws_epoch;
                                     }
                                 }
                             }
@@ -1362,10 +1390,25 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                                 uint8_t lo = tile_chr[k];
                                 uint8_t hi = tile_chr[k + 8];
                                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
-                                *opq_p = (ci != 0) ? ws_epoch : 0;
+                                *opq_p = (uint16_t)(ws_epoch + (uint16_t)(ci != 0));
                                 *out_p = colors[ci];
                                 out_p += out_w;
                                 opq_p += NES_MAX_RENDER_WIDTH;
+                            }
+                        } else if (fb_x_valid && rec_bg_col && !skip_transparent_clip) {
+                            uint16_t *opq_p = &s_bg_opaque[sy][fb_x];
+                            uint32_t *col_p = &s_ws_bg_color[sy][fb_x];
+                            for (int k = 0; k < run; k++) {
+                                uint8_t lo = tile_chr[k];
+                                uint8_t hi = tile_chr[k + 8];
+                                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                                uint32_t px = colors[ci];
+                                *opq_p = (uint16_t)(ws_epoch + (uint16_t)(ci != 0));
+                                *out_p = px;
+                                *col_p = px;
+                                out_p += out_w;
+                                opq_p += NES_MAX_RENDER_WIDTH;
+                                col_p += NES_MAX_RENDER_WIDTH;
                             }
                         } else {
                             for (int k = 0; k < run; k++) {
@@ -1373,16 +1416,17 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                                 uint8_t lo = tile_chr[k];
                                 uint8_t hi = tile_chr[k + 8];
                                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
-                                if (fb_x_valid) {
-                                    s_bg_opaque[cur_sy][fb_x] = (ci != 0) ? ws_epoch : 0;
-                                }
                                 if (!skip_transparent_clip || ci != 0) {
                                     uint32_t px = colors[ci];
                                     *out_p = px;
-                                    if (rec_bg_col) {
-                                        s_ws_bg_color[cur_sy][fb_x] = px;
-                                        s_ws_bg_written[cur_sy][fb_x] = ws_epoch;
+                                    if (fb_x_valid) {
+                                        s_bg_opaque[cur_sy][fb_x] = (uint16_t)(ws_epoch + (uint16_t)(ci != 0));
+                                        if (rec_bg_col) {
+                                            s_ws_bg_color[cur_sy][fb_x] = px;
+                                        }
                                     }
+                                } else if (fb_x_valid) {
+                                    s_bg_opaque[cur_sy][fb_x] = 0;
                                 }
                                 out_p += out_w;
                             }
