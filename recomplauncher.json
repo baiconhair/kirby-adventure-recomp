@@ -126,12 +126,9 @@
     },
     {
       "id": "crt_aspect",
-      "label": "CRT 4:3 Aspect Ratio",
-      "help": "Stretches the 256x240 image to a 4:3 CRT aspect ratio. Best used with Linear Texture Filtering for even pixels.",
+      "label": "CRT Aspect Ratio",
+      "help": "Applies classic 4:3 CRT TV pixel proportions in both Original and Widescreen modes. Best used with Linear Texture Filtering for even pixels.",
       "group": "Display",
-      "when": {
-        "Display/Widescreen": "0"
-      },
       "defaults": {
         "Display/CrtAspect": "0"
       },
@@ -143,7 +140,7 @@
           }
         },
         {
-          "label": "On (4:3 TV)",
+          "label": "On (4:3 TV Proportions)",
           "set": {
             "Display/CrtAspect": "1"
           }
