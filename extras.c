@@ -11,6 +11,7 @@
 #include "config.h"
 #include "apu.h"
 #include "savestate.h"
+#include "keybinds.h"
 #include "kirby_spatial_sfx.h"
 #include "kirby_jump_assist.h"
 #include "kirby_room_state.h"
@@ -114,6 +115,22 @@ const char *game_get_name(void) {
 #include "kirby_emissive_lights.h"
 #include "kirby_wide_actors.h"
 #include "nes_video.h"
+
+#if !defined(NESRECOMP_HEADLESS) || !NESRECOMP_HEADLESS
+enum {
+    KIRBY_HK_MARGIN_STYLE = 0,
+    KIRBY_HK_EXPAND_HUD,
+    KIRBY_HK_EMISSIVE_LIGHTS,
+    KIRBY_HK_COUNT
+};
+
+static const NesGameHotkeyDef s_kirby_hotkeys[KIRBY_HK_COUNT] = {
+    { "margin_style",    "Cycle widescreen out-of-bounds margin style", SDL_SCANCODE_M, NES_HK_MOD_NONE },
+    { "expand_hud",      "Toggle widescreen lateral HUD expansion",     SDL_SCANCODE_H, NES_HK_MOD_NONE },
+    { "emissive_lights", "Toggle diegetic 8-bit emissive lighting",     SDL_SCANCODE_L, NES_HK_MOD_NONE },
+};
+static Uint8 s_prev_hotkey_down[KIRBY_HK_COUNT] = {0};
+#endif
 
 static int s_test_column_oracle = 0;
 static int s_test_determinism = 0;
@@ -431,6 +448,11 @@ void game_on_init(void) {
             nes_video_set_aspect_mode(mode);
         }
     }
+
+#if !defined(NESRECOMP_HEADLESS) || !NESRECOMP_HEADLESS
+    keybinds_register_hotkeys(s_kirby_hotkeys, KIRBY_HK_COUNT);
+    memset(s_prev_hotkey_down, 0, sizeof(s_prev_hotkey_down));
+#endif
 }
 
 int game_compose_zoom_frame(const uint32_t *src, uint32_t *dst, int width, int *out_present_h) {
@@ -525,15 +547,15 @@ int game_compose_zoom_frame(const uint32_t *src, uint32_t *dst, int width, int *
 void game_on_frame(uint64_t frame_count) {
     (void)frame_count;
 #if !defined(NESRECOMP_HEADLESS) || !NESRECOMP_HEADLESS
-    static Uint8 s_prev_m_key = 0;
-    static Uint8 s_prev_h_key = 0;
-    static Uint8 s_prev_l_key = 0;
     int numkeys = 0;
     const Uint8 *keys = SDL_GetKeyboardState(&numkeys);
-    Uint8 cur_m = (keys && SDL_SCANCODE_M < numkeys) ? keys[SDL_SCANCODE_M] : 0;
-    Uint8 cur_h = (keys && SDL_SCANCODE_H < numkeys) ? keys[SDL_SCANCODE_H] : 0;
-    Uint8 cur_l = (keys && SDL_SCANCODE_L < numkeys) ? keys[SDL_SCANCODE_L] : 0;
-    if (cur_m && !s_prev_m_key) {
+    SDL_Keymod mods = SDL_GetModState();
+
+    Uint8 cur_margin = (Uint8)keybinds_hotkey_down(KIRBY_HK_MARGIN_STYLE, keys, numkeys, mods);
+    Uint8 cur_hud    = (Uint8)keybinds_hotkey_down(KIRBY_HK_EXPAND_HUD, keys, numkeys, mods);
+    Uint8 cur_lights = (Uint8)keybinds_hotkey_down(KIRBY_HK_EMISSIVE_LIGHTS, keys, numkeys, mods);
+
+    if (cur_margin && !s_prev_hotkey_down[KIRBY_HK_MARGIN_STYLE]) {
         int next = (kirby_widescreen_get_oob_style() + 1) % KIRBY_OOB_STYLE_COUNT;
         kirby_widescreen_set_oob_style(next);
         g_nes_config.margin_style = next;
@@ -541,23 +563,24 @@ void game_on_frame(uint64_t frame_count) {
         fprintf(stderr, "[KirbyWS] Out-of-bounds margin style: %d (%s)\n",
                 next, kirby_widescreen_oob_style_name(next));
     }
-    if (cur_h && !s_prev_h_key) {
+    if (cur_hud && !s_prev_hotkey_down[KIRBY_HK_EXPAND_HUD]) {
         int next = !kirby_widescreen_is_expand_hud();
         kirby_widescreen_set_expand_hud(next);
         g_nes_config.expand_hud = next;
         config_save(config_path());
         fprintf(stderr, "[KirbyWS] HUD lateral expansion: %s\n", next ? "ON" : "OFF (black)");
     }
-    if (cur_l && !s_prev_l_key) {
+    if (cur_lights && !s_prev_hotkey_down[KIRBY_HK_EMISSIVE_LIGHTS]) {
         int next = !kirby_emissive_lights_is_enabled();
         kirby_emissive_lights_set_enabled(next);
         g_nes_config.emissive_lights = next;
         config_save(config_path());
         fprintf(stderr, "[EmissiveLights] %s\n", next ? "ON" : "OFF");
     }
-    s_prev_m_key = cur_m;
-    s_prev_h_key = cur_h;
-    s_prev_l_key = cur_l;
+
+    s_prev_hotkey_down[KIRBY_HK_MARGIN_STYLE]    = cur_margin;
+    s_prev_hotkey_down[KIRBY_HK_EXPAND_HUD]      = cur_hud;
+    s_prev_hotkey_down[KIRBY_HK_EMISSIVE_LIGHTS] = cur_lights;
 #endif
 }
 
