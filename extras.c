@@ -130,6 +130,17 @@ static const NesGameHotkeyDef s_kirby_hotkeys[KIRBY_HK_COUNT] = {
     { "emissive_lights", "Toggle diegetic 8-bit emissive lighting",     SDL_SCANCODE_L, NES_HK_MOD_NONE },
 };
 static Uint8 s_prev_hotkey_down[KIRBY_HK_COUNT] = {0};
+
+static const char *kirby_margin_toast_label(int style) {
+    switch (style) {
+    case KIRBY_OOB_STYLE_OFF:        return "Off";
+    case KIRBY_OOB_STYLE_FADE:       return "Fade";
+    case KIRBY_OOB_STYLE_BORDER:     return "Border";
+    case KIRBY_OOB_STYLE_DESAT_TINT: return "Mist";
+    case KIRBY_OOB_STYLE_RAW:        return "Raw";
+    default:                         return "Unknown";
+    }
+}
 #endif
 
 static int s_test_column_oracle = 0;
@@ -555,26 +566,43 @@ void game_on_frame(uint64_t frame_count) {
     Uint8 cur_hud    = (Uint8)keybinds_hotkey_down(KIRBY_HK_EXPAND_HUD, keys, numkeys, mods);
     Uint8 cur_lights = (Uint8)keybinds_hotkey_down(KIRBY_HK_EMISSIVE_LIGHTS, keys, numkeys, mods);
 
+    const int ws_active = (g_render_width > 256);
+
     if (cur_margin && !s_prev_hotkey_down[KIRBY_HK_MARGIN_STYLE]) {
-        int next = (kirby_widescreen_get_oob_style() + 1) % KIRBY_OOB_STYLE_COUNT;
-        kirby_widescreen_set_oob_style(next);
-        g_nes_config.margin_style = next;
-        config_save(config_path());
-        fprintf(stderr, "[KirbyWS] Out-of-bounds margin style: %d (%s)\n",
-                next, kirby_widescreen_oob_style_name(next));
+        if (!ws_active) {
+            runner_osd_toast("Margin: needs Widescreen", 3000);
+            fprintf(stderr, "[KirbyWS] Out-of-bounds margin style requires widescreen\n");
+        } else {
+            int next = (kirby_widescreen_get_oob_style() + 1) % KIRBY_OOB_STYLE_COUNT;
+            kirby_widescreen_set_oob_style(next);
+            g_nes_config.margin_style = next;
+            config_save(config_path());
+            char toast[64];
+            snprintf(toast, sizeof(toast), "Margin: %s", kirby_margin_toast_label(next));
+            runner_osd_toast(toast, 3000);
+            fprintf(stderr, "[KirbyWS] Out-of-bounds margin style: %d (%s)\n",
+                    next, kirby_widescreen_oob_style_name(next));
+        }
     }
     if (cur_hud && !s_prev_hotkey_down[KIRBY_HK_EXPAND_HUD]) {
-        int next = !kirby_widescreen_is_expand_hud();
-        kirby_widescreen_set_expand_hud(next);
-        g_nes_config.expand_hud = next;
-        config_save(config_path());
-        fprintf(stderr, "[KirbyWS] HUD lateral expansion: %s\n", next ? "ON" : "OFF (black)");
+        if (!ws_active) {
+            runner_osd_toast("Expand HUD: needs Widescreen", 3000);
+            fprintf(stderr, "[KirbyWS] HUD lateral expansion requires widescreen\n");
+        } else {
+            int next = !kirby_widescreen_is_expand_hud();
+            kirby_widescreen_set_expand_hud(next);
+            g_nes_config.expand_hud = next;
+            config_save(config_path());
+            runner_osd_toast(next ? "Expand HUD: ON" : "Expand HUD: OFF", 3000);
+            fprintf(stderr, "[KirbyWS] HUD lateral expansion: %s\n", next ? "ON" : "OFF (black)");
+        }
     }
     if (cur_lights && !s_prev_hotkey_down[KIRBY_HK_EMISSIVE_LIGHTS]) {
         int next = !kirby_emissive_lights_is_enabled();
         kirby_emissive_lights_set_enabled(next);
         g_nes_config.emissive_lights = next;
         config_save(config_path());
+        runner_osd_toast(next ? "Emissive Lights: ON" : "Emissive Lights: OFF", 3000);
         fprintf(stderr, "[EmissiveLights] %s\n", next ? "ON" : "OFF");
     }
 
