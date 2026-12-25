@@ -303,6 +303,57 @@
       ]
     },
     {
+      "id": "pillarbox_border",
+      "label": "Side Borders (Pillarbox)",
+      "help": "Fills side black bars (e.g. 4:3 on a widescreen display, or 16:9 on ultrawide) with a procedural background.",
+      "group": "Display",
+      "defaults": {
+        "Display/PillarboxBorder": "off"
+      },
+      "choices": [
+        {
+          "label": "Off (Black)",
+          "set": {
+            "Display/PillarboxBorder": "off"
+          }
+        },
+        {
+          "label": "Ambient Blur",
+          "set": {
+            "Display/PillarboxBorder": "blur"
+          }
+        },
+        {
+          "label": "Color Match",
+          "set": {
+            "Display/PillarboxBorder": "gradient"
+          }
+        },
+        {
+          "label": "CRT Bezel",
+          "set": {
+            "Display/PillarboxBorder": "bezel"
+          }
+        }
+      ]
+    },
+    {
+      "id": "border_intensity",
+      "label": "Side Border Intensity (%)",
+      "help": "Adjusts brightness and prominence of the procedural side borders (used when Side Borders is not Off).",
+      "group": "Display",
+      "defaults": {
+        "Display/BorderIntensity": "50"
+      },
+      "slider": {
+        "key": "Display/BorderIntensity",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%d"
+      }
+    },
+    {
       "id": "margin_style",
       "label": "Widescreen Margin Style",
       "help": "How widescreen fills empty space past a stage's start or end. Off: black. Others repeat the end scenery: Fade fades to dark, Border adds a divider and dims, Mist blends into the background, Raw just repeats it.",

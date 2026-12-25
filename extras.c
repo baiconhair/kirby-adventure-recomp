@@ -6,6 +6,7 @@
 #include "game_extras.h"
 #include "nes_runtime.h"
 #include "nes_video.h"
+#include "pillarbox_border.h"
 #include "color_lut.h"
 #include "mapper.h"
 #include "config.h"
@@ -121,13 +122,15 @@ enum {
     KIRBY_HK_MARGIN_STYLE = 0,
     KIRBY_HK_EXPAND_HUD,
     KIRBY_HK_EMISSIVE_LIGHTS,
+    KIRBY_HK_PILLARBOX_BORDER,
     KIRBY_HK_COUNT
 };
 
 static const NesGameHotkeyDef s_kirby_hotkeys[KIRBY_HK_COUNT] = {
-    { "margin_style",    "Cycle widescreen out-of-bounds margin style", SDL_SCANCODE_M, NES_HK_MOD_NONE },
-    { "expand_hud",      "Toggle widescreen lateral HUD expansion",     SDL_SCANCODE_H, NES_HK_MOD_NONE },
-    { "emissive_lights", "Toggle diegetic 8-bit emissive lighting",     SDL_SCANCODE_L, NES_HK_MOD_NONE },
+    { "margin_style",     "Cycle widescreen out-of-bounds margin style", SDL_SCANCODE_M, NES_HK_MOD_NONE },
+    { "expand_hud",       "Toggle widescreen lateral HUD expansion",     SDL_SCANCODE_H, NES_HK_MOD_NONE },
+    { "emissive_lights",  "Toggle diegetic 8-bit emissive lighting",     SDL_SCANCODE_L, NES_HK_MOD_NONE },
+    { "pillarbox_border", "Cycle procedural pillarbox border style",     SDL_SCANCODE_B, NES_HK_MOD_NONE },
 };
 static Uint8 s_prev_hotkey_down[KIRBY_HK_COUNT] = {0};
 
@@ -139,6 +142,16 @@ static const char *kirby_margin_toast_label(int style) {
     case KIRBY_OOB_STYLE_DESAT_TINT: return "Mist";
     case KIRBY_OOB_STYLE_RAW:        return "Raw";
     default:                         return "Unknown";
+    }
+}
+
+static const char *kirby_border_toast_label(int style) {
+    switch (style) {
+    case PILLARBOX_BORDER_OFF:      return "Off";
+    case PILLARBOX_BORDER_BLUR:     return "Blur";
+    case PILLARBOX_BORDER_GRADIENT: return "Color Match";
+    case PILLARBOX_BORDER_BEZEL:    return "Bezel";
+    default:                        return "Unknown";
     }
 }
 #endif
@@ -297,6 +310,8 @@ static int s_cli_widescreen_set = 0;
 static int s_cli_crt_aspect_set = 0;
 static int s_cli_overscan_crop_set = 0;
 static int s_cli_palette_set = 0;
+static int s_cli_pillarbox_border_set = 0;
+static int s_cli_border_intensity_set = 0;
 static int s_cli_wide_actors_set = 0;
 static int s_cli_clean_scrolling_set = 0;
 static int s_cli_expand_hud_set = 0;
@@ -447,6 +462,33 @@ void game_on_init(void) {
         }
     }
 
+    if (!s_cli_pillarbox_border_set) {
+        const char *b_env = getenv("NESRECOMP_PILLARBOX_BORDER");
+        if (b_env && *b_env) {
+            int parsed = 0;
+            if (pillarbox_border_from_name(b_env, &parsed)) {
+                runner_set_pillarbox_border(parsed);
+            } else {
+                fprintf(stderr, "[Video] Unknown NESRECOMP_PILLARBOX_BORDER='%s' (off|blur|gradient|bezel); keeping %s\n",
+                        b_env, pillarbox_border_name(g_nes_config.pillarbox_border));
+            }
+        }
+    }
+
+    if (!s_cli_border_intensity_set) {
+        const char *bi_env = getenv("NESRECOMP_BORDER_INTENSITY");
+        if (bi_env && *bi_env) {
+            char *end = NULL;
+            long v = strtol(bi_env, &end, 10);
+            if (end != bi_env && *end == '\0') {
+                runner_set_border_intensity((int)v);
+            } else {
+                fprintf(stderr, "[Video] Invalid NESRECOMP_BORDER_INTENSITY='%s'; keeping %d\n",
+                        bi_env, g_nes_config.border_intensity);
+            }
+        }
+    }
+
     if (!s_cli_widescreen_set) {
         const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
         if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
@@ -565,6 +607,7 @@ void game_on_frame(uint64_t frame_count) {
     Uint8 cur_margin = (Uint8)keybinds_hotkey_down(KIRBY_HK_MARGIN_STYLE, keys, numkeys, mods);
     Uint8 cur_hud    = (Uint8)keybinds_hotkey_down(KIRBY_HK_EXPAND_HUD, keys, numkeys, mods);
     Uint8 cur_lights = (Uint8)keybinds_hotkey_down(KIRBY_HK_EMISSIVE_LIGHTS, keys, numkeys, mods);
+    Uint8 cur_border = (Uint8)keybinds_hotkey_down(KIRBY_HK_PILLARBOX_BORDER, keys, numkeys, mods);
 
     const int ws_active = (g_render_width > 256);
 
@@ -605,10 +648,25 @@ void game_on_frame(uint64_t frame_count) {
         runner_osd_toast(next ? "Emissive Lights: ON" : "Emissive Lights: OFF", 3000);
         fprintf(stderr, "[EmissiveLights] %s\n", next ? "ON" : "OFF");
     }
+    if (cur_border && !s_prev_hotkey_down[KIRBY_HK_PILLARBOX_BORDER]) {
+        int next = (g_nes_config.pillarbox_border + 1) % PILLARBOX_BORDER_COUNT;
+        runner_set_pillarbox_border(next);
+        config_save(config_path());
+        char toast[64];
+        if (next != PILLARBOX_BORDER_OFF && !runner_pillarbox_active()) {
+            snprintf(toast, sizeof(toast), "Border: %s (no bars)", kirby_border_toast_label(next));
+        } else {
+            snprintf(toast, sizeof(toast), "Border: %s", kirby_border_toast_label(next));
+        }
+        runner_osd_toast(toast, 3000);
+        fprintf(stderr, "[Video] Pillarbox border style: %d (%s)\n",
+                next, pillarbox_border_name(next));
+    }
 
-    s_prev_hotkey_down[KIRBY_HK_MARGIN_STYLE]    = cur_margin;
-    s_prev_hotkey_down[KIRBY_HK_EXPAND_HUD]      = cur_hud;
-    s_prev_hotkey_down[KIRBY_HK_EMISSIVE_LIGHTS] = cur_lights;
+    s_prev_hotkey_down[KIRBY_HK_MARGIN_STYLE]     = cur_margin;
+    s_prev_hotkey_down[KIRBY_HK_EXPAND_HUD]       = cur_hud;
+    s_prev_hotkey_down[KIRBY_HK_EMISSIVE_LIGHTS]  = cur_lights;
+    s_prev_hotkey_down[KIRBY_HK_PILLARBOX_BORDER] = cur_border;
 #endif
 }
 
@@ -757,6 +815,41 @@ int game_handle_arg(const char *key, const char *val) {
             s_cli_palette_set = 1;
         } else {
             fprintf(stderr, "[Video] Unknown --palette '%s' (expected raw, 2c02, or fbx)\n", val);
+        }
+        return 1;
+    }
+    if (strcmp(key, "--pillarbox-border") == 0) {
+        int style = PILLARBOX_BORDER_OFF;
+        if (!val || !pillarbox_border_from_name(val, &style)) {
+            fprintf(stderr, "[Video] Unknown --pillarbox-border '%s' (expected off, blur, gradient, or bezel)\n",
+                    val ? val : "");
+            return val ? 1 : 0;
+        }
+        runner_set_pillarbox_border(style);
+        s_cli_pillarbox_border_set = 1;
+        return 1;
+    }
+    if (strncmp(key, "--border-intensity=", 19) == 0) {
+        const char *vstr = key + 19;
+        char *end = NULL;
+        long v = strtol(vstr, &end, 10);
+        if (end != vstr && *end == '\0') {
+            runner_set_border_intensity((int)v);
+            s_cli_border_intensity_set = 1;
+        } else {
+            fprintf(stderr, "[Video] Invalid --border-intensity '%s' (expected 0-100)\n", vstr);
+        }
+        return 1;
+    }
+    if (strcmp(key, "--border-intensity") == 0) {
+        if (!val) return 0;
+        char *end = NULL;
+        long v = strtol(val, &end, 10);
+        if (end != val && *end == '\0') {
+            runner_set_border_intensity((int)v);
+            s_cli_border_intensity_set = 1;
+        } else {
+            fprintf(stderr, "[Video] Invalid --border-intensity '%s' (expected 0-100)\n", val);
         }
         return 1;
     }
@@ -944,7 +1037,9 @@ const char *game_arg_usage(void) {
            "  --no-crt-aspect           Disable 4:3 CRT aspect ratio (pixel-perfect 256x240)\n"
            "  --overscan-crop [0|1]     Crop top/bottom 8 lines for 224p overscan (default 0)\n"
            "  --no-overscan-crop        Disable 224p overscan crop (full 240p)\n"
-           "  --palette <name>          NES color palette (raw, 2c02, fbx; default raw)\n"
+           "  --palette <name>           NES color palette (raw, 2c02, fbx; default raw)\n"
+           "  --pillarbox-border <name>  Procedural side border (off, blur, gradient, bezel; default off; hotkey B)\n"
+           "  --border-intensity <0-100> Side border brightness/intensity (default 50)\n"
            "  --smooth-sprites          Enable smooth sprite visibility interpolation (dissolve)\n"
            "  --water-reflections [0|1] Enable planar water reflections (default 0)\n"
            "  --underwater-translucency [0|1] Enable submerged sprite translucency (default 0)\n"

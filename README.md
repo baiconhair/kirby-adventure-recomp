@@ -76,6 +76,7 @@
   - Battery-backed SRAM saving (`saves/kirbys_adventure_usa.srm`).
 - **Visual, Audio & Gameplay Enhancements**:
   - **Widescreen (16:9 / 21:9 / Fit)** (`kirby_widescreen_renderer.c`) with 100% bit-exact 4:3 simulation determinism, zoom modes (`100%` 240p, `115%` 208p, `125%` 192p), configurable out-of-bounds margin styles, and optional HUD expansion.
+  - **Procedural Side Borders (Pillarbox)** (`pillarbox_border.c`): Optional dynamic side borders (`Off`, `Ambient Blur`, `Color Match`, `CRT Bezel`) with adjustable intensity (`0–100%`) and gentle temporal smoothing whenever lateral black bars are present (e.g., `4:3` on a `16:9` display or `16:9` on ultrawide), hotkeyable via `[hotkeys]` (`pillarbox_border = B`).
   - **Clean Scrolling**: Eliminates horizontal scroll-seam artifacts in both 4:3 and widescreen with zero simulation divergence.
   - **WideActors** (`kirby_wide_actors.c`): Expanded actor spawning, 16-bit metasprite shadow OAM, Warp Star bounds, and culling windows for widescreen margins (during the title-screen attract demo, enemy wide-spawning is paused to preserve demo sync and sprite CHR integrity while 16-bit sprites and Kirby projectiles remain active; full mode active in all stages/hubs).
   - **Smooth Sprites** (`kirby_sprite_interpolator.c`): Smooth fade-in/fade-out dissolve interpolation for sprite spawns and edge despawns.
@@ -108,7 +109,7 @@ This project ships a [`recomplauncher.json`](recomplauncher.json) manifest and p
 - **Verified Copies:** Automatically verifies `Kirby's Adventure (USA).nes` (PRG0, `786,448` bytes, CRC32 `0x4F20B058`).
 - **One-Click Prepare:** Recompiles and patches the game locally inside `{data}/build/` directly from your ROM without modifying `{install}`.
 - **Optional Portable Windows Toolchain:** On Windows, Easy Setup provides two `default: true` checkboxes (`prepare.options`) to download portable **w64devkit 2.12.1** (`gcc` + `make`, ~66 MB) and **Python 3.12.10 embeddable** (~11 MB) into `{data}/toolchain/` with SHA-256 verification and **no admin rights** — only used if the tools are missing locally.
-- **Launcher Settings & Data Isolation:** Honors `RECOMPLAUNCHER_DATA` for `config.ini`, `saves/`, `savestates/`, and `keybinds.ini`, exposing all 23 Display, Enhancement, Audio, and Input settings directly in the launcher UI (with keyboard and gamepad active simultaneously by default for Player 1).
+- **Launcher Settings & Data Isolation:** Honors `RECOMPLAUNCHER_DATA` for `config.ini`, `saves/`, `savestates/`, and `keybinds.ini`, exposing all 25 Display, Enhancement, Audio, and Input settings directly in the launcher UI (with keyboard and gamepad active simultaneously by default for Player 1).
 
 ---
 
@@ -186,6 +187,7 @@ Keybindings can be customized in `keybinds.ini`.
 | **Cycle Margin Style** | `M` | `margin_style` |
 | **Toggle Expand HUD** | `H` | `expand_hud` |
 | **Toggle Emissive Lighting** | `L` | `emissive_lights` |
+| **Cycle Pillarbox Border** | `B` | `pillarbox_border` |
 
 The `[hotkeys]` section is generated automatically in `keybinds.ini` on first launch (and appended on upgrades). Each hotkey accepts SDL key names, modifier combinations (`Ctrl+`, `Alt+`, `Shift+`, e.g. `Ctrl+M` or `Shift+L`), or `none` to disable. Reserved runner keys (`Tab`, `Escape`, `F1`–`F12`, `Alt+Enter`, `Ctrl+Z`) are rejected, and unmodified hotkeys that conflict with Player 1 bindings are ignored with a warning. On desktop, each hotkey displays a 3-second top-left OSD toast matching savestate notifications (`margin_style` and `expand_hud` only change when widescreen is active).
 
@@ -211,6 +213,8 @@ The `[hotkeys]` section is generated automatically in `keybinds.ini` on first la
 | **CRT 4:3 Aspect Ratio** | `--crt-aspect [0\|1]` / `--no-crt-aspect` | `[Display] CrtAspect` | `0` (Pixel-Perfect) |
 | **Crop Overscan (224p)** | `--overscan-crop [0\|1]` / `--no-overscan-crop` | `[Display] OverscanCrop` | `0` (240p Full) |
 | **Color Palette** | `--palette <raw\|2c02\|fbx>` | `[Display] Palette` | `raw` |
+| **Side Borders (Pillarbox)** | `--pillarbox-border <off\|blur\|gradient\|bezel>` (runtime hotkey `B`) | `[Display] PillarboxBorder` | `off` |
+| **Side Border Intensity** | `--border-intensity <0..100>` | `[Display] BorderIntensity` | `50` |
 | **Margin Style** | `--margin-style <off\|fade\|border\|mist\|raw>` | `[Enhancements] MarginStyle` | `fade` |
 | **Expand HUD** | `--expand-hud [0\|1]` | `[Enhancements] ExpandHud` | `1` |
 | **Clean Scrolling** | `--clean-scrolling [0\|1]` | `[Enhancements] CleanScrolling` | `1` |
@@ -230,7 +234,7 @@ The `[hotkeys]` section is generated automatically in `keybinds.ini` on first la
 <details>
 <summary><b>Environment Overrides & Telemetry Flags</b></summary>
 
-- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `RECOMPLAUNCHER_DATA`.
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `RECOMPLAUNCHER_DATA`.
 - **Linux Wayland default:** On Wayland sessions (`WAYLAND_DISPLAY` set), the runner automatically prefers the native `wayland` SDL2 video driver (falling back to X11/default SDL drivers if unavailable) to avoid XWayland + NVIDIA PRIME fullscreen tearing. Override manually with `SDL_VIDEODRIVER=x11` (or any SDL2 video driver).
 - **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.
 

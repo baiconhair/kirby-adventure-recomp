@@ -67,6 +67,7 @@ endif
 RUNNER_SRCS := \
     nesrecomp/runner/src/main_runner.c \
     nesrecomp/runner/src/nes_video.c \
+    nesrecomp/runner/src/pillarbox_border.c \
     nesrecomp/runner/src/runtime.c \
     nesrecomp/runner/src/recomp_stack.c \
     nesrecomp/runner/src/ppu_renderer.c \
@@ -158,7 +159,7 @@ else
     HEADLESS_LIBS := -lm -lpthread
 endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-pillarbox-border
 
 all: ensure-patches $(TARGET)
 
@@ -374,6 +375,11 @@ test-wide-actors: kirby_wide_actors.c tests/test_wide_actors_locks.c
 	@mkdir -p build
 	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_wide_actors_locks.c kirby_wide_actors.c -o build/test_wide_actors_locks
 	@./build/test_wide_actors_locks
+
+test-pillarbox-border: nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -Inesrecomp/runner/include nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c -lm -o build/test_pillarbox_border
+	@./build/test_pillarbox_border
 
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
