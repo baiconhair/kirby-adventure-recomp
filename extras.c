@@ -674,11 +674,17 @@ int game_handle_arg(const char *key, const char *val) {
         int en = val ? parse_bool_str(val, 1) : 1;
         g_nes_config.crt_aspect = en ? 1 : 0;
         s_cli_crt_aspect_set = 1;
+        if (s_cli_widescreen_set) {
+            nes_video_set_aspect_mode(nes_video_aspect_mode());
+        }
         return 1;
     }
     if (strcmp(key, "--no-crt-aspect") == 0) {
         g_nes_config.crt_aspect = 0;
         s_cli_crt_aspect_set = 1;
+        if (s_cli_widescreen_set) {
+            nes_video_set_aspect_mode(nes_video_aspect_mode());
+        }
         return 1;
     }
     if (strcmp(key, "--overscan-crop") == 0) {
