@@ -265,8 +265,8 @@ endif
 	@echo "Compiling $< (headless)..."
 	@$(CC) $(CFLAGS_HEADLESS) $(INCLUDES) -c $< -o $@
 
-# Aggressive per-file optimization for 240p software post-processing hot loops
-$(OBJ_DIR)/kirby_emissive_lights.o $(OBJ_DIR)/kirby_widescreen_renderer.o: CFLAGS_LTO += -O3
+# Aggressive per-file optimization for hot software rendering and runtime loops
+$(OBJ_DIR)/kirby_emissive_lights.o $(OBJ_DIR)/kirby_widescreen_renderer.o $(OBJ_DIR)/kirby_reflections.o $(OBJ_DIR)/nesrecomp/runner/src/apu.o $(OBJ_DIR)/nesrecomp/runner/src/runtime.o $(OBJ_DIR)/nesrecomp/runner/src/ppu_renderer.o: CFLAGS_LTO += -O3
 
 $(OBJ_DIR)/%.o: %.c
 ifneq ($(TARGET_OS),windows)

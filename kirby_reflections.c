@@ -90,10 +90,25 @@ static inline int floor_div16(int v) {
     return (v >= 0) ? (v >> 4) : -(((-v) + 15) >> 4);
 }
 
+static int8_t  s_disp_lut[11][REFL_SIN_LUT_SIZE];
+static uint16_t s_fade_lut[REFL_MAX_DEPTH];
+
 static void ensure_sin_lut(void) {
     if (s_sin_lut_init) return;
     for (int i = 0; i < REFL_SIN_LUT_SIZE; i++) {
         s_sin_lut[i] = sinf((2.0f * 3.14159265358979323846f * (float)i) / (float)REFL_SIN_LUT_SIZE);
+    }
+    for (int d = 0; d <= 10; d++) {
+        float ramp = (d < 10) ? ((float)d * 0.1f) : 1.0f;
+        for (int i = 0; i < REFL_SIN_LUT_SIZE; i++) {
+            s_disp_lut[d][i] = (d < 2) ? 0 : (int8_t)lroundf(s_sin_lut[i] * 1.35f * ramp);
+        }
+    }
+    for (int d = 0; d < REFL_MAX_DEPTH; d++) {
+        int inv = REFL_MAX_DEPTH - d;
+        int lin_256 = (inv * 256) / REFL_MAX_DEPTH;
+        int quad_256 = (lin_256 * lin_256) >> 8;
+        s_fade_lut[d] = (uint16_t)((lin_256 + quad_256) >> 1);
     }
     s_sin_lut_init = 1;
 }
@@ -449,6 +464,7 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
     uint8_t cell_is_water[REFL_MAX_GRID_COLS][REFL_MAX_GRID_ROWS];
     uint8_t cell_is_submerged[REFL_MAX_GRID_COLS][REFL_MAX_GRID_ROWS];
     int     cell_surface_wy[REFL_MAX_GRID_COLS][REFL_MAX_GRID_ROWS];
+    uint8_t col_has_active[REFL_MAX_GRID_COLS];
     int any_visible_reflection = 0;
     int any_visible_submerged = 0;
 
@@ -459,6 +475,7 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
             ? get_terrain_col_at_world(wx_cell, prev_wy, num_screens, total_screens, bg_mode)
             : 0x20;
         int cur_surface_wy = -1;
+        uint8_t col_active = 0;
 
         for (int lmr = 0; lmr < mr_count; lmr++) {
             int mr = first_mr_world + lmr;
@@ -475,6 +492,7 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
                 cell_is_submerged[lmc][lmr] = 1;
                 if (in_viewport_y) {
                     any_visible_submerged = 1;
+                    if (do_trans) col_active = 1;
                 }
             } else {
                 cell_is_submerged[lmc][lmr] = 0;
@@ -496,6 +514,7 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
                     if (surf_sy >= 1 && in_viewport_y &&
                         cell_sy1 >= refl_sy0 && cell_sy0 <= refl_sy1) {
                         any_visible_reflection = 1;
+                        if (do_refl) col_active = 1;
                     }
                 }
             } else {
@@ -509,6 +528,7 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
             }
             prev_col = col;
         }
+        col_has_active[lmc] = col_active;
     }
 
     if (!((do_refl && any_visible_reflection) || (do_trans && any_visible_submerged))) return;
@@ -533,6 +553,11 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
                            framebuf, bg_universal);
 
     uint32_t frame_ctr = (uint32_t)g_frame_count;
+    int frame_phase_off = (int)(frame_ctr * 3u);
+    int vis_lmr_min = floor_div16(world_y) - first_mr_world;
+    if (vis_lmr_min < 0) vis_lmr_min = 0;
+    int vis_lmr_max = floor_div16(world_y + hud_split_y - 1) - first_mr_world;
+    if (vis_lmr_max >= mr_count) vis_lmr_max = mr_count - 1;
 
     for (int fb_x = 0; fb_x < out_w; fb_x++) {
         int sx = fb_x - native_x0;
@@ -540,22 +565,22 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
         if (wx < 0 || wx >= total_world_width) continue;
 
         int lmc = (wx >> 4) - first_mc;
-        if (lmc < 0 || lmc >= mc_count) continue;
+        if (lmc < 0 || lmc >= mc_count || !col_has_active[lmc]) continue;
 
         int cached_surf_wy = -99999;
         int cached_y_water = -1;
 
-        for (int dest_y = 0; dest_y < hud_split_y; dest_y++) {
-            int wy = world_y + dest_y;
-            int lmr = floor_div16(wy) - first_mr_world;
-            if (lmr < 0 || lmr >= mr_count) continue;
-
-            int is_sub = cell_is_submerged[lmc][lmr];
-            if (!is_sub) continue;
+        for (int lmr = vis_lmr_min; lmr <= vis_lmr_max; lmr++) {
+            if (!cell_is_submerged[lmc][lmr]) continue;
 
             int is_open = cell_is_water[lmc][lmr];
             int surf_wy = cell_surface_wy[lmc][lmr];
             if (!do_trans && (!is_open || surf_wy < 0)) continue;
+
+            int y0 = (first_mr_world + lmr) * 16 - world_y;
+            int y1 = y0 + 16;
+            if (y0 < 0) y0 = 0;
+            if (y1 > hud_split_y) y1 = hud_split_y;
 
             int y_water = -1;
             if (surf_wy >= 0) {
@@ -577,121 +602,125 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
                     cached_y_water = yw;
                 }
                 y_water = cached_y_water;
-                if (dest_y < y_water) continue; /* Above wave crest: stays dry/opaque. */
+                if (y0 < y_water) y0 = y_water;
+                if (!do_trans && y_water + REFL_MAX_DEPTH < y1) {
+                    y1 = y_water + REFL_MAX_DEPTH;
+                }
             }
+            if (y0 >= y1) continue;
 
-            int dst_has_spr = (s_spr_epoch_buf[dest_y][fb_x] == s_refl_epoch);
-            uint8_t dst_spr_a = dst_has_spr ? s_spr_alpha[dest_y][fb_x] : 0;
+            int can_refl = (do_refl && is_open && surf_wy >= 0);
 
-            /* Fast path: reflections-only skips pixels occluded by opaque sprites. */
-            if (!do_trans && dst_spr_a == 255) continue;
+            for (int dest_y = y0; dest_y < y1; dest_y++) {
+                int dst_has_spr = (s_spr_epoch_buf[dest_y][fb_x] == s_refl_epoch);
+                uint8_t dst_spr_a = dst_has_spr ? s_spr_alpha[dest_y][fb_x] : 0;
 
-            int has_refl = 0;
-            uint32_t refl_out_px = 0;
-            if (do_refl && is_open && surf_wy >= 0) {
-                int depth = dest_y - y_water;
-                if (depth >= 0 && depth < REFL_MAX_DEPTH) {
-                    int src_y = y_water - 1 - depth;
-                    if (src_y >= 0 && src_y < hud_split_y) {
-                        int x_disp = 0;
-                        if (depth >= 2) {
-                            int phase = (((world_y + dest_y) * 9) + (int)(frame_ctr * 3u)) & (REFL_SIN_LUT_SIZE - 1);
-                            float ramp = (depth < 10) ? ((float)depth * 0.1f) : 1.0f;
-                            x_disp = (int)lroundf(s_sin_lut[phase] * 1.35f * ramp);
-                        }
+                /* Fast path: reflections-only skips pixels occluded by opaque sprites. */
+                if (!do_trans && dst_spr_a == 255) continue;
 
-                        int src_x = fb_x + x_disp;
-                        if (src_x >= 0 && src_x < out_w) {
-                            int src_wx = world_x + (src_x - native_x0);
-                            if (src_wx >= 0 && src_wx < total_world_width) {
-                                int src_has_spr = (s_spr_epoch_buf[src_y][src_x] == s_refl_epoch);
-                                uint8_t src_spr_a = src_has_spr ? s_spr_alpha[src_y][src_x] : 0;
-                                uint32_t src_spr_c = src_has_spr ? s_spr_color[src_y][src_x] : 0;
+                int has_refl = 0;
+                uint32_t refl_out_px = 0;
+                if (can_refl) {
+                    int depth = dest_y - y_water;
+                    if (depth >= 0 && depth < REFL_MAX_DEPTH) {
+                        int src_y = y_water - 1 - depth;
+                        if (src_y >= 0 && src_y < hud_split_y) {
+                            int x_disp = 0;
+                            if (depth >= 2) {
+                                int phase = (((world_y + dest_y) * 9) + frame_phase_off) & (REFL_SIN_LUT_SIZE - 1);
+                                x_disp = (int)s_disp_lut[(depth < 10) ? depth : 10][phase];
+                            }
 
-                                uint32_t src_bg_c = 0;
-                                int src_bg_opq = 0;
-                                sample_bg_pixel(src_x, src_y, native_x0, bg_col_snap, bg_opq_snap, bg_col_w,
-                                                framebuf, out_w, bg_universal, &src_bg_c, &src_bg_opq);
+                            int src_x = fb_x + x_disp;
+                            if (src_x >= 0 && src_x < out_w) {
+                                int src_wx = world_x + (src_x - native_x0);
+                                if (src_wx >= 0 && src_wx < total_world_width) {
+                                    int src_has_spr = (s_spr_epoch_buf[src_y][src_x] == s_refl_epoch);
+                                    uint8_t src_spr_a = src_has_spr ? s_spr_alpha[src_y][src_x] : 0;
+                                    uint32_t src_spr_c = src_has_spr ? s_spr_color[src_y][src_x] : 0;
 
-                                /* Avoid reflecting open-water tiles into open water (keep background waterfalls/solids). */
-                                if (src_bg_opq && !src_has_spr) {
-                                    int src_lmc = (src_wx >> 4) - first_mc;
-                                    int src_lmr = floor_div16(world_y + src_y) - first_mr_world;
-                                    if (src_lmc >= 0 && src_lmc < mc_count &&
-                                        src_lmr >= 0 && src_lmr < mr_count &&
-                                        cell_is_water[src_lmc][src_lmr]) {
-                                        src_bg_opq = 0;
-                                    }
-                                }
+                                    uint32_t src_bg_c = 0;
+                                    int src_bg_opq = 0;
+                                    sample_bg_pixel(src_x, src_y, native_x0, bg_col_snap, bg_opq_snap, bg_col_w,
+                                                    framebuf, out_w, bg_universal, &src_bg_c, &src_bg_opq);
 
-                                if (src_spr_a > 0 || src_bg_opq) {
-                                    uint32_t refl_c;
-                                    int base_a;
-                                    if (src_spr_a == 255) {
-                                        refl_c = src_spr_c;
-                                        base_a = REFL_SPR_ALPHA_MAX;
-                                    } else if (src_spr_a > 0) {
-                                        if (src_bg_opq) {
-                                            int sa256 = (int)src_spr_a + (src_spr_a >> 7);
-                                            refl_c = blend_rgb_256(src_spr_c, src_bg_c, sa256);
-                                            base_a = REFL_BG_ALPHA_MAX + (((REFL_SPR_ALPHA_MAX - REFL_BG_ALPHA_MAX) * sa256) >> 8);
-                                        } else {
-                                            refl_c = src_spr_c;
-                                            base_a = (REFL_SPR_ALPHA_MAX * (int)src_spr_a) >> 8;
+                                    /* Avoid reflecting open-water tiles into open water (keep background waterfalls/solids). */
+                                    if (src_bg_opq && !src_has_spr) {
+                                        int src_lmc = (src_wx >> 4) - first_mc;
+                                        int src_lmr = floor_div16(world_y + src_y) - first_mr_world;
+                                        if (src_lmc >= 0 && src_lmc < mc_count &&
+                                            src_lmr >= 0 && src_lmr < mr_count &&
+                                            cell_is_water[src_lmc][src_lmr]) {
+                                            src_bg_opq = 0;
                                         }
-                                    } else {
-                                        refl_c = src_bg_c;
-                                        base_a = REFL_BG_ALPHA_MAX;
                                     }
 
-                                    int inv = REFL_MAX_DEPTH - depth;
-                                    int lin_256 = (inv * 256) / REFL_MAX_DEPTH;
-                                    int quad_256 = (lin_256 * lin_256) >> 8;
-                                    int fade_256 = (lin_256 + quad_256) >> 1;
-                                    int eff_a = (base_a * fade_256) >> 8;
-                                    if (eff_a > 1) {
-                                        uint32_t water_bg = 0;
-                                        int dummy_opq = 0;
-                                        sample_bg_pixel(fb_x, dest_y, native_x0, bg_col_snap, bg_opq_snap, bg_col_w,
-                                                        framebuf, out_w, bg_universal, &water_bg, &dummy_opq);
+                                    if (src_spr_a > 0 || src_bg_opq) {
+                                        uint32_t refl_c;
+                                        int base_a;
+                                        if (src_spr_a == 255) {
+                                            refl_c = src_spr_c;
+                                            base_a = REFL_SPR_ALPHA_MAX;
+                                        } else if (src_spr_a > 0) {
+                                            if (src_bg_opq) {
+                                                int sa256 = (int)src_spr_a + (src_spr_a >> 7);
+                                                refl_c = blend_rgb_256(src_spr_c, src_bg_c, sa256);
+                                                base_a = REFL_BG_ALPHA_MAX + (((REFL_SPR_ALPHA_MAX - REFL_BG_ALPHA_MAX) * sa256) >> 8);
+                                            } else {
+                                                refl_c = src_spr_c;
+                                                base_a = (REFL_SPR_ALPHA_MAX * (int)src_spr_a) >> 8;
+                                            }
+                                        } else {
+                                            refl_c = src_bg_c;
+                                            base_a = REFL_BG_ALPHA_MAX;
+                                        }
 
-                                        uint32_t tinted = blend_rgb_256(refl_c, water_bg, REFL_TINT_SRC_W);
-                                        refl_out_px = blend_rgb_256(tinted, water_bg, eff_a);
-                                        has_refl = 1;
+                                        int fade_256 = (int)s_fade_lut[depth];
+                                        int eff_a = (base_a * fade_256) >> 8;
+                                        if (eff_a > 1) {
+                                            uint32_t water_bg = 0;
+                                            int dummy_opq = 0;
+                                            sample_bg_pixel(fb_x, dest_y, native_x0, bg_col_snap, bg_opq_snap, bg_col_w,
+                                                            framebuf, out_w, bg_universal, &water_bg, &dummy_opq);
+
+                                            uint32_t tinted = blend_rgb_256(refl_c, water_bg, REFL_TINT_SRC_W);
+                                            refl_out_px = blend_rgb_256(tinted, water_bg, eff_a);
+                                            has_refl = 1;
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            if (do_trans && dst_spr_a > 0) {
-                uint32_t under_bg = refl_out_px;
-                if (!has_refl) {
-                    int dummy_opq = 0;
-                    sample_bg_pixel(fb_x, dest_y, native_x0, bg_col_snap, bg_opq_snap, bg_col_w,
-                                    framebuf, out_w, bg_universal, &under_bg, &dummy_opq);
+                if (do_trans && dst_spr_a > 0) {
+                    uint32_t under_bg = refl_out_px;
+                    if (!has_refl) {
+                        int dummy_opq = 0;
+                        sample_bg_pixel(fb_x, dest_y, native_x0, bg_col_snap, bg_opq_snap, bg_col_w,
+                                        framebuf, out_w, bg_universal, &under_bg, &dummy_opq);
+                    }
+                    int eff_spr_a;
+                    if (dst_spr_a == 255) {
+                        eff_spr_a = WATER_TRANS_SPR_ALPHA;
+                    } else {
+                        int da256 = (int)dst_spr_a + (dst_spr_a >> 7);
+                        eff_spr_a = (da256 * WATER_TRANS_SPR_ALPHA) >> 8;
+                    }
+                    framebuf[(size_t)dest_y * (size_t)out_w + (size_t)fb_x] =
+                        blend_rgb_256(s_spr_color[dest_y][fb_x], under_bg, eff_spr_a);
+                    s_trans_pixels_drawn_this_frame++;
+                    if (has_refl) s_refl_pixels_drawn_this_frame++;
+                } else if (has_refl) {
+                    uint32_t out_px = refl_out_px;
+                    if (dst_spr_a > 0) {
+                        int da256 = (int)dst_spr_a + (dst_spr_a >> 7);
+                        out_px = blend_rgb_256(s_spr_color[dest_y][fb_x], out_px, da256);
+                    }
+                    framebuf[(size_t)dest_y * (size_t)out_w + (size_t)fb_x] = out_px;
+                    s_refl_pixels_drawn_this_frame++;
                 }
-                int eff_spr_a;
-                if (dst_spr_a == 255) {
-                    eff_spr_a = WATER_TRANS_SPR_ALPHA;
-                } else {
-                    int da256 = (int)dst_spr_a + (dst_spr_a >> 7);
-                    eff_spr_a = (da256 * WATER_TRANS_SPR_ALPHA) >> 8;
-                }
-                framebuf[(size_t)dest_y * (size_t)out_w + (size_t)fb_x] =
-                    blend_rgb_256(s_spr_color[dest_y][fb_x], under_bg, eff_spr_a);
-                s_trans_pixels_drawn_this_frame++;
-                if (has_refl) s_refl_pixels_drawn_this_frame++;
-            } else if (has_refl) {
-                uint32_t out_px = refl_out_px;
-                if (dst_spr_a > 0) {
-                    int da256 = (int)dst_spr_a + (dst_spr_a >> 7);
-                    out_px = blend_rgb_256(s_spr_color[dest_y][fb_x], out_px, da256);
-                }
-                framebuf[(size_t)dest_y * (size_t)out_w + (size_t)fb_x] = out_px;
-                s_refl_pixels_drawn_this_frame++;
             }
         }
     }
