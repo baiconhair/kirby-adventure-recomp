@@ -564,6 +564,35 @@
       ]
     },
     {
+      "id": "ability_colors",
+      "label": "Kirby Ability Colors",
+      "help": "Recolors Kirby uniquely per Copy Ability without changing gameplay or enemies.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/AbilityColors": "off"
+      },
+      "choices": [
+        {
+          "label": "Off (Stock NES)",
+          "set": {
+            "Enhancements/AbilityColors": "off"
+          }
+        },
+        {
+          "label": "NES Palette",
+          "set": {
+            "Enhancements/AbilityColors": "nes"
+          }
+        },
+        {
+          "label": "Expanded RGB",
+          "set": {
+            "Enhancements/AbilityColors": "rgb"
+          }
+        }
+      ]
+    },
+    {
       "id": "no_slowdown",
       "label": "No-Slowdown Mode (CPU Overclock)",
       "help": "Removes original game slowdown without changing audio pitch or visual timing.",

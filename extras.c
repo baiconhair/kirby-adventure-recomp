@@ -114,6 +114,7 @@ const char *game_get_name(void) {
 #include "kirby_sprite_interpolator.h"
 #include "kirby_reflections.h"
 #include "kirby_emissive_lights.h"
+#include "kirby_ability_colors.h"
 #include "kirby_wide_actors.h"
 #include "nes_video.h"
 
@@ -123,6 +124,7 @@ enum {
     KIRBY_HK_EXPAND_HUD,
     KIRBY_HK_EMISSIVE_LIGHTS,
     KIRBY_HK_PILLARBOX_BORDER,
+    KIRBY_HK_ABILITY_COLORS,
     KIRBY_HK_COUNT
 };
 
@@ -131,6 +133,7 @@ static const NesGameHotkeyDef s_kirby_hotkeys[KIRBY_HK_COUNT] = {
     { "expand_hud",       "Toggle widescreen lateral HUD expansion",     SDL_SCANCODE_H, NES_HK_MOD_NONE },
     { "emissive_lights",  "Toggle diegetic 8-bit emissive lighting",     SDL_SCANCODE_L, NES_HK_MOD_NONE },
     { "pillarbox_border", "Cycle procedural pillarbox border style",     SDL_SCANCODE_B, NES_HK_MOD_NONE },
+    { "ability_colors",   "Cycle Kirby copy ability color mode",         SDL_SCANCODE_C, NES_HK_MOD_NONE },
 };
 static Uint8 s_prev_hotkey_down[KIRBY_HK_COUNT] = {0};
 
@@ -243,6 +246,7 @@ static int parse_frames_str(const char *v, int default_enabled_frames) {
 static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out,
                                      int *expand_hud_out, int *margin_style_out, int *reflections_out,
                                      int *underwater_translucency_out, int *emissive_lights_out,
+                                     int *ability_colors_out,
                                      int *jump_buffer_out, int *coyote_time_out, int *hover_button_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
@@ -289,6 +293,11 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                     *underwater_translucency_out = val;
                 } else if (strcmp(k, "EmissiveLights") == 0 && emissive_lights_out) {
                     *emissive_lights_out = val;
+                } else if ((strcasecmp(k, "AbilityColors") == 0 || strcasecmp(k, "KirbyAbilityColors") == 0) && ability_colors_out) {
+                    int parsed = 0;
+                    if (kirby_ability_colors_parse_mode(v, &parsed)) {
+                        *ability_colors_out = parsed;
+                    }
                 } else if (strcmp(k, "FastApu") == 0) {
                     apu_set_fast_mode(val != 0);
                 } else if ((strcasecmp(k, "JumpBuffer") == 0 || strcasecmp(k, "jump_buffer") == 0) && jump_buffer_out) {
@@ -307,6 +316,7 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
 static int s_cli_reflections_set = 0;
 static int s_cli_underwater_translucency_set = 0;
 static int s_cli_emissive_lights_set = 0;
+static int s_cli_ability_colors_set = 0;
 static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
 static int s_cli_crt_aspect_set = 0;
@@ -327,6 +337,7 @@ static int s_cli_hover_button_set = 0;
 void game_on_init(void) {
     kirby_reflections_init();
     kirby_emissive_lights_init();
+    kirby_ability_colors_init();
     kirby_widescreen_init();
     kirby_sprite_interpolator_init();
     kirby_wide_actors_init();
@@ -341,12 +352,14 @@ void game_on_init(void) {
     int cfg_reflections = g_nes_config.reflections;
     int cfg_underwater_translucency = g_nes_config.underwater_translucency;
     int cfg_emissive_lights = g_nes_config.emissive_lights;
+    int cfg_ability_colors = g_nes_config.ability_colors;
     int cfg_jump_buffer = g_nes_config.jump_buffer_frames;
     int cfg_coyote_time = g_nes_config.coyote_time_frames;
     int cfg_hover_button = g_nes_config.hover_button_mode;
     read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling,
                              &cfg_expand_hud, &cfg_margin_style, &cfg_reflections,
                              &cfg_underwater_translucency, &cfg_emissive_lights,
+                             &cfg_ability_colors,
                              &cfg_jump_buffer, &cfg_coyote_time, &cfg_hover_button);
 
     if (!s_cli_reflections_set) {
@@ -374,6 +387,17 @@ void game_on_init(void) {
         int v = (el_env && *el_env) ? parse_bool_str(el_env, cfg_emissive_lights) : cfg_emissive_lights;
         kirby_emissive_lights_set_enabled(v);
         g_nes_config.emissive_lights = v ? 1 : 0;
+    }
+
+    if (!s_cli_ability_colors_set) {
+        const char *ac_env = getenv("NESRECOMP_ABILITY_COLORS");
+        int v = cfg_ability_colors;
+        if (ac_env && *ac_env) {
+            int parsed = v;
+            if (kirby_ability_colors_parse_mode(ac_env, &parsed)) v = parsed;
+        }
+        kirby_ability_colors_set_mode(v);
+        g_nes_config.ability_colors = kirby_ability_colors_get_mode();
     }
 
     if (!s_cli_smooth_sprites_set) {
@@ -620,7 +644,8 @@ void game_on_frame(uint64_t frame_count) {
     Uint8 cur_margin = (Uint8)keybinds_hotkey_down(KIRBY_HK_MARGIN_STYLE, keys, numkeys, mods);
     Uint8 cur_hud    = (Uint8)keybinds_hotkey_down(KIRBY_HK_EXPAND_HUD, keys, numkeys, mods);
     Uint8 cur_lights = (Uint8)keybinds_hotkey_down(KIRBY_HK_EMISSIVE_LIGHTS, keys, numkeys, mods);
-    Uint8 cur_border = (Uint8)keybinds_hotkey_down(KIRBY_HK_PILLARBOX_BORDER, keys, numkeys, mods);
+    Uint8 cur_border  = (Uint8)keybinds_hotkey_down(KIRBY_HK_PILLARBOX_BORDER, keys, numkeys, mods);
+    Uint8 cur_abcolor = (Uint8)keybinds_hotkey_down(KIRBY_HK_ABILITY_COLORS, keys, numkeys, mods);
 
     const int ws_active = (g_render_width > 256);
 
@@ -675,11 +700,23 @@ void game_on_frame(uint64_t frame_count) {
         fprintf(stderr, "[Video] Pillarbox border style: %d (%s)\n",
                 next, pillarbox_border_name(next));
     }
+    if (cur_abcolor && !s_prev_hotkey_down[KIRBY_HK_ABILITY_COLORS]) {
+        int next = (kirby_ability_colors_get_mode() + 1) % KIRBY_ABILITY_COLORS_COUNT;
+        kirby_ability_colors_set_mode(next);
+        g_nes_config.ability_colors = next;
+        config_save(config_path());
+        char toast[64];
+        snprintf(toast, sizeof(toast), "Ability Colors: %s", kirby_ability_colors_mode_label(next));
+        runner_osd_toast(toast, 3000);
+        fprintf(stderr, "[AbilityColors] %s (%d)\n",
+                kirby_ability_colors_mode_name(next), next);
+    }
 
     s_prev_hotkey_down[KIRBY_HK_MARGIN_STYLE]     = cur_margin;
     s_prev_hotkey_down[KIRBY_HK_EXPAND_HUD]       = cur_hud;
     s_prev_hotkey_down[KIRBY_HK_EMISSIVE_LIGHTS]  = cur_lights;
     s_prev_hotkey_down[KIRBY_HK_PILLARBOX_BORDER] = cur_border;
+    s_prev_hotkey_down[KIRBY_HK_ABILITY_COLORS]   = cur_abcolor;
 #endif
 }
 
@@ -944,6 +981,22 @@ int game_handle_arg(const char *key, const char *val) {
         kirby_emissive_lights_set_enabled(0);
         g_nes_config.emissive_lights = 0;
         s_cli_emissive_lights_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--ability-colors") == 0) {
+        int mode = KIRBY_ABILITY_COLORS_NES;
+        if (val && *val) {
+            if (!kirby_ability_colors_parse_mode(val, &mode)) return 0;
+        }
+        kirby_ability_colors_set_mode(mode);
+        g_nes_config.ability_colors = mode;
+        s_cli_ability_colors_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-ability-colors") == 0) {
+        kirby_ability_colors_set_mode(KIRBY_ABILITY_COLORS_OFF);
+        g_nes_config.ability_colors = KIRBY_ABILITY_COLORS_OFF;
+        s_cli_ability_colors_set = 1;
         return 1;
     }
     if (strcmp(key, "--wide-actors") == 0) {

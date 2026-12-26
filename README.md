@@ -83,6 +83,7 @@
   - **Planar Water Reflections** (`kirby_reflections.c`): Real-time planar water reflections driven by the game's Bank `0x12` collision table and pre-IRQ sprite layer.
   - **Underwater Transparency** (`kirby_reflections.c`): Optional submerged sprite translucency blended against the local water background (and reflections when both are enabled) using the Bank `0x12` collision table.
   - **Diegetic 8-Bit Emissive Lighting** (`kirby_emissive_lights.c`): Optional integer Bayer 4×4 dithered local lighting around luminous Copy Abilities (Fire, Spark, Fireball, Beam, Laser, Light, Crash, UFO, Star Rod, Invincibility Candy), stars, Warp Stars, Cool Spook, and luminous boss attacks (Mr. Shine & Mr. Bright, Kracko, Heavy Mole, Dedede, Nightmare), including short-range torchlight in unlit dark rooms with zero impact on simulation determinism.
+  - **Kirby Ability Colors** (`kirby_ability_colors.c`): Optional per-ability Kirby recoloring (`off`, authentic `nes` palette compatible with `raw`/`2c02`/`fbx`, or `rgb` expanded palette tuned for contrast) tracked per-OAM entity slot with zero impact on enemies or simulation determinism (`--ability-colors off|nes|rgb`, hotkey `C`).
   - **Directional Spatial Stereo SFX** (`kirby_spatial_sfx.c`): Stereo panning for sound effects based on on-screen actor/event positions.
   - **No-Slowdown Mode (CPU Overclock)**: Eliminates original hardware slowdown without altering audio pitch, video timing, or MMC3 raster splits.
   - **Jump Buffer & Coyote Time** (`kirby_jump_assist.c`): Optional platforming assists (off by default for 100% stock NES determinism).
@@ -188,6 +189,7 @@ Keybindings can be customized in `keybinds.ini`.
 | **Toggle Expand HUD** | `H` | `expand_hud` |
 | **Toggle Emissive Lighting** | `L` | `emissive_lights` |
 | **Cycle Pillarbox Border** | `B` | `pillarbox_border` |
+| **Cycle Ability Colors** | `C` | `ability_colors` |
 
 The `[hotkeys]` section is generated automatically in `keybinds.ini` on first launch (and appended on upgrades). Each hotkey accepts SDL key names, modifier combinations (`Ctrl+`, `Alt+`, `Shift+`, e.g. `Ctrl+M` or `Shift+L`), or `none` to disable. Reserved runner keys (`Tab`, `Escape`, `F1`–`F12`, `Alt+Enter`, `Ctrl+Z`) are rejected, and unmodified hotkeys that conflict with Player 1 bindings are ignored with a warning. On desktop, each hotkey displays a 3-second top-left OSD toast matching savestate notifications (`margin_style` and `expand_hud` only change when widescreen is active).
 

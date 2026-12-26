@@ -345,6 +345,8 @@ static void rasterize_sprite_layer(int out_w, int hud_split_y, int native_x0,
         int flip_v = (spr_attr >> 7) & 1;
         int priority = (spr_attr >> 5) & 1;
         int spr_pal = (spr_attr & 0x03) + 4;
+        uint32_t pal_override_argb[3];
+        int has_pal_override = ppu_renderer_get_sprite_palette_override(s, spr_pal, pal_override_argb);
 
         int tile_base, tile_chr_base;
         if (spr_tall) {
@@ -402,8 +404,12 @@ static void rasterize_sprite_layer(int out_w, int hud_split_y, int native_x0,
                     }
                 }
 
-                uint8_t nes_col = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
-                s_spr_color[py][fb_x] = g_nes_palette[nes_col];
+                if (has_pal_override) {
+                    s_spr_color[py][fb_x] = pal_override_argb[ci - 1];
+                } else {
+                    uint8_t nes_col = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
+                    s_spr_color[py][fb_x] = g_nes_palette[nes_col];
+                }
                 s_spr_alpha[py][fb_x] = (uint8_t)alpha_u8;
                 s_spr_epoch_buf[py][fb_x] = s_refl_epoch;
             }

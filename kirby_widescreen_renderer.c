@@ -207,6 +207,8 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
         int flip_v = (spr_attr >> 7) & 1;
         int priority = (spr_attr >> 5) & 1;
         int spr_pal = (spr_attr & 0x03) + 4;
+        uint32_t pal_override_argb[3];
+        int has_pal_override = ppu_renderer_get_sprite_palette_override(s, spr_pal, pal_override_argb);
 
         int tile_base, tile_chr_base;
         if (spr_tall) {
@@ -258,8 +260,13 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
                 if (priority && s_bg_opaque[py][fx] == (uint16_t)(s_ws_epoch + 1u)) continue;
 
                 size_t off = (size_t)py * out_w + fx;
-                uint8_t nes_color = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
-                uint32_t spc = g_nes_palette[nes_color];
+                uint32_t spc;
+                if (has_pal_override) {
+                    spc = pal_override_argb[ci - 1];
+                } else {
+                    uint8_t nes_color = g_ppu_pal[(spr_pal * 4 + ci) & 0x1F] & 0x3F;
+                    spc = g_nes_palette[nes_color];
+                }
 
                 if (alpha >= 0.0f && alpha < 1.0f) {
                     if (alpha <= 0.001f) continue;
