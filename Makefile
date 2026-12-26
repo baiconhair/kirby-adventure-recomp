@@ -384,5 +384,10 @@ test-pillarbox-border: nesrecomp/runner/src/pillarbox_border.c tests/test_pillar
 	@$(CC) -O2 -std=c11 -Wall -Wextra -Inesrecomp/runner/include nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c -lm -o build/test_pillarbox_border
 	@./build/test_pillarbox_border
 
+test-water-reflections: kirby_reflections.c tests/test_water_reflections.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_water_reflections.c kirby_reflections.c -lm -o build/test_water_reflections
+	@./build/test_water_reflections
+
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
