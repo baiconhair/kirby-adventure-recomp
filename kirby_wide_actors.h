@@ -64,6 +64,10 @@ int kirby_wide_actors_allow_native_spawn(void);
 /* Hook right after $EA56 in func_E9BB when a slot is actually committed ($0576 + Y = entity_id) */
 void kirby_wide_actors_on_native_spawn_committed(uint8_t entity_id);
 
+/* Hook at label_A0AD in func_A043_b17 when a Warp Star commits to despawning.
+ * Clears its wide-view spawn lock so normal backtracking respawns it cleanly. */
+void kirby_wide_actors_on_warpstar_despawn(uint8_t slot);
+
 /* Report telemetry on OAM margin actor sprites and frames */
 void kirby_wide_actors_report_telemetry(void);
 

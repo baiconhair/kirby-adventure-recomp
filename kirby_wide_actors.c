@@ -95,6 +95,11 @@ static inline int is_item_entity(uint8_t type) {
            (type >= 0xF0);
 }
 
+/* Warp Star spawn types mapping to global class 0x06 in PRG bank 0x13 ($A9D2). */
+static inline int is_warpstar_entity(uint8_t type) {
+    return (type >= 0xF0 && type <= 0xFA);
+}
+
 /* Entities that must never be speculatively locked by viewport re-seed:
  * - Bosses, minibosses, arena triggers (0xB0..0xDF)
  * - Items / Warp Stars / special objects (is_item_entity)
@@ -316,6 +321,16 @@ void kirby_wide_actors_on_native_spawn_committed(uint8_t entity_id) {
     }
 }
 
+void kirby_wide_actors_on_warpstar_despawn(uint8_t slot) {
+    sync_effective_enabled();
+    if (!g_wide_actors_enabled) return;
+    if (slot >= 0x09 && slot < 0x12) {
+        uint8_t e = g_ram[0x0576 + slot];
+        s_spawned_in_wide_view[e] = 0;
+        s_pending_native_valid[e] = 0;
+    }
+}
+
 int kirby_wide_actors_allow_native_spawn(void) {
     sync_effective_enabled();
     if (!g_wide_actors_enabled || s_in_wide_spawner) {
@@ -394,6 +409,14 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
             int expected_wx = (target_screen * 256) + (target_col * 16) + 8;
             int expected_wy = (cur_y_screen * 256) + (cur_y_row * 16) + 8;
             if (is_entity_locked_or_active(y)) {
+                /* Preserve NES single-pass stale-slot suppression for Warp Stars (e.g. 1-2 HAL Room):
+                 * if an active slot already carries this Warp Star's spawn ID when the wide edge scans it,
+                 * promote the wide-view lock so the native 4:3 seam 96 px later does not double-spawn it. */
+                if (is_warpstar_entity(enemy_type) &&
+                    !s_spawned_in_wide_view[y] &&
+                    is_entity_active_in_slots(y, 0x12)) {
+                    mark_entity_spawned_in_wide_view(y, expected_wx, expected_wy);
+                }
                 continue;
             }
 

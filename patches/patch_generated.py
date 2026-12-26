@@ -199,6 +199,39 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
     content = "".join(new_parts)
 
     # 5. Warp Star / bank17 bounds check in func_85C5_b17 right after label_85C9 X load
+    legacy_b17_85c5_block = (
+        "    if (g_wide_actors_enabled) {\n"
+        "        int pad_px = kirby_wide_actors_get_pad_px();\n"
+        "        uint16_t ax = ((uint16_t)nes_read((0x6086 + g_cpu.X) & 0xFFFF) << 8) | nes_read((0x6074 + g_cpu.X) & 0xFFFF);\n"
+        "        uint16_t cam_x = ((uint16_t)nes_read(0xDE) << 8) | nes_read(0xDD);\n"
+        "        int32_t dx = (int32_t)(int16_t)(ax - cam_x);\n"
+        "        if (dx < -40 - pad_px || dx > 295 + pad_px) {\n"
+        "            goto label_860C;\n"
+        "        } else {\n"
+        "            goto label_85EF;\n"
+        "        }\n"
+        "    }"
+    )
+    new_b17_85c5_block = (
+        "    if (g_wide_actors_enabled) {\n"
+        "        int pad_px = kirby_wide_actors_get_pad_px();\n"
+        "        uint16_t ax = ((uint16_t)nes_read((0x6086 + g_cpu.X) & 0xFFFF) << 8) | nes_read((0x6074 + g_cpu.X) & 0xFFFF);\n"
+        "        uint16_t cam_x = ((uint16_t)nes_read(0xDE) << 8) | nes_read(0xDD);\n"
+        "        int32_t dx = (int32_t)(int16_t)(ax - cam_x);\n"
+        "        int is_ws = (nes_read((0x6128 + g_cpu.X) & 0xFFFF) == 0x06);\n"
+        "        int min_dx = is_ws ? -pad_px : (-40 - pad_px);\n"
+        "        int max_dx = is_ws ? (255 + pad_px) : (295 + pad_px);\n"
+        "        if (dx < min_dx || dx > max_dx) {\n"
+        "            goto label_860C;\n"
+        "        } else {\n"
+        "            goto label_85EF;\n"
+        "        }\n"
+        "    }"
+    )
+    if legacy_b17_85c5_block in content:
+        stats["b17_85c5_applied"] += content.count(legacy_b17_85c5_block)
+        content = content.replace(legacy_b17_85c5_block, new_b17_85c5_block)
+
     b17_85c5_pattern = (
         r"(label_85C9:;\n"
         r"[ \t]*/\*\s*\$85C9:\s*A6\s*\*/\s*nes_instruction_boundary\(0x85C9,\s*3\);\s*g_cpu\.X = nes_read\(0x6E\);\s*FLAG_NZ\(g_cpu\.X\);)"
@@ -210,22 +243,34 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
         after = content[m.end():m.end() + 150]
         if "if (g_wide_actors_enabled)" not in after:
             stats["b17_85c5_applied"] += 1
-            new_parts.append(
-                f"{m.group(1)}\n"
-                "    if (g_wide_actors_enabled) {\n"
-                "        int pad_px = kirby_wide_actors_get_pad_px();\n"
-                "        uint16_t ax = ((uint16_t)nes_read((0x6086 + g_cpu.X) & 0xFFFF) << 8) | nes_read((0x6074 + g_cpu.X) & 0xFFFF);\n"
-                "        uint16_t cam_x = ((uint16_t)nes_read(0xDE) << 8) | nes_read(0xDD);\n"
-                "        int32_t dx = (int32_t)(int16_t)(ax - cam_x);\n"
-                "        if (dx < -40 - pad_px || dx > 295 + pad_px) {\n"
-                "            goto label_860C;\n"
-                "        } else {\n"
-                "            goto label_85EF;\n"
-                "        }\n"
-                "    }"
-            )
+            new_parts.append(f"{m.group(1)}\n{new_b17_85c5_block}")
         else:
             new_parts.append(m.group(1))
+        pos = m.end()
+    new_parts.append(content[pos:])
+    content = "".join(new_parts)
+
+    # 5a. Bank 17 Warp Star despawn lock clear at label_A0AD (func_A043_b17)
+    b17_a0ad_pattern = (
+        r"(label_A0AD:;\n)"
+        r"([ \t]*/\*\s*\$A0AD:\s*A9\s*\*/\s*nes_instruction_boundary\(0xA0AD,\s*2\);\s*g_cpu\.A = 0x23;\s*FLAG_NZ\(g_cpu\.A\);)"
+    )
+    pos = 0
+    new_parts = []
+    for m in re.finditer(b17_a0ad_pattern, content):
+        new_parts.append(content[pos:m.start()])
+        after = content[m.end(1):m.end(1) + 140]
+        if "kirby_wide_actors_on_warpstar_despawn" not in after:
+            stats["b17_a0ad_applied"] += 1
+            new_parts.append(
+                f"{m.group(1)}"
+                "    if (g_wide_actors_enabled) {\n"
+                "        kirby_wide_actors_on_warpstar_despawn(nes_read(0x6E));\n"
+                "    }\n"
+                f"{m.group(2)}"
+            )
+        else:
+            new_parts.append(m.group(0))
         pos = m.end()
     new_parts.append(content[pos:])
     content = "".join(new_parts)
@@ -571,7 +616,12 @@ def verify_all_present(gen_dir: str) -> list:
         ("WideActors D9C8/D9Dx selective culling (kirby_wide_actors_get_cull_bounds)",
          b31_text.count("kirby_wide_actors_get_cull_bounds(g_cpu.X, &_wa_min_x, &_wa_max_x)") >= 10
          and "sx16 < -40 - pad_px || sx16 > 295 + pad_px" not in b31_text),
-        ("WideActors bank17 Warp Star bounds (func_85C5_b17)", "dx < -40 - pad_px || dx > 295 + pad_px" in b17_text),
+        ("WideActors bank17 Warp Star bounds (func_85C5_b17)",
+         "int is_ws = (nes_read((0x6128 + g_cpu.X) & 0xFFFF) == 0x06);" in b17_text
+         and "int max_dx = is_ws ? (255 + pad_px) : (295 + pad_px);" in b17_text
+         and "dx < -40 - pad_px || dx > 295 + pad_px" not in b17_text),
+        ("WideActors bank17 Warp Star despawn lock clear (label_A0AD)",
+         b17_text.count("kirby_wide_actors_on_warpstar_despawn(nes_read(0x6E));") >= 4),
         ("WideActors bank28 hub door culling (label_8162)",
          b28_text.count("sx16 < -128 - pad_px || sx16 > right_max") >= 15),
         ("WideActors streaming edge hook (label_E9B5)", "kirby_wide_actors_stream_wide_edge(" in b31_text),
@@ -622,6 +672,7 @@ def main() -> int:
         "cull_d9c8_applied": 0,
         "cull_d9dx_applied": 0,
         "b17_85c5_applied": 0,
+        "b17_a0ad_applied": 0,
         "b28_8162_applied": 0,
         "stream_applied": 0,
         "room_init_removed": 0,
@@ -672,7 +723,7 @@ def main() -> int:
         print(
             f"[Patches] Applied {total_applied} hook(s) across {files_modified} bank file(s) + dispatch "
             f"(wide-actors: meta={stats['metasprites_applied']}, goto={stats['tail_gotos_applied']}, "
-            f"cull={stats['cull_d9c8_applied']}+{stats['cull_d9dx_applied']}, b17={stats['b17_85c5_applied']}, b28={stats['b28_8162_applied']}, "
+            f"cull={stats['cull_d9c8_applied']}+{stats['cull_d9dx_applied']}, b17={stats['b17_85c5_applied']}+{stats['b17_a0ad_applied']}, b28={stats['b28_8162_applied']}, "
             f"stream={stats['stream_applied']}, room_rm={stats['room_init_removed']}, "
             f"room_e93f={stats['room_init_applied']}, room_load={stats['room_load_applied']}, "
             f"e9bb={stats['e9bb_applied']}, ea56={stats['ea56_applied']}; "
