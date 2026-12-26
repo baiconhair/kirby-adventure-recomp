@@ -228,13 +228,16 @@ The `[hotkeys]` section is generated automatically in `keybinds.ini` on first la
 | **No-Slowdown (Overclock)** | `--overclock <pct>` (`0` disables) | `[Enhancements] NoSlowdown`, `OverclockPercent` | `0`, `100` |
 | **Jump Buffer** | `--jump-buffer [0..15]` / `--no-jump-buffer` | `[Enhancements] JumpBuffer` | `0` |
 | **Coyote Time** | `--coyote-time [0..15]` / `--no-coyote-time` | `[Enhancements] CoyoteTime` | `0` |
+| **Hover Button** | `--hover-button <up\|both\|jump>` / `--no-hover-button` | `[Enhancements] HoverButton` | `up` |
 
-> **Note:** During the title-screen attract-mode demo, `WideActors` automatically pauses enemy wide-spawning (keeping 16-bit margin sprites and Kirby projectiles active) and `Jump Buffer` / `Coyote Time` pause to keep demo input playback in sync and prevent sprite CHR bank conflicts; everything resumes automatically as soon as you start playing.
+> **Hover Button & Jump Assist interaction:** `both` allows starting hover with a mid-air `A` press (in the authentic NES inflate window) in addition to `Up`; `jump` makes hover start and wing flaps `A`-only while keeping `Up` for doors, ladders, and swimming. When combined with **Coyote Time**, coyote jumps take priority over starting hover; when combined with **Jump Buffer**, pressing `A` while falling close to safe dry ground prioritizes Jump Buffer over starting hover (over pits, water, or spikes, `A` still hovers normally).
+
+> **Note:** During the title-screen attract-mode demo, `WideActors` automatically pauses enemy wide-spawning (keeping 16-bit margin sprites and Kirby projectiles active) and `Jump Buffer` / `Coyote Time` / `Hover Button` pause to keep demo input playback in sync and prevent sprite CHR bank conflicts; everything resumes automatically as soon as you start playing.
 
 <details>
 <summary><b>Environment Overrides & Telemetry Flags</b></summary>
 
-- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `RECOMPLAUNCHER_DATA`.
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
 - **Linux Wayland default:** On Wayland sessions (`WAYLAND_DISPLAY` set), the runner automatically prefers the native `wayland` SDL2 video driver (falling back to X11/default SDL drivers if unavailable) to avoid XWayland + NVIDIA PRIME fullscreen tearing. Override manually with `SDL_VIDEODRIVER=x11` (or any SDL2 video driver).
 - **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.
 

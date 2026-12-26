@@ -619,6 +619,35 @@
       }
     },
     {
+      "id": "hover_button",
+      "label": "Hover Button",
+      "help": "Choose how Kirby starts and sustains hover/flight: Up Only (original NES), Jump + Up (mid-air A or Up), or Jump Only (mid-air A only; Up stays for doors, ladders, and swimming). Note: when Jump Buffer is also enabled, pressing A while falling close to safe ground prioritizes Jump Buffer over starting hover.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/HoverButton": "up"
+      },
+      "choices": [
+        {
+          "label": "Up Only (NES)",
+          "set": {
+            "Enhancements/HoverButton": "up"
+          }
+        },
+        {
+          "label": "Jump + Up (Both)",
+          "set": {
+            "Enhancements/HoverButton": "both"
+          }
+        },
+        {
+          "label": "Jump Only (A)",
+          "set": {
+            "Enhancements/HoverButton": "jump"
+          }
+        }
+      ]
+    },
+    {
       "id": "volume",
       "label": "Master Volume",
       "group": "Audio",

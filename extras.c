@@ -243,7 +243,7 @@ static int parse_frames_str(const char *v, int default_enabled_frames) {
 static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out,
                                      int *expand_hud_out, int *margin_style_out, int *reflections_out,
                                      int *underwater_translucency_out, int *emissive_lights_out,
-                                     int *jump_buffer_out, int *coyote_time_out) {
+                                     int *jump_buffer_out, int *coyote_time_out, int *hover_button_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
     if (!f && !getenv("RECOMPLAUNCHER_DATA")) f = fopen("config.ini", "r");
@@ -295,6 +295,8 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                     *jump_buffer_out = parse_frames_str(v, 6);
                 } else if ((strcasecmp(k, "CoyoteTime") == 0 || strcasecmp(k, "coyote_time") == 0) && coyote_time_out) {
                     *coyote_time_out = parse_frames_str(v, 6);
+                } else if ((strcasecmp(k, "HoverButton") == 0 || strcasecmp(k, "hover_button") == 0) && hover_button_out) {
+                    *hover_button_out = kirby_jump_assist_parse_hover_button_mode(v, *hover_button_out);
                 }
             }
         }
@@ -320,6 +322,7 @@ static int s_cli_stereo_sfx_set = 0;
 static int s_cli_stereo_sfx_width_set = 0;
 static int s_cli_jump_buffer_set = 0;
 static int s_cli_coyote_time_set = 0;
+static int s_cli_hover_button_set = 0;
 
 void game_on_init(void) {
     kirby_reflections_init();
@@ -340,10 +343,11 @@ void game_on_init(void) {
     int cfg_emissive_lights = g_nes_config.emissive_lights;
     int cfg_jump_buffer = g_nes_config.jump_buffer_frames;
     int cfg_coyote_time = g_nes_config.coyote_time_frames;
+    int cfg_hover_button = g_nes_config.hover_button_mode;
     read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling,
                              &cfg_expand_hud, &cfg_margin_style, &cfg_reflections,
                              &cfg_underwater_translucency, &cfg_emissive_lights,
-                             &cfg_jump_buffer, &cfg_coyote_time);
+                             &cfg_jump_buffer, &cfg_coyote_time, &cfg_hover_button);
 
     if (!s_cli_reflections_set) {
         const char *refl_env = getenv("NESRECOMP_WATER_REFLECTIONS");
@@ -433,6 +437,15 @@ void game_on_init(void) {
         int ct = (ct_env && *ct_env) ? parse_frames_str(ct_env, 6) : cfg_coyote_time;
         kirby_jump_assist_set_coyote_time_frames(ct);
         g_nes_config.coyote_time_frames = kirby_jump_assist_get_coyote_time_frames();
+    }
+
+    if (!s_cli_hover_button_set) {
+        const char *hb_env = getenv("NESRECOMP_HOVER_BUTTON");
+        int hb = (hb_env && *hb_env)
+            ? kirby_jump_assist_parse_hover_button_mode(hb_env, cfg_hover_button)
+            : cfg_hover_button;
+        kirby_jump_assist_set_hover_button_mode(hb);
+        g_nes_config.hover_button_mode = kirby_jump_assist_get_hover_button_mode();
     }
 
     if (!s_cli_crt_aspect_set) {
@@ -1028,6 +1041,28 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_coyote_time_set = 1;
         return 1;
     }
+    if (strncmp(key, "--hover-button=", 15) == 0) {
+        int mode = kirby_jump_assist_parse_hover_button_mode(key + 15, KIRBY_HOVER_BUTTON_UP);
+        kirby_jump_assist_set_hover_button_mode(mode);
+        g_nes_config.hover_button_mode = kirby_jump_assist_get_hover_button_mode();
+        s_cli_hover_button_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--hover-button") == 0) {
+        int mode = val
+            ? kirby_jump_assist_parse_hover_button_mode(val, KIRBY_HOVER_BUTTON_UP)
+            : KIRBY_HOVER_BUTTON_BOTH;
+        kirby_jump_assist_set_hover_button_mode(mode);
+        g_nes_config.hover_button_mode = kirby_jump_assist_get_hover_button_mode();
+        s_cli_hover_button_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-hover-button") == 0) {
+        kirby_jump_assist_set_hover_button_mode(KIRBY_HOVER_BUTTON_UP);
+        g_nes_config.hover_button_mode = KIRBY_HOVER_BUTTON_UP;
+        s_cli_hover_button_set = 1;
+        return 1;
+    }
     return 0;
 }
 
@@ -1055,6 +1090,8 @@ const char *game_arg_usage(void) {
            "  --no-jump-buffer          Disable jump buffer\n"
            "  --coyote-time [frames]    Enable coyote time window 0..15 (default 6 if omitted; 0 off)\n"
            "  --no-coyote-time          Disable coyote time\n"
+           "  --hover-button <mode>     Hover/fly button: up (stock NES), both (A in mid-air + Up), jump (A only)\n"
+           "  --no-hover-button         Reset hover/fly button to stock NES (up)\n"
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
            "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
