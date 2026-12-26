@@ -97,6 +97,8 @@ extern void kirby_jump_assist_set_jump_buffer_frames(int frames);
 extern int  kirby_jump_assist_get_jump_buffer_frames(void);
 extern void kirby_jump_assist_set_coyote_time_frames(int frames);
 extern int  kirby_jump_assist_get_coyote_time_frames(void);
+extern void kirby_jump_assist_set_hover_button_mode(int mode);
+extern int  kirby_jump_assist_get_hover_button_mode(void);
 
 /* ---- Atomics for Lock-Free Button & Pause Sync ---- */
 static atomic_uint_least8_t g_android_touch_mask = 0;
@@ -131,6 +133,7 @@ enum AndroidCmdType {
     CMD_SET_STEREO_SFX_WIDTH,
     CMD_SET_JUMP_BUFFER,
     CMD_SET_COYOTE_TIME,
+    CMD_SET_HOVER_BUTTON,
     CMD_SAVESTATE_SAVE,
     CMD_SAVESTATE_LOAD,
     CMD_SAVESTATE_UNDO,
@@ -262,6 +265,11 @@ static void kirby_android_drain_commands(void) {
             case CMD_SET_COYOTE_TIME:
                 kirby_jump_assist_set_coyote_time_frames(cmd.arg1);
                 g_nes_config.coyote_time_frames = kirby_jump_assist_get_coyote_time_frames();
+                config_save(config_path());
+                break;
+            case CMD_SET_HOVER_BUTTON:
+                kirby_jump_assist_set_hover_button_mode(cmd.arg1);
+                g_nes_config.hover_button_mode = kirby_jump_assist_get_hover_button_mode();
                 config_save(config_path());
                 break;
             case CMD_SAVESTATE_SAVE:
@@ -525,6 +533,18 @@ JNIEXPORT jint JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetCoyoteTime(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return (jint)kirby_jump_assist_get_coyote_time_frames();
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetHoverButton(JNIEnv *env, jclass clazz, jint mode) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_HOVER_BUTTON, (int)mode, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetHoverButton(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)kirby_jump_assist_get_hover_button_mode();
 }
 
 JNIEXPORT jboolean JNICALL

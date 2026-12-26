@@ -30,7 +30,8 @@ class QuickMenuDialog(
     private var isOverclock = KirbyBridge.nativeGetOverclock()
     private var jumpBufferFrames = KirbyBridge.nativeGetJumpBuffer()
     private var coyoteTimeFrames = KirbyBridge.nativeGetCoyoteTime()
-    private var gameplayCarouselPage = 0 // 0 = No-Slowdown Mode, 1 = Jump Buffer, 2 = Coyote Time
+    private var hoverButtonMode = KirbyBridge.nativeGetHoverButton()
+    private var gameplayCarouselPage = 0 // 0 = No-Slowdown Mode, 1 = Jump Buffer, 2 = Coyote Time, 3 = Hover Button
     private var isWideActors = KirbyBridge.nativeGetWideActors()
     private var isExpandHud = KirbyBridge.nativeGetExpandHud()
     private var marginStyle = KirbyBridge.nativeGetMarginStyle()
@@ -728,7 +729,7 @@ class QuickMenuDialog(
     }
 
     private fun switchGameplayCarouselPage(step: Int) {
-        gameplayCarouselPage = (gameplayCarouselPage + step + 3) % 3
+        gameplayCarouselPage = (gameplayCarouselPage + step + 4) % 4
         updateGameplayCarouselCard()
     }
 
@@ -776,9 +777,13 @@ class QuickMenuDialog(
                 jumpBufferFrames = nextAssistFramePreset(jumpBufferFrames)
                 KirbyBridge.nativeSetJumpBuffer(jumpBufferFrames)
             }
-            else -> {
+            2 -> {
                 coyoteTimeFrames = nextAssistFramePreset(coyoteTimeFrames)
                 KirbyBridge.nativeSetCoyoteTime(coyoteTimeFrames)
+            }
+            else -> {
+                hoverButtonMode = (hoverButtonMode + 1) % 3
+                KirbyBridge.nativeSetHoverButton(hoverButtonMode)
             }
         }
         updateGameplayCarouselCard()
@@ -788,7 +793,7 @@ class QuickMenuDialog(
         when (gameplayCarouselPage) {
             0 -> {
                 gameplayCarousel.lblSubtitle.text = "No-Slowdown Mode"
-                gameplayCarousel.lblDots.text = "‹ ●○○ ›"
+                gameplayCarousel.lblDots.text = "‹ ●○○○ ›"
                 if (isOverclock) {
                     gameplayCarousel.lblValue.text = "On (60 FPS No-Lag)"
                     gameplayCarousel.lblValue.setTextColor(Color.parseColor("#34D399")) // Emerald
@@ -799,13 +804,31 @@ class QuickMenuDialog(
             }
             1 -> {
                 gameplayCarousel.lblSubtitle.text = "Jump Buffer"
-                gameplayCarousel.lblDots.text = "‹ ○●○ ›"
+                gameplayCarousel.lblDots.text = "‹ ○●○○ ›"
                 applyAssistFrameLabel(gameplayCarousel.lblValue, jumpBufferFrames)
             }
-            else -> {
+            2 -> {
                 gameplayCarousel.lblSubtitle.text = "Coyote Time"
-                gameplayCarousel.lblDots.text = "‹ ○○● ›"
+                gameplayCarousel.lblDots.text = "‹ ○○●○ ›"
                 applyAssistFrameLabel(gameplayCarousel.lblValue, coyoteTimeFrames)
+            }
+            else -> {
+                gameplayCarousel.lblSubtitle.text = "Hover Button"
+                gameplayCarousel.lblDots.text = "‹ ○○○● ›"
+                when (hoverButtonMode) {
+                    1 -> {
+                        gameplayCarousel.lblValue.text = "Jump + Up (Both)"
+                        gameplayCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8")) // Sky
+                    }
+                    2 -> {
+                        gameplayCarousel.lblValue.text = "Jump Only (A)"
+                        gameplayCarousel.lblValue.setTextColor(Color.parseColor("#34D399")) // Emerald
+                    }
+                    else -> {
+                        gameplayCarousel.lblValue.text = "Up Only (Stock NES)"
+                        gameplayCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                    }
+                }
             }
         }
     }
