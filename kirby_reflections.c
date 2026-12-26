@@ -78,12 +78,15 @@ static inline int is_submerged_col(uint8_t col) {
     return (col & 0x80) != 0;
 }
 
-/* Water surfaces are valid only beneath dry open air or thin one-way platforms,
- * never beneath submerged solid ceilings. */
-static inline int is_surface_above_col(uint8_t col) {
+/* Water surfaces are valid beneath dry open air, passable special tiles
+ * (e.g. prop 0x77 -> col 0x30), ladders, and dry/ice one-way thin platforms
+ * (props 0x0E/0x0F and ice equivalents 0x61/0x62), but never beneath
+ * submerged tiles or solid rock/ice ceilings (0x0D/0x60). */
+static inline int is_surface_above_prop(uint8_t prop, uint8_t col) {
     if (col & 0x80) return 0;
-    uint8_t t = col & 0x1F;
-    return (t == 0x00 || t == 0x01);
+    uint8_t t = col & 0x0F;
+    if (t == 0x00 || t == 0x01) return 1;
+    return (prop == 0x0E || prop == 0x0F || prop == 0x61 || prop == 0x62);
 }
 
 static inline int floor_div16(int v) {
@@ -153,14 +156,15 @@ static int is_in_stage(void) {
     return kirby_is_in_active_room();
 }
 
-/* Decodes metatile collision attribute at world pixel (wx, wy), matching func_EF90/func_ECF1. */
-static uint8_t get_terrain_col_at_world(int wx, int wy, uint8_t num_screens,
-                                        uint8_t total_screens, uint8_t bg_mode) {
-    if (wx < 0 || wy < 0) return 0x20;
+/* Returns raw metatile terrain property ($7F00 + meta_id) at world pixel (wx, wy),
+ * matching func_EF90/func_ECF1 (0xFF = dry open air, 0x30 = below-room submerged repeat). */
+static uint8_t get_terrain_prop_at_world(int wx, int wy, uint8_t num_screens,
+                                         uint8_t total_screens, uint8_t bg_mode) {
+    if (wx < 0 || wy < 0) return 0xFF;
 
     int wm_col = wx >> 4;
     int screen_col = wm_col >> 4;
-    if (screen_col < 0 || screen_col >= (int)num_screens) return 0x20;
+    if (screen_col < 0 || screen_col >= (int)num_screens) return 0xFF;
     int sc = wm_col & 15;
 
     int screen_row = wy / 192;
@@ -172,29 +176,28 @@ static uint8_t get_terrain_col_at_world(int wx, int wy, uint8_t num_screens,
         /* Below last screen row ($EFEC..$F021): repeat bottom metatile water flag if bit 7 is set. */
         uint8_t last_row = g_sram[0x67EF - 0x6000];
         int idx_bot = (int)g_sram[(0x676C - 0x6000) + last_row] + screen_col;
-        if (idx_bot < 0 || idx_bot >= (0x68C8 - 0x67F6)) return 0x20;
+        if (idx_bot < 0 || idx_bot >= (0x68C8 - 0x67F6)) return 0xFF;
         uint8_t sid_bot = g_sram[(0x67F6 - 0x6000) + idx_bot];
-        if (sid_bot >= 23) return 0x20;
+        if (sid_bot >= 23) return 0xFF;
         int off_bot = (0x68C8 - 0x6000) + (int)sid_bot * 192 + 11 * 16 + sc;
-        if (off_bot < 0 || off_bot >= (0x7A00 - 0x6000)) return 0x20;
+        if (off_bot < 0 || off_bot >= (0x7A00 - 0x6000)) return 0xFF;
         uint8_t meta_bot = g_sram[off_bot];
         uint8_t prop_bot = g_sram[(0x7F00 - 0x6000) + meta_bot];
         uint8_t col_bot = decode_terrain_col(prop_bot);
-        return (col_bot & 0x80) ? 0xA0 : 0x20;
+        return (col_bot & 0x80) ? 0x30 : 0xFF;
     }
 
     int map_index = base_idx + ((bg_mode >= 2) ? (int)num_screens : 0);
-    if (map_index < 0 || map_index >= (0x68C8 - 0x67F6)) return 0x20;
+    if (map_index < 0 || map_index >= (0x68C8 - 0x67F6)) return 0xFF;
 
     uint8_t sid = g_sram[(0x67F6 - 0x6000) + map_index];
-    if (sid >= 23) return 0x20;
+    if (sid >= 23) return 0xFF;
 
     int sram_off = (0x68C8 - 0x6000) + (int)sid * 192 + mr * 16 + sc;
-    if (sram_off < 0 || sram_off >= (0x7A00 - 0x6000)) return 0x20;
+    if (sram_off < 0 || sram_off >= (0x7A00 - 0x6000)) return 0xFF;
 
     uint8_t meta_id = g_sram[sram_off];
-    uint8_t prop = g_sram[(0x7F00 - 0x6000) + meta_id];
-    return decode_terrain_col(prop);
+    return g_sram[(0x7F00 - 0x6000) + meta_id];
 }
 
 static uint32_t fnv1a_bytes(uint32_t h, const uint8_t *p, int n) {
@@ -471,18 +474,20 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
     for (int lmc = 0; lmc < mc_count; lmc++) {
         int wx_cell = (first_mc + lmc) * 16;
         int prev_wy = (first_mr_world - 1) * 16;
-        uint8_t prev_col = (prev_wy >= 0)
-            ? get_terrain_col_at_world(wx_cell, prev_wy, num_screens, total_screens, bg_mode)
-            : 0x20;
+        uint8_t prev_prop = (prev_wy >= 0)
+            ? get_terrain_prop_at_world(wx_cell, prev_wy, num_screens, total_screens, bg_mode)
+            : 0xFF;
+        uint8_t prev_col = decode_terrain_col(prev_prop);
         int cur_surface_wy = -1;
         uint8_t col_active = 0;
 
         for (int lmr = 0; lmr < mr_count; lmr++) {
             int mr = first_mr_world + lmr;
             int wy_cell = mr * 16;
-            uint8_t col = (wy_cell >= 0)
-                ? get_terrain_col_at_world(wx_cell, wy_cell, num_screens, total_screens, bg_mode)
-                : 0x20;
+            uint8_t prop = (wy_cell >= 0)
+                ? get_terrain_prop_at_world(wx_cell, wy_cell, num_screens, total_screens, bg_mode)
+                : 0xFF;
+            uint8_t col = decode_terrain_col(prop);
 
             int cell_sy0 = wy_cell - world_y;
             int cell_sy1 = cell_sy0 + 15;
@@ -500,7 +505,7 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
 
             if (is_open_water_col(col)) {
                 if (!is_open_water_col(prev_col)) {
-                    cur_surface_wy = is_surface_above_col(prev_col) ? wy_cell : -1;
+                    cur_surface_wy = is_surface_above_prop(prev_prop, prev_col) ? wy_cell : -1;
                 }
                 cell_is_water[lmc][lmr] = 1;
                 cell_surface_wy[lmc][lmr] = cur_surface_wy;
@@ -518,7 +523,8 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
                     }
                 }
             } else {
-                if (!is_submerged_col(prev_col) && is_submerged_col(col) && is_surface_above_col(prev_col)) {
+                if (!is_submerged_col(prev_col) && is_submerged_col(col) &&
+                    is_surface_above_prop(prev_prop, prev_col)) {
                     cur_surface_wy = wy_cell;
                 } else if (!is_submerged_col(col)) {
                     cur_surface_wy = -1;
@@ -526,6 +532,7 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
                 cell_is_water[lmc][lmr] = 0;
                 cell_surface_wy[lmc][lmr] = is_submerged_col(col) ? cur_surface_wy : -1;
             }
+            prev_prop = prop;
             prev_col = col;
         }
         col_has_active[lmc] = col_active;
