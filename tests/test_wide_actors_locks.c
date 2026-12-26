@@ -625,6 +625,129 @@ static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
     printf("PASS: test_attract_demo_suspends_and_resumes_wide_actors\n");
 }
 
+/* Test 11: Warp Star despawn clears wide-view lock so normal backtracking respawns cleanly */
+static void test_warpstar_despawn_clears_lock_for_clean_respawn(void) {
+    reset_env();
+    /* Place Warp Star (entity 4, type 0xF7) at screen 3, col 8, row 6 (wx=904, wy=104) */
+    s_fake_prg[ED_PTR + 0] = 0;
+    s_fake_prg[ED_PTR + 1] = 0;
+    s_fake_prg[ED_PTR + 2] = 0;
+    s_fake_prg[ED_PTR + 3] = 5;
+    s_fake_prg[ED_PTR + 4] = 5;
+    s_fake_prg[ED_PTR + 5] = 5;
+    for (uint8_t i = 0; i < 4; i++) set_entity(i, 0, 0, 0x01);
+    set_entity(4, 8, 6, 0xF7);
+
+    set_cam(560, 0);
+    kirby_wide_actors_on_room_load();
+    kirby_wide_actors_update(1);
+    kirby_wide_actors_stream_wide_edge(1); /* 560 + 248 + 96 = 904 */
+    int ws_slot = find_entity_slot(4);
+    assert(ws_slot >= 0x09 && ws_slot < 0x12);
+
+    /* Simulate Warp Star despawning at cam_x = 552 (dx = 352 >= 256 + 96):
+     * slot becomes inactive ($6128 + slot |= 0x80) while keeping stale $0576 + slot == 4. */
+    set_cam(552, 0);
+    kirby_wide_actors_on_warpstar_despawn((uint8_t)ws_slot);
+    g_sram[(0x6128 + ws_slot) - 0x6000] = 0x80;
+    kirby_wide_actors_update(2);
+
+    /* Player walks right without any projectile stealing ws_slot: Warp Star must respawn cleanly */
+    set_cam(560, 0);
+    kirby_wide_actors_update(3);
+    kirby_wide_actors_stream_wide_edge(1);
+    assert(find_entity_slot(4) >= 0x09);
+    printf("PASS: test_warpstar_despawn_clears_lock_for_clean_respawn\n");
+}
+
+/* Test 12: Stale-slot projectile reuse on Warp Star promotes wide-view lock against 4:3 double-spawn */
+static void test_warpstar_stale_slot_skip_promotes_lock_against_43_double_spawn(void) {
+    reset_env();
+    /* Place Warp Star (entity 4, type 0xF7) at screen 3, col 8, row 6 (wx=904, wy=104) */
+    s_fake_prg[ED_PTR + 0] = 0;
+    s_fake_prg[ED_PTR + 1] = 0;
+    s_fake_prg[ED_PTR + 2] = 0;
+    s_fake_prg[ED_PTR + 3] = 5;
+    s_fake_prg[ED_PTR + 4] = 5;
+    s_fake_prg[ED_PTR + 5] = 5;
+    for (uint8_t i = 0; i < 4; i++) set_entity(i, 0, 0, 0x01);
+    set_entity(4, 8, 6, 0xF7);
+
+    set_cam(560, 0);
+    kirby_wide_actors_on_room_load();
+    kirby_wide_actors_update(1);
+    kirby_wide_actors_stream_wide_edge(1);
+    int ws_slot = find_entity_slot(4);
+    assert(ws_slot >= 0x09);
+
+    /* Despawn at cam_x = 552, leaving stale $0576 + ws_slot == 4 */
+    set_cam(552, 0);
+    kirby_wide_actors_on_warpstar_despawn((uint8_t)ws_slot);
+    g_sram[(0x6128 + ws_slot) - 0x6000] = 0x80;
+    assert(g_ram[0x0576 + ws_slot] == 4);
+
+    /* Shotzo projectile (cls 0x51) reuses ws_slot via $CBA2 without clearing $0576 + ws_slot */
+    g_sram[(0x6128 + ws_slot) - 0x6000] = 0x51;
+    kirby_wide_actors_update(2);
+
+    /* Walk right 8 px to cam_x = 560: wide edge sees active slot with stale e=4 -> skips & promotes lock */
+    set_cam(560, 0);
+    kirby_wide_actors_stream_wide_edge(1);
+    assert(g_sram[(0x6128 + ws_slot) - 0x6000] == 0x51); /* still projectile, Warp Star did not spawn */
+
+    /* Projectile expires well before native 4:3 seam at cam_x = 656 */
+    g_sram[(0x6128 + ws_slot) - 0x6000] = 0x80;
+    set_cam(656, 0);
+    kirby_wide_actors_update(3);
+
+    /* Native 4:3 spawner at cam_x = 656 must STILL be blocked by the promoted wide-view lock */
+    g_ram[0x4B] = 3; g_ram[0x4C] = 0;
+    g_cpu.Y = 4;
+    assert(kirby_wide_actors_allow_native_spawn() == 0);
+
+    /* If player later backtracks past cam_x = 535 (wx=904 > cam_x + 368), lock unlocks again */
+    set_cam(535, 0);
+    kirby_wide_actors_update(4);
+    set_cam(560, 0);
+    kirby_wide_actors_update(5);
+    kirby_wide_actors_stream_wide_edge(1);
+    assert(find_entity_slot(4) >= 0x09);
+    printf("PASS: test_warpstar_stale_slot_skip_promotes_lock_against_43_double_spawn\n");
+}
+
+/* Test 13: Non-Warp-Star items (e.g. 0x36 Maxim Tomato/1-Up) are NOT skip-locked by stale slots */
+static void test_non_warpstar_item_not_skip_locked_by_stale_slot(void) {
+    reset_env();
+    /* Place item (entity 0, type 0x36) at screen 3, col 8, row 6 (wx=904, wy=104) */
+    s_fake_prg[ED_PTR + 0] = 0;
+    s_fake_prg[ED_PTR + 1] = 0;
+    s_fake_prg[ED_PTR + 2] = 0;
+    s_fake_prg[ED_PTR + 3] = 1;
+    s_fake_prg[ED_PTR + 4] = 1;
+    s_fake_prg[ED_PTR + 5] = 1;
+    set_entity(0, 8, 6, 0x36);
+
+    set_cam(560, 0);
+    kirby_wide_actors_on_room_load();
+    kirby_wide_actors_update(1);
+
+    /* Simulate unrelated active projectile in slot 10 carrying stale $0576 + 10 == 0 */
+    g_sram[(0x6128 + 10) - 0x6000] = 0x51;
+    g_ram[0x0576 + 10] = 0;
+
+    /* Wide edge skips entity 0 while stale slot is active, but must NOT promote s_spawned_in_wide_view[0] */
+    kirby_wide_actors_stream_wide_edge(1);
+
+    /* Once the projectile expires before cam_x = 656, native 4:3 spawn must still be allowed */
+    g_sram[(0x6128 + 10) - 0x6000] = 0x80;
+    set_cam(656, 0);
+    kirby_wide_actors_update(2);
+    g_ram[0x4B] = 3; g_ram[0x4C] = 0;
+    g_cpu.Y = 0;
+    assert(kirby_wide_actors_allow_native_spawn() == 1);
+    printf("PASS: test_non_warpstar_item_not_skip_locked_by_stale_slot\n");
+}
+
 int main(void) {
     test_room_init_blanking_preserves_locks();
     test_mid_room_blanking_and_pause_preserve_locks();
@@ -636,6 +759,9 @@ int main(void) {
     test_mid_room_enable_uses_active_only_reseed();
     test_state_blob_serialization();
     test_attract_demo_suspends_and_resumes_wide_actors();
-    printf("All 10 WideActors lock lifecycle tests PASSED.\n");
+    test_warpstar_despawn_clears_lock_for_clean_respawn();
+    test_warpstar_stale_slot_skip_promotes_lock_against_43_double_spawn();
+    test_non_warpstar_item_not_skip_locked_by_stale_slot();
+    printf("All 13 WideActors lock lifecycle tests PASSED.\n");
     return 0;
 }
