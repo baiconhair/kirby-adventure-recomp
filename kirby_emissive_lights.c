@@ -351,24 +351,28 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
         return;
     }
 
-    /* Elemental damage states (bank 0x14 $A1C8 coroutine IP in SRAM $6171/$6183):
+    /* Elemental damage states (bank 0x14 $A1C8 task coroutine in SRAM $6380/$63A0/$63C0
+     * indexed by Kirby's task slot in SRAM $614D):
      * - $A34A..$A429: Kirby on fire (burning hop loop)
      * - $A42A..$A458: Kirby electrocuted (electric shock)
      * Checked before Copy Ability because elemental hits strip Kirby's ability ($05E3=0xFF). */
     if (g_ram[0x05F9] > 0) {
-        uint16_t k_ip = (uint16_t)g_sram[(0x6171 - 0x6000)] |
-                        ((uint16_t)g_sram[(0x6183 - 0x6000)] << 8);
-        if (k_ip >= 0xA34Au && k_ip < 0xA42Au) {
-            int inten = 136 + pulse_tri16(g_frame_count, 12);
-            push_light(lights, count, kx, ky, 26,
-                       0xFF, 0xC4, 0x8C, (uint8_t)inten, 230);
-            return;
-        }
-        if (k_ip >= 0xA42Au && k_ip < 0xA459u) {
-            int inten = 136 + (((g_frame_count & 2u) != 0) ? 14 : -10);
-            push_light(lights, count, kx, ky, 26,
-                       0xBC, 0xEC, 0xFF, (uint8_t)inten, 230);
-            return;
+        uint8_t k_task = g_sram[(0x614C - 0x6000) + EMISSIVE_KIRBY_SLOT];
+        if (k_task < 32u && g_sram[(0x63C0 - 0x6000) + k_task] == 0x14u) {
+            uint16_t k_ip = (uint16_t)g_sram[(0x6380 - 0x6000) + k_task] |
+                            ((uint16_t)g_sram[(0x63A0 - 0x6000) + k_task] << 8);
+            if (k_ip >= 0xA34Au && k_ip < 0xA42Au) {
+                int inten = 136 + pulse_tri16(g_frame_count, 12);
+                push_light(lights, count, kx, ky, 26,
+                           0xFF, 0xC4, 0x8C, (uint8_t)inten, 230);
+                return;
+            }
+            if (k_ip >= 0xA42Au && k_ip < 0xA459u) {
+                int inten = 136 + (((g_frame_count & 2u) != 0) ? 14 : -10);
+                push_light(lights, count, kx, ky, 26,
+                           0xBC, 0xEC, 0xFF, (uint8_t)inten, 230);
+                return;
+            }
         }
     }
 
