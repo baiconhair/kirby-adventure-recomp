@@ -26,11 +26,15 @@
 
 /* Entity class IDs in SRAM $6128 + slot (0x00..0x6F; bit 7 set = inactive).
  * Verified from live gameplay LightDump traces. */
-#define ENT_CLASS_KIRBY_FX      0x02  /* sub0=0x01 frame=0x56/0x57: Spark arcs (frame=0x0A is dust) */
+#define ENT_CLASS_KIRBY_FX      0x02  /* sub0=0x01 frame=0x56/0x57: Spark arcs; frame=0x06/0x07: Fireball trail; frame=0x5A: enemy death pop; sub0=0x00 frame=0x11: Kirby death stars */
 #define ENT_CLASS_KIRBY_PROJ    0x03  /* sub0=0x03 Beam/UFO laser, 0x05 Fire, 0x0A Spit Star, 0x19 UFO charge (0x02 is Air Puff) */
+#define ENT_CLASS_GOAL_FX       0x04  /* sub0=0x04 frame=0x52/0x53: Goal Game launch stars */
 #define ENT_CLASS_ABILITY_STAR  0x05  /* sub0=0x01: Dropped bouncing Ability Star (sub0=0x00 is normal item) */
 #define ENT_CLASS_WARP_STAR     0x06  /* sub0=0x00 frame=0x10/0x12: idle Warp Star; sub0=0x02 frame=0x24: Star Rod piece; sub0=0x07: burst */
-#define ENT_CLASS_BOSS_FX       0x0D  /* sub0=0x0C frame=0x04: boss defeat explosions */
+#define ENT_CLASS_MINI_FX       0x08  /* sub0=0x00/0x01: boss / mini-boss hit & defeat sparks */
+#define ENT_CLASS_BOSS_FX       0x0D  /* sub0=0x0C: boss defeat explosions; sub0=0x0B: Bomber explosions */
+#define ENT_CLASS_SPARKY        0x11  /* Sparky (Spark ability enemy) */
+#define ENT_CLASS_FLAMER        0x17  /* Flamer (Fireball ability enemy) */
 #define ENT_CLASS_COOL_SPOOK    0x37  /* Cool Spook (Light ability enemy) */
 #define ENT_CLASS_KRACKO        0x3D  /* Kracko (sub0=0x7F: lightning beam segments) */
 #define ENT_CLASS_NIGHTMARE_ORB 0x3F  /* Nightmare Orb (s==boss_slot: body; s!=boss_slot: cosmic shots) */
@@ -347,6 +351,27 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
         return;
     }
 
+    /* Elemental damage states (bank 0x14 $A1C8 coroutine IP in SRAM $6171/$6183):
+     * - $A34A..$A429: Kirby on fire (burning hop loop)
+     * - $A42A..$A458: Kirby electrocuted (electric shock)
+     * Checked before Copy Ability because elemental hits strip Kirby's ability ($05E3=0xFF). */
+    if (g_ram[0x05F9] > 0) {
+        uint16_t k_ip = (uint16_t)g_sram[(0x6171 - 0x6000)] |
+                        ((uint16_t)g_sram[(0x6183 - 0x6000)] << 8);
+        if (k_ip >= 0xA34Au && k_ip < 0xA42Au) {
+            int inten = 104 + pulse_tri16(g_frame_count, 10);
+            push_light(lights, count, kx, ky, 24,
+                       0xFF, 0xC4, 0x8C, (uint8_t)inten, 230);
+            return;
+        }
+        if (k_ip >= 0xA42Au && k_ip < 0xA459u) {
+            int inten = 104 + (((g_frame_count & 2u) != 0) ? 10 : -8);
+            push_light(lights, count, kx, ky, 24,
+                       0xBC, 0xEC, 0xFF, (uint8_t)inten, 230);
+            return;
+        }
+    }
+
     uint8_t ability = g_ram[0x05E3];
     if (ability == 0xFF) return; /* Normal Kirby has no passive aura */
 
@@ -479,18 +504,44 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                                0xC4, 0xF2, 0xFF, 108, 185);
                 }
             } else if (cls == ENT_CLASS_KIRBY_FX) {
-                /* Spark electric arcs (frame 0x56/0x57) or Fireball dash trail (frame 0x06) */
+                /* Spark electric arcs (frame 0x56/0x57), Fireball dash trail (frame 0x06/0x07),
+                 * enemy defeat star pop (frame 0x5A), or Kirby death burst stars (sub0=0x00 frame=0x11). */
                 if (sub0 == 0x01 && (frame == 0x56 || frame == 0x57)) {
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
                                0xBC, 0xEC, 0xFF, 92, 175);
-                } else if (sub0 == 0x01 && frame == 0x06 && kirby_ab == ABILITY_FIREBALL) {
+                } else if (sub0 == 0x01 && (frame == 0x06 || frame == 0x07) && kirby_ab == ABILITY_FIREBALL) {
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
                                0xFF, 0xC4, 0x90, 92, 175);
+                } else if (frame == 0x5A) {
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                               0xFF, 0xF0, 0xB4, 96, 175);
+                } else if (sub0 == 0x00 && frame == 0x11) {
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
+                               0xFF, 0xEE, 0xB4, 88, 160);
+                }
+            } else if (cls == ENT_CLASS_GOAL_FX) {
+                if (sub0 == 0x04 && (frame == 0x52 || frame == 0x53)) {
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                               0xFF, 0xF0, 0xB8, 96, 170);
                 }
             }
         } else {
             /* World / item / enemy projectile slots (9..17). */
             switch (cls) {
+                case ENT_CLASS_KIRBY_FX:
+                    if (sub0 == 0x00 && frame == 0x11) {
+                        /* Kirby death 8-star burst (spawns across slots 2..17) */
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
+                                   0xFF, 0xEE, 0xB4, 88, 160);
+                    }
+                    break;
+                case ENT_CLASS_GOAL_FX:
+                    if (sub0 == 0x04 && (frame == 0x52 || frame == 0x53)) {
+                        /* Goal Game launch stars */
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xF0, 0xB8, 96, 170);
+                    }
+                    break;
                 case ENT_CLASS_ABILITY_STAR:
                     if (sub0 == 0x01) {
                         /* Dropped bouncing Ability Star */
@@ -510,11 +561,71 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                                    0xFF, 0xF0, 0xB8, (uint8_t)inten, 195);
                     }
                     break;
+                case ENT_CLASS_MINI_FX:
+                    if (sub0 <= 0x01) {
+                        /* Boss / mini-boss hit & defeat sparks */
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
+                                   0xFF, 0xE4, 0xA8, 88, 160);
+                    }
+                    break;
                 case ENT_CLASS_BOSS_FX:
-                    if (sub0 == 0x0C) {
-                        /* Boss defeat explosion bursts */
+                    if (sub0 == 0x0C || sub0 == 0x0B) {
+                        /* Boss defeat (0x0C) & Bomber (0x0B) explosion bursts */
                         push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
                                    0xFF, 0xDC, 0xA4, 96, 165);
+                    }
+                    break;
+                case ENT_CLASS_SPARKY:
+                    if (sub0 > 0) {
+                        /* Sparky: subtle passive electric glow, boosted while its 0x52 sparks are active nearby */
+                        int16_t sx = slot_world_x(s), sy = slot_world_y(s);
+                        int attacking = 0;
+                        for (int k = 9; k < EMISSIVE_TOTAL_SLOTS; k++) {
+                            if (k != s && slot_is_visible(k) &&
+                                g_sram[(0x6128 - 0x6000) + k] == ENT_CLASS_ENEMY_SPARK) {
+                                int dx = (int)slot_world_x(k) - (int)sx;
+                                int dy = (int)slot_world_y(k) - (int)sy;
+                                if (dx >= -40 && dx <= 40 && dy >= -40 && dy <= 40) {
+                                    attacking = 1;
+                                    break;
+                                }
+                            }
+                        }
+                        if (attacking) {
+                            int inten = 96 + (((g_frame_count & 2u) != 0) ? 10 : -8);
+                            push_light(lights, count, sx, sy, 22,
+                                       0xBC, 0xEC, 0xFF, (uint8_t)inten, 145);
+                        } else {
+                            push_light(lights, count, sx, sy, 14,
+                                       0xBC, 0xEC, 0xFF, 38, 110);
+                        }
+                    }
+                    break;
+                case ENT_CLASS_FLAMER:
+                    if (sub0 > 0) {
+                        /* Flamer: subtle passive ember glow, boosted while its 0x54/0x0C fire dash trail is active nearby */
+                        int16_t fx = slot_world_x(s), fy = slot_world_y(s);
+                        int attacking = 0;
+                        for (int k = 9; k < EMISSIVE_TOTAL_SLOTS; k++) {
+                            if (k != s && slot_is_visible(k) &&
+                                g_sram[(0x6128 - 0x6000) + k] == ENT_CLASS_ENEMY_FIREB &&
+                                g_sram[(0x61CA - 0x6000) + k] == 0x0C) {
+                                int dx = (int)slot_world_x(k) - (int)fx;
+                                int dy = (int)slot_world_y(k) - (int)fy;
+                                if (dx >= -48 && dx <= 48 && dy >= -32 && dy <= 32) {
+                                    attacking = 1;
+                                    break;
+                                }
+                            }
+                        }
+                        if (attacking) {
+                            int inten = 96 + pulse_tri16(g_frame_count + (uint64_t)s * 3u, 8);
+                            push_light(lights, count, fx, fy, 22,
+                                       0xFF, 0xC4, 0x90, (uint8_t)inten, 145);
+                        } else {
+                            push_light(lights, count, fx, fy, 14,
+                                       0xFF, 0xCC, 0x94, 38, 110);
+                        }
                     }
                     break;
                 case ENT_CLASS_COOL_SPOOK:
@@ -651,26 +762,113 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                     break;
                 case ENT_CLASS_ENEMY_SPARK:
                     if (sub0 == 0x02) {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 14,
-                                   0xBC, 0xEC, 0xFF, 72, 120);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xBC, 0xEC, 0xFF, 94, 135);
                     }
                     break;
                 case ENT_CLASS_ENEMY_FIRE:
                     if (sub0 == 0x02) {
                         push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xFF, 0xD0, 0x98, 78, 125);
+                                   0xFF, 0xD0, 0x98, 82, 125);
                     }
                     break;
                 case ENT_CLASS_ENEMY_FIREB:
                     if (sub0 == 0x00) {
+                        /* Hot Head launched fireball */
                         push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xFF, 0xD0, 0x98, 78, 125);
+                                   0xFF, 0xD0, 0x98, 82, 125);
+                    } else if (sub0 == 0x0C) {
+                        /* Flamer fiery dash trail */
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xC8, 0x90, 92, 135);
                     }
                     break;
                 default:
                     break;
             }
         }
+    }
+}
+
+#define EMISSIVE_MAX_GOAL_DOORS 4
+
+typedef struct {
+    int16_t wx;
+    int16_t wy;
+} GoalDoorPos;
+
+static uint16_t    s_goal_cache_room_id = 0xFFFF;
+static uint8_t     s_goal_cache_bg_mode = 0xFF;
+static uint8_t     s_goal_cache_ns = 0;
+static uint8_t     s_goal_cache_ts = 0;
+static uint32_t    s_goal_cache_sig = 0;
+static int         s_goal_cache_count = 0;
+static GoalDoorPos s_goal_cache_pos[EMISSIVE_MAX_GOAL_DOORS];
+
+/* Scans room metatiles once per room load for Stage Exit Goal Doors:
+ * verified on live savestates (slot05 vs slot06/slot08) to be uniquely marked
+ * by prop=0x21 (col=0x0C) directly below prop=0x28, with the spinning star
+ * OAM centered 36 px above the prop=0x21 metatile center. */
+static void collect_goal_door_lights(EmissiveLight *lights, int *count) {
+    uint16_t room_id = kirby_current_room_id();
+    uint8_t  bg_mode = g_ram[0x051E];
+    uint8_t  num_screens = g_sram[0x67EE - 0x6000];
+    uint8_t  total_screens = g_sram[0x67ED - 0x6000];
+    if (num_screens == 0) return;
+
+    uint32_t sig = 2166136261u;
+    const uint8_t *map_ptr = &g_sram[0x67F6 - 0x6000];
+    for (int i = 0; i < 64; i++) {
+        sig ^= map_ptr[i];
+        sig *= 16777619u;
+    }
+
+    if (room_id != s_goal_cache_room_id || bg_mode != s_goal_cache_bg_mode ||
+        num_screens != s_goal_cache_ns || total_screens != s_goal_cache_ts ||
+        sig != s_goal_cache_sig) {
+        s_goal_cache_room_id = room_id;
+        s_goal_cache_bg_mode = bg_mode;
+        s_goal_cache_ns = num_screens;
+        s_goal_cache_ts = total_screens;
+        s_goal_cache_sig = sig;
+        s_goal_cache_count = 0;
+
+        int map_len = (total_screens > 0) ? (int)total_screens : (int)num_screens;
+        int start_idx = (bg_mode >= 2) ? (int)num_screens : 0;
+        int end_idx = start_idx + map_len;
+        if (end_idx > (0x68C8 - 0x67F6)) end_idx = (0x68C8 - 0x67F6);
+
+        const uint8_t *prop_tbl = &g_sram[0x7F00 - 0x6000];
+        for (int idx = start_idx; idx < end_idx && s_goal_cache_count < EMISSIVE_MAX_GOAL_DOORS; idx++) {
+            uint8_t sid = map_ptr[idx];
+            if (sid >= 23) continue;
+            int rel = idx - start_idx;
+            int sr = rel / (int)num_screens;
+            int sc_idx = rel % (int)num_screens;
+            const uint8_t *scr = &g_sram[(0x68C8 - 0x6000) + (int)sid * 192];
+
+            for (int mr = 1; mr < 12 && s_goal_cache_count < EMISSIVE_MAX_GOAL_DOORS; mr++) {
+                const uint8_t *row_cur = scr + mr * 16;
+                const uint8_t *row_up  = scr + (mr - 1) * 16;
+                for (int mc = 0; mc < 16; mc++) {
+                    if (prop_tbl[row_cur[mc]] == 0x21 && prop_tbl[row_up[mc]] == 0x28) {
+                        int wx = (sc_idx * 16 + mc) * 16 + 8;
+                        int wy = (sr * 12 + mr) * 16 - 28; /* 36 px above metatile center = spinning star */
+                        s_goal_cache_pos[s_goal_cache_count].wx = (int16_t)wx;
+                        s_goal_cache_pos[s_goal_cache_count].wy = (int16_t)wy;
+                        s_goal_cache_count++;
+                        if (s_goal_cache_count >= EMISSIVE_MAX_GOAL_DOORS) break;
+                    }
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < s_goal_cache_count; i++) {
+        int inten = 88 + pulse_tri16(g_frame_count + (uint64_t)i * 5u, 10);
+        push_light(lights, count,
+                   s_goal_cache_pos[i].wx, s_goal_cache_pos[i].wy,
+                   24, 0xFF, 0xF0, 0xB8, (uint8_t)inten, 155);
     }
 }
 
@@ -711,6 +909,7 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
     int num_lights = 0;
     collect_kirby_light(lights, &num_lights);
     collect_entity_lights(lights, &num_lights);
+    collect_goal_door_lights(lights, &num_lights);
     if (num_lights == 0) return;
 
     /* Palette-based ambient modulation + Torch mode detection for unlit dark rooms. */
