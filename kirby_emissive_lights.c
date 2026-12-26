@@ -268,11 +268,11 @@ static int compute_env_scale(int *out_dark_room) {
     int scene_luma = (int)((bg0_luma * 5u + avg_fg_luma * 3u) >> 3);
 
     if (scene_luma <= 48)  return 256; /* 100% in caves / night / dark boss arenas */
-    if (scene_luma >= 150) return 96;  /* ~37% in bright daytime stages */
+    if (scene_luma >= 150) return 120; /* ~47% in bright daytime stages */
 
-    /* Linear interpolation from 256 at luma=48 down to 96 at luma=150. */
+    /* Linear interpolation from 256 at luma=48 down to 120 at luma=150. */
     int t = scene_luma - 48; /* 0..102 */
-    return 256 - ((t * 160) / 102);
+    return 256 - ((t * 136) / 102);
 }
 
 static inline int slot_is_visible(int slot) {
@@ -343,9 +343,9 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
             { 0xFF, 0xD8, 0xA8 }  /* warm peach */
         };
         int ci = (int)((g_frame_count >> 2) & 3u);
-        int inten = 112 + pulse_tri16(g_frame_count, 10);
+        int inten = 152 + pulse_tri16(g_frame_count, 14);
         if (inten > 255) inten = 255;
-        push_light(lights, count, kx, ky, 26,
+        push_light(lights, count, kx, ky, 30,
                    k_candy_rgb[ci][0], k_candy_rgb[ci][1], k_candy_rgb[ci][2],
                    (uint8_t)inten, 250);
         return;
@@ -359,14 +359,14 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
         uint16_t k_ip = (uint16_t)g_sram[(0x6171 - 0x6000)] |
                         ((uint16_t)g_sram[(0x6183 - 0x6000)] << 8);
         if (k_ip >= 0xA34Au && k_ip < 0xA42Au) {
-            int inten = 104 + pulse_tri16(g_frame_count, 10);
-            push_light(lights, count, kx, ky, 24,
+            int inten = 136 + pulse_tri16(g_frame_count, 12);
+            push_light(lights, count, kx, ky, 26,
                        0xFF, 0xC4, 0x8C, (uint8_t)inten, 230);
             return;
         }
         if (k_ip >= 0xA42Au && k_ip < 0xA459u) {
-            int inten = 104 + (((g_frame_count & 2u) != 0) ? 10 : -8);
-            push_light(lights, count, kx, ky, 24,
+            int inten = 136 + (((g_frame_count & 2u) != 0) ? 14 : -10);
+            push_light(lights, count, kx, ky, 26,
                        0xBC, 0xEC, 0xFF, (uint8_t)inten, 230);
             return;
         }
@@ -379,8 +379,8 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
     int underwater = (g_ram[0x05F7] != 0);
 
     /* NES-harmonic desaturated tints: brighten terrain naturally without neon cast.
-     * Passive aura is intentionally subtle (small radius, low intensity);
-     * attacks expand and brighten smoothly. */
+     * Passive aura is subtle but perceptible even in daytime stages;
+     * attacks expand and brighten prominently. */
     uint8_t r = 0, g = 0, b = 0;
     uint8_t rad = 0;
     int inten = 0;
@@ -389,49 +389,49 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
         case ABILITY_FIRE:
             if (underwater) return;
             r = 0xFF; g = 0xD4; b = 0x9C;
-            rad   = is_attack ? 26 : 15;
-            inten = is_attack ? (100 + pulse_tri16(g_frame_count, 8)) : 36;
+            rad   = is_attack ? 28 : 19;
+            inten = is_attack ? (136 + pulse_tri16(g_frame_count, 10)) : 58;
             break;
         case ABILITY_FIREBALL:
             if (underwater) return;
             r = 0xFF; g = 0xC4; b = 0x90;
-            rad   = is_attack ? 28 : 15;
-            inten = is_attack ? (108 + pulse_tri16(g_frame_count, 10)) : 36;
+            rad   = is_attack ? 30 : 19;
+            inten = is_attack ? (148 + pulse_tri16(g_frame_count, 12)) : 58;
             break;
         case ABILITY_SPARK:
             r = 0xBC; g = 0xEC; b = 0xFF;
-            rad   = is_attack ? 28 : 15;
-            inten = is_attack ? (104 + (((g_frame_count & 2u) != 0) ? 10 : -8)) : 34;
+            rad   = is_attack ? 30 : 19;
+            inten = is_attack ? (144 + (((g_frame_count & 2u) != 0) ? 14 : -10)) : 56;
             break;
         case ABILITY_BEAM:
             r = 0xFF; g = 0xF0; b = 0xB8;
-            rad   = is_attack ? 24 : 14;
-            inten = is_attack ? 96 : 30;
+            rad   = is_attack ? 26 : 18;
+            inten = is_attack ? 126 : 52;
             break;
         case ABILITY_LASER:
             r = 0xC8; g = 0xF0; b = 0xFF;
-            rad   = is_attack ? 22 : 14;
-            inten = is_attack ? 92 : 30;
+            rad   = is_attack ? 24 : 18;
+            inten = is_attack ? 122 : 52;
             break;
         case ABILITY_LIGHT:
             r = 0xFF; g = 0xF8; b = 0xDC;
-            rad   = is_attack ? 32 : 17;
-            inten = is_attack ? 124 : 42;
+            rad   = is_attack ? 36 : 21;
+            inten = is_attack ? 172 : 68;
             break;
         case ABILITY_CRASH:
             r = 0xFF; g = 0xDC; b = 0xA8;
-            rad   = is_attack ? 36 : 15;
-            inten = is_attack ? 136 : 36;
+            rad   = is_attack ? 40 : 19;
+            inten = is_attack ? 188 : 58;
             break;
         case ABILITY_UFO:
             r = 0xC4; g = 0xF2; b = 0xFF;
-            rad   = is_attack ? 26 : 17;
-            inten = is_attack ? 104 : 42;
+            rad   = is_attack ? 28 : 21;
+            inten = is_attack ? 140 : 66;
             break;
         case ABILITY_STAR_ROD:
             r = 0xFF; g = 0xF2; b = 0xBC;
-            rad   = is_attack ? 30 : 18;
-            inten = is_attack ? (116 + pulse_tri16(g_frame_count, 8)) : 46;
+            rad   = is_attack ? 32 : 22;
+            inten = is_attack ? (156 + pulse_tri16(g_frame_count, 10)) : 72;
             break;
         default:
             return;
@@ -478,51 +478,51 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                      * excludes sub0=0x02 Air Puff and frame=0x2F Freeze ice block). */
                     int is_rod = (kirby_ab == ABILITY_STAR_ROD);
                     push_light(lights, count, slot_world_x(s), slot_world_y(s),
-                               is_rod ? 22 : 20,
+                               is_rod ? 24 : 22,
                                0xFF, is_rod ? 0xF2 : 0xEE, is_rod ? 0xBC : 0xB4,
-                               is_rod ? 104 : 94, is_rod ? 185 : 175);
+                               is_rod ? 132 : 114, is_rod ? 185 : 175);
                 } else if (sub0 == 0x01 && frame >= 0x10 && frame <= 0x13 && kirby_ab == ABILITY_STAR_ROD) {
                     /* Star Rod flight-mode star shot (Nightmare Orb shooter battle) */
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
-                               0xFF, 0xF2, 0xBC, 102, 185);
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
+                               0xFF, 0xF2, 0xBC, 128, 185);
                 } else if (sub0 == 0x05) {
                     /* Fire breath flames */
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                               0xFF, 0xD0, 0x98, 96, 180);
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                               0xFF, 0xD0, 0x98, 120, 180);
                 } else if (sub0 == 0x03) {
                     /* Beam whip segments (frame 0x2D/0x2E) or UFO/Laser shot (frame 0x20..0x29/0x2C) */
                     if (kirby_ab == ABILITY_UFO || kirby_ab == ABILITY_LASER) {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                                   0xC4, 0xF2, 0xFF, 96, 175);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                                   0xC4, 0xF2, 0xFF, 118, 175);
                     } else {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xFF, 0xF0, 0xB8, 86, 170);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xF0, 0xB8, 104, 170);
                     }
                 } else if (sub0 == 0x19) {
                     /* UFO charged shot */
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
-                               0xC4, 0xF2, 0xFF, 108, 185);
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
+                               0xC4, 0xF2, 0xFF, 144, 185);
                 }
             } else if (cls == ENT_CLASS_KIRBY_FX) {
                 /* Spark electric arcs (frame 0x56/0x57), Fireball dash trail (frame 0x06/0x07),
                  * enemy defeat star pop (frame 0x5A), or Kirby death burst stars (sub0=0x00 frame=0x11). */
                 if (sub0 == 0x01 && (frame == 0x56 || frame == 0x57)) {
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                               0xBC, 0xEC, 0xFF, 92, 175);
-                } else if (sub0 == 0x01 && (frame == 0x06 || frame == 0x07) && kirby_ab == ABILITY_FIREBALL) {
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                               0xFF, 0xC4, 0x90, 92, 175);
-                } else if (frame == 0x5A) {
                     push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                               0xFF, 0xF0, 0xB4, 96, 175);
+                               0xBC, 0xEC, 0xFF, 112, 175);
+                } else if (sub0 == 0x01 && (frame == 0x06 || frame == 0x07) && kirby_ab == ABILITY_FIREBALL) {
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                               0xFF, 0xC4, 0x90, 112, 175);
+                } else if (frame == 0x5A) {
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                               0xFF, 0xF0, 0xB4, 112, 175);
                 } else if (sub0 == 0x00 && frame == 0x11) {
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                               0xFF, 0xEE, 0xB4, 88, 160);
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                               0xFF, 0xEE, 0xB4, 104, 160);
                 }
             } else if (cls == ENT_CLASS_GOAL_FX) {
                 if (sub0 == 0x04 && (frame == 0x52 || frame == 0x53)) {
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                               0xFF, 0xF0, 0xB8, 96, 170);
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                               0xFF, 0xF0, 0xB8, 112, 170);
                 }
             }
         } else {
@@ -531,22 +531,22 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                 case ENT_CLASS_KIRBY_FX:
                     if (sub0 == 0x00 && frame == 0x11) {
                         /* Kirby death 8-star burst (spawns across slots 2..17) */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xFF, 0xEE, 0xB4, 88, 160);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xEE, 0xB4, 104, 160);
                     }
                     break;
                 case ENT_CLASS_GOAL_FX:
                     if (sub0 == 0x04 && (frame == 0x52 || frame == 0x53)) {
                         /* Goal Game launch stars */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                                   0xFF, 0xF0, 0xB8, 96, 170);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                                   0xFF, 0xF0, 0xB8, 112, 170);
                     }
                     break;
                 case ENT_CLASS_ABILITY_STAR:
                     if (sub0 == 0x01) {
                         /* Dropped bouncing Ability Star */
-                        int inten = 92 + pulse_tri16(g_frame_count + (uint64_t)s * 3u, 8);
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                        int inten = 112 + pulse_tri16(g_frame_count + (uint64_t)s * 3u, 10);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
                                    0xFF, 0xEE, 0xB4, (uint8_t)inten, 180);
                     }
                     break;
@@ -555,24 +555,24 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                         (sub0 == 0x02 && frame >= 0x20 && frame <= 0x2F) ||
                         sub0 == 0x07) {
                         /* Idle/Fountain Warp Star, Star Rod victory piece, or Warp Star takeoff burst stars */
-                        int inten = 104 + pulse_tri16(g_frame_count, 10);
+                        int inten = 136 + pulse_tri16(g_frame_count, 12);
                         push_light(lights, count, slot_world_x(s), slot_world_y(s),
-                                   (sub0 == 0x07) ? 16 : 26,
+                                   (sub0 == 0x07) ? 18 : 30,
                                    0xFF, 0xF0, 0xB8, (uint8_t)inten, 195);
                     }
                     break;
                 case ENT_CLASS_MINI_FX:
                     if (sub0 <= 0x01) {
                         /* Boss / mini-boss hit & defeat sparks */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xFF, 0xE4, 0xA8, 88, 160);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xE4, 0xA8, 104, 160);
                     }
                     break;
                 case ENT_CLASS_BOSS_FX:
                     if (sub0 == 0x0C || sub0 == 0x0B) {
                         /* Boss defeat (0x0C) & Bomber (0x0B) explosion bursts */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
-                                   0xFF, 0xDC, 0xA4, 96, 165);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
+                                   0xFF, 0xDC, 0xA4, 128, 165);
                     }
                     break;
                 case ENT_CLASS_SPARKY:
@@ -592,12 +592,12 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                             }
                         }
                         if (attacking) {
-                            int inten = 96 + (((g_frame_count & 2u) != 0) ? 10 : -8);
-                            push_light(lights, count, sx, sy, 22,
+                            int inten = 120 + (((g_frame_count & 2u) != 0) ? 12 : -8);
+                            push_light(lights, count, sx, sy, 24,
                                        0xBC, 0xEC, 0xFF, (uint8_t)inten, 145);
                         } else {
-                            push_light(lights, count, sx, sy, 14,
-                                       0xBC, 0xEC, 0xFF, 38, 110);
+                            push_light(lights, count, sx, sy, 18,
+                                       0xBC, 0xEC, 0xFF, 56, 110);
                         }
                     }
                     break;
@@ -619,28 +619,28 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                             }
                         }
                         if (attacking) {
-                            int inten = 96 + pulse_tri16(g_frame_count + (uint64_t)s * 3u, 8);
-                            push_light(lights, count, fx, fy, 22,
+                            int inten = 120 + pulse_tri16(g_frame_count + (uint64_t)s * 3u, 10);
+                            push_light(lights, count, fx, fy, 24,
                                        0xFF, 0xC4, 0x90, (uint8_t)inten, 145);
                         } else {
-                            push_light(lights, count, fx, fy, 14,
-                                       0xFF, 0xCC, 0x94, 38, 110);
+                            push_light(lights, count, fx, fy, 18,
+                                       0xFF, 0xCC, 0x94, 56, 110);
                         }
                     }
                     break;
                 case ENT_CLASS_COOL_SPOOK:
                     if (sub0 > 0) {
                         /* Cool Spook (Light enemy): casts warm lantern glow (and torchlight in dark rooms) */
-                        int inten = 74 + pulse_tri16(g_frame_count + (uint64_t)s * 5u, 8);
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
+                        int inten = 96 + pulse_tri16(g_frame_count + (uint64_t)s * 5u, 10);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 24,
                                    0xFF, 0xF8, 0xDC, (uint8_t)inten, 165);
                     }
                     break;
                 case ENT_CLASS_KRACKO:
                     if (sub0 == 0x7F) {
                         /* Kracko lightning beam segments sweeping below the boss */
-                        int inten = 104 + (((g_frame_count & 2u) != 0) ? 10 : -8);
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
+                        int inten = 140 + (((g_frame_count & 2u) != 0) ? 14 : -10);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
                                    0xBC, 0xEC, 0xFF, (uint8_t)inten, 185);
                     }
                     break;
@@ -648,23 +648,23 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                     /* Nightmare Orb body (s == boss_slot) & cosmic star/vortex projectiles (s != boss_slot) */
                     if (s == boss_slot) {
                         if (sub0 > 0) {
-                            int inten = 96 + pulse_tri16(g_frame_count, 10);
-                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 30,
+                            int inten = 132 + pulse_tri16(g_frame_count, 12);
+                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 34,
                                        0xD8, 0xB8, 0xFF, (uint8_t)inten, 190);
                         }
                     } else if (sub0 >= 0x02) {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
-                                   0xD0, 0xB8, 0xFF, 96, 175);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
+                                   0xD0, 0xB8, 0xFF, 116, 175);
                     } else if (sub0 == 0x01 || frame <= 0x06) {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xFF, 0xE8, 0xB0, 84, 160);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xE8, 0xB0, 100, 160);
                     }
                     break;
                 case ENT_CLASS_NIGHTMARE_WIZ:
                     if (sub0 > 0) {
-                        /* Nightmare Wizard body: subtle eerie lavender glow */
-                        int inten = 72 + pulse_tri16(g_frame_count, 8);
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
+                        /* Nightmare Wizard body: eerie lavender glow */
+                        int inten = 96 + pulse_tri16(g_frame_count, 10);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 30,
                                    0xC8, 0xB4, 0xFF, (uint8_t)inten, 170);
                     }
                     break;
@@ -672,36 +672,36 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                     if (sub0 > 0 || (frame >= 0x1E && frame <= 0x21)) {
                         /* Nightmare Wizard star volleys (sub0=0x05..0x00) & floor burst stars (sub0=0x09) */
                         if (sub0 == 0x09) {
-                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                                       0xFF, 0xDC, 0xB0, 92, 165);
+                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                                       0xFF, 0xDC, 0xB0, 112, 165);
                         } else {
-                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                       0xD8, 0xC4, 0xFF, 86, 160);
+                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                       0xD8, 0xC4, 0xFF, 104, 160);
                         }
                     }
                     break;
                 case ENT_CLASS_NM_SPIRAL:
                     /* Nightmare Wizard spiral/vortex wave */
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
-                               0xC8, 0xD8, 0xFF, 98, 175);
+                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
+                               0xC8, 0xD8, 0xFF, 124, 175);
                     break;
                 case ENT_CLASS_NM_VORTEX:
                     if (sub0 > 0) {
                         /* Nightmare Wizard swooping/exposed vortex core */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 28,
-                                   0xD4, 0xB8, 0xFF, 104, 185);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 32,
+                                   0xD4, 0xB8, 0xFF, 136, 185);
                     }
                     break;
                 case ENT_CLASS_SHINE_BRIGHT:
                     if (sub0 > 0) {
                         /* Mr. Bright (Sun: frame >= 0x20) & Mr. Shine (Moon: frame < 0x20) */
                         int is_sun = (frame >= 0x20);
-                        int inten = (is_sun ? 92 : 76) + pulse_tri16(g_frame_count + (uint64_t)s * 4u, 8);
+                        int inten = (is_sun ? 132 : 104) + pulse_tri16(g_frame_count + (uint64_t)s * 4u, 10);
                         if (is_sun) {
-                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 28,
+                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 32,
                                        0xFF, 0xE0, 0x98, (uint8_t)inten, 185);
                         } else {
-                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 24,
+                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 28,
                                        0xB8, 0xE0, 0xFF, (uint8_t)inten, 180);
                         }
                     }
@@ -710,77 +710,77 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                     /* Mr. Shine & Mr. Bright projectiles */
                     if (sub0 == 0x01 && frame == 0x5D) {
                         /* Sunbeam descending */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
-                                   0xFF, 0xE8, 0xA0, 104, 175);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 24,
+                                   0xFF, 0xE8, 0xA0, 136, 175);
                     } else if (sub0 == 0x05 && frame == 0x5E) {
                         /* Sunbeam floor flame impact */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
-                                   0xFF, 0xC8, 0x88, 104, 175);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
+                                   0xFF, 0xC8, 0x88, 136, 175);
                     } else if (sub0 == 0x02 && frame == 0x55) {
                         /* Mr. Bright fireball shot */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                                   0xFF, 0xCC, 0x8C, 92, 160);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                                   0xFF, 0xCC, 0x8C, 114, 160);
                     } else if (sub0 == 0x02 && frame == 0x57) {
                         /* Mr. Shine lunar crescent cutter */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                                   0xC0, 0xE8, 0xFF, 90, 160);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                                   0xC0, 0xE8, 0xFF, 110, 160);
                     } else if (sub0 == 0x02 && frame == 0x5F) {
                         /* Falling moon stars */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xC8, 0xE8, 0xFF, 84, 155);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xC8, 0xE8, 0xFF, 100, 155);
                     } else if ((sub0 == 0x02 || sub0 == 0x00) && frame <= 0x02) {
                         /* Ground impact stars */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 14,
-                                   0xFF, 0xEC, 0xB0, 76, 145);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xEC, 0xB0, 96, 145);
                     }
                     break;
                 case ENT_CLASS_HMOLE_MISSILE:
                     if (sub0 == 0x02) {
                         /* Heavy Mole missile rocket exhaust */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 15,
-                                   0xFF, 0xCC, 0x8C, 72, 130);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xCC, 0x8C, 92, 130);
                     }
                     break;
                 case ENT_CLASS_DEDEDE_STARS:
                     if (sub0 == 0x09 || (sub0 <= 0x01 && frame <= 0x02)) {
                         /* King Dedede hammer/landing impact stars */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 14,
-                                   0xFF, 0xEC, 0xB0, 76, 145);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xEC, 0xB0, 96, 145);
                     }
                     break;
                 case ENT_CLASS_ENEMY_BEAM:
                     if (sub0 == 0x01) {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 14,
-                                   0xFF, 0xEE, 0xB4, 72, 120);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 17,
+                                   0xFF, 0xEE, 0xB4, 88, 120);
                     }
                     break;
                 case ENT_CLASS_ENEMY_LASER:
                     if (sub0 == 0x01) {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xC4, 0xF2, 0xFF, 80, 125);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 19,
+                                   0xC4, 0xF2, 0xFF, 100, 125);
                     }
                     break;
                 case ENT_CLASS_ENEMY_SPARK:
                     if (sub0 == 0x02) {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                                   0xBC, 0xEC, 0xFF, 94, 135);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                                   0xBC, 0xEC, 0xFF, 116, 135);
                     }
                     break;
                 case ENT_CLASS_ENEMY_FIRE:
                     if (sub0 == 0x02) {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xFF, 0xD0, 0x98, 82, 125);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xD0, 0x98, 100, 125);
                     }
                     break;
                 case ENT_CLASS_ENEMY_FIREB:
                     if (sub0 == 0x00) {
                         /* Hot Head launched fireball */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 16,
-                                   0xFF, 0xD0, 0x98, 82, 125);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
+                                   0xFF, 0xD0, 0x98, 100, 125);
                     } else if (sub0 == 0x0C) {
                         /* Flamer fiery dash trail */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                                   0xFF, 0xC8, 0x90, 92, 135);
+                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
+                                   0xFF, 0xC8, 0x90, 114, 135);
                     }
                     break;
                 default:
@@ -865,10 +865,10 @@ static void collect_goal_door_lights(EmissiveLight *lights, int *count) {
     }
 
     for (int i = 0; i < s_goal_cache_count; i++) {
-        int inten = 88 + pulse_tri16(g_frame_count + (uint64_t)i * 5u, 10);
+        int inten = 112 + pulse_tri16(g_frame_count + (uint64_t)i * 5u, 12);
         push_light(lights, count,
                    s_goal_cache_pos[i].wx, s_goal_cache_pos[i].wy,
-                   24, 0xFF, 0xF0, 0xB8, (uint8_t)inten, 155);
+                   28, 0xFF, 0xF0, 0xB8, (uint8_t)inten, 155);
     }
 }
 
@@ -983,15 +983,15 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
         int rad = (int)lt->radius;
         if (dark_room) {
             /* Torch mode: reveal nearby dark-room terrain silhouettes (~40% passive,
-             * ~60% during attacks/projectiles) while keeping the rest of the room
+             * ~65% during attacks/projectiles) while keeping the rest of the room
              * pitch-dark so Light remains rewarding. */
-            if (eff_intensity < 64) {
+            if (eff_intensity < 80) {
                 /* Passive luminous ability lantern glow */
-                eff_intensity = 76 + (eff_intensity >> 1); /* ~92..106 */
+                eff_intensity = 76 + (eff_intensity >> 1); /* ~102..112 */
             } else {
                 /* Active attack / projectile flare */
-                eff_intensity = 104 + (eff_intensity >> 1); /* ~136..170 */
-                if (eff_intensity > 172) eff_intensity = 172;
+                eff_intensity = 104 + (eff_intensity >> 1); /* ~148..184 */
+                if (eff_intensity > 184) eff_intensity = 184;
             }
             if (rad < 28) rad = 28;
             else if (rad + 6 <= EMISSIVE_MAX_RADIUS) rad += 6;
@@ -1033,7 +1033,7 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
             band_lg[b] = (uint32_t)((lg_base * w) >> 8);
             band_lb[b] = (uint32_t)((lb_base * w) >> 8);
             if (black_sky) {
-                int sw = (w * 88) >> 8;
+                int sw = (w * 112) >> 8;
                 sky_w[b]  = sw;
                 sky_lr[b] = (uint32_t)((lr_base * sw) >> 8);
                 sky_lg[b] = (uint32_t)((lg_base * sw) >> 8);
