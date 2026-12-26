@@ -69,7 +69,10 @@ static inline uint8_t decode_terrain_col(uint8_t prop) {
     return s_kirby_terrain_table_b12[(prop >= 0x7F) ? 0x00 : prop];
 }
 
-static inline int is_open_water_col(uint8_t col) {
+/* Open water for reflections: submerged open-collision tiles, excluding
+ * submerged doors (props 0x58/0x59) so reflections do not bleed over door art. */
+static inline int is_open_water_prop(uint8_t prop, uint8_t col) {
+    if (prop == 0x58 || prop == 0x59) return 0;
     return ((col & 0x80) != 0) && ((col & 0x1F) == 0);
 }
 
@@ -503,8 +506,8 @@ void kirby_reflections_render(uint32_t *framebuf, int out_w, int out_h, int nati
                 cell_is_submerged[lmc][lmr] = 0;
             }
 
-            if (is_open_water_col(col)) {
-                if (!is_open_water_col(prev_col)) {
+            if (is_open_water_prop(prop, col)) {
+                if (!is_open_water_prop(prev_prop, prev_col)) {
                     cur_surface_wy = is_surface_above_prop(prev_prop, prev_col) ? wy_cell : -1;
                 }
                 cell_is_water[lmc][lmr] = 1;

@@ -80,7 +80,7 @@ const uint8_t *ppu_renderer_get_pre_irq_chr(void) {
  * - row 6 has `above_prop` at column `test_col` (and 0x0D solid elsewhere),
  * - rows 7..11 have open water (prop 0x30) at column `test_col` (and 0x0D solid elsewhere).
  * Opaque BG pixels exist above row 7 (y < 112) and inside water (y >= 112). */
-static int run_single_column_case(uint8_t above_prop, int *out_changed_in_col) {
+static int run_single_column_case_ex(uint8_t above_prop, uint8_t water_prop, int *out_changed_in_col) {
     memset(g_ram, 0, sizeof(g_ram));
     memset(g_sram, 0, sizeof(g_sram));
     memset(g_ppu_oam, 0xFF, sizeof(g_ppu_oam));
@@ -103,10 +103,10 @@ static int run_single_column_case(uint8_t above_prop, int *out_changed_in_col) {
     g_sram[0x67EF - 0x6000] = 0;
     g_sram[0x67F6 - 0x6000] = 0;
 
-    /* Map metatile IDs 0..3 -> air, solid, water, above_prop */
+    /* Map metatile IDs 0..3 -> air, solid, water_prop, above_prop */
     g_sram[0x7F00 - 0x6000 + 0] = 0xFF;
     g_sram[0x7F00 - 0x6000 + 1] = 0x0D;
-    g_sram[0x7F00 - 0x6000 + 2] = 0x30;
+    g_sram[0x7F00 - 0x6000 + 2] = water_prop;
     g_sram[0x7F00 - 0x6000 + 3] = above_prop;
 
     const int test_col = 8;
@@ -148,17 +148,21 @@ static int run_single_column_case(uint8_t above_prop, int *out_changed_in_col) {
 
 static int g_failures = 0;
 
-static void expect_reflected(const char *label, uint8_t prop, int should_reflect) {
+static void expect_reflected_ex(const char *label, uint8_t above_prop, uint8_t water_prop, int should_reflect) {
     int changed = 0;
-    int px = run_single_column_case(prop, &changed);
+    int px = run_single_column_case_ex(above_prop, water_prop, &changed);
     int ok = should_reflect ? (px > 0 && changed > 0) : (px == 0 && changed == 0);
     if (!ok) {
-        fprintf(stderr, "FAIL [%s] prop=0x%02X: expected reflect=%d, got refl_px=%d changed=%d\n",
-                label, prop, should_reflect, px, changed);
+        fprintf(stderr, "FAIL [%s] above=0x%02X water=0x%02X: expected reflect=%d, got refl_px=%d changed=%d\n",
+                label, above_prop, water_prop, should_reflect, px, changed);
         g_failures++;
     } else {
-        printf("PASS [%s] prop=0x%02X -> refl_px=%d\n", label, prop, px);
+        printf("PASS [%s] above=0x%02X water=0x%02X -> refl_px=%d\n", label, above_prop, water_prop, px);
     }
+}
+
+static void expect_reflected(const char *label, uint8_t prop, int should_reflect) {
+    expect_reflected_ex(label, prop, 0x30, should_reflect);
 }
 
 int main(void) {
@@ -183,6 +187,10 @@ int main(void) {
     expect_reflected("submerged spikes ceiling",   0x54, 0);
     expect_reflected("dry spikes",                 0x24, 0);
     expect_reflected("dry slope",                  0x10, 0);
+
+    /* Submerged doors must NOT receive reflections over their door art */
+    expect_reflected_ex("submerged door (0x58)",   0xFF, 0x58, 0);
+    expect_reflected_ex("submerged door (0x59)",   0xFF, 0x59, 0);
 
     if (g_failures > 0) {
         fprintf(stderr, "%d test(s) failed\n", g_failures);
