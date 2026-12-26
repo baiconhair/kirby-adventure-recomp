@@ -15,6 +15,8 @@ uint8_t g_sram[0x2000];
 uint8_t g_ppu_oam[0x100];
 uint8_t g_open_bus = 0;
 int g_runtime_write_hooks_active = 0;
+uint8_t g_sram_fast_write = 0;
+uint8_t g_sram_dirty_pending = 0;
 uint16_t g_code_window_base = 0xE000;
 uint8_t g_ppumask = 0x1E;
 int g_render_width = 426;

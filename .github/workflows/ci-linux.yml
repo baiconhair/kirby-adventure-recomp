@@ -1,0 +1,175 @@
+name: Linux GCC CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux-gcc:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Initialize nesrecomp submodule
+        run: git submodule update --init nesrecomp
+
+      - name: Install SDL2 runtime library
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl2-2.0-0
+
+      - name: Check script and patch syntax
+        run: |
+          bash -n kirby-recomp.sh apply_patches.sh
+          ./apply_patches.sh --help >/dev/null
+          python3 -c 'import ast, pathlib; ast.parse(pathlib.Path("patches/patch_generated.py").read_text(encoding="utf-8"), filename="patches/patch_generated.py")'
+
+      - name: Build NESRecomp
+        run: make -j"$(nproc)" recompiler
+
+      - name: Verify NESRecomp shared libraries and runtime usability
+        run: |
+          ldd_out="$(LC_ALL=C ldd nesrecomp/NESRecomp)"
+          echo "$ldd_out"
+          if grep -q "not found" <<< "$ldd_out"; then
+            echo "ERROR: NESRecomp has unresolved shared library dependencies!" >&2
+            exit 1
+          fi
+          rc=0
+          ./nesrecomp/NESRecomp >/dev/null 2>&1 || rc=$?
+          if [ "$rc" -ge 126 ]; then
+            echo "ERROR: NESRecomp failed to execute (exit code $rc)!" >&2
+            exit 1
+          fi
+          echo "NESRecomp executable check passed (no-args exit code: $rc)."
+
+      - name: Compile runner and game sources (CI stub link check)
+        run: make -j"$(nproc)" ci-link-check
+
+      - name: Run unit tests
+        run: |
+          make test-wide-actors
+          make test-pillarbox-border
+          make test-water-reflections
+
+      - name: Run unit tests with ASan and UBSan
+        env:
+          ASAN_OPTIONS: "detect_leaks=1:halt_on_error=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: |
+          mkdir -p build/san
+          SAN_FLAGS=(-O1 -g -std=c11 -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer)
+          gcc "${SAN_FLAGS[@]}" -I. -Inesrecomp/runner/include -Inesrecomp/runner/src \
+            tests/test_wide_actors_locks.c kirby_wide_actors.c \
+            -o build/san/test_wide_actors_locks
+          ./build/san/test_wide_actors_locks
+
+          gcc "${SAN_FLAGS[@]}" -Inesrecomp/runner/include \
+            nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c -lm \
+            -o build/san/test_pillarbox_border
+          ./build/san/test_pillarbox_border
+
+          gcc "${SAN_FLAGS[@]}" -I. -Inesrecomp/runner/include -Inesrecomp/runner/src \
+            tests/test_water_reflections.c kirby_reflections.c -lm \
+            -o build/san/test_water_reflections
+          ./build/san/test_water_reflections
+
+      - name: Stage and verify Linux RecompLauncher package
+        run: |
+          make package-linux VERSION=ci-test
+          python3 - <<'PY'
+          import json, tarfile
+          tpath = "build/KirbyAdventureRecomp-ci-test-Linux-x64.tar.xz"
+          prefix = "KirbyAdventureRecomp-ci-test-Linux-x64/"
+          required = [
+              prefix + "nesrecomp/NESRecomp",
+              prefix + "nesrecomp/runner/external/SDL2/include/SDL.h",
+              prefix + "nesrecomp/common/nes_cart.h",
+              prefix + "kirby-recomp.sh",
+              prefix + "apply_patches.sh",
+              prefix + "recomplauncher.json",
+              prefix + "patches/patch_generated.py",
+              prefix + "Makefile",
+              prefix + "game.toml",
+          ]
+          executables = [
+              prefix + "nesrecomp/NESRecomp",
+              prefix + "kirby-recomp.sh",
+              prefix + "apply_patches.sh",
+          ]
+          bad_dirs = {
+              "generated", "saves", "savestates", "custom_sources",
+              "scratch", ".agents", ".codegraph", "__pycache__",
+          }
+          bad_exts = (".nes", ".bin", ".srm", ".apk", ".pyc")
+          bad_names = {"config.ini", "kirby_recomp", "kirby_recomp_headless"}
+          with tarfile.open(tpath, "r:xz") as tf:
+              members = {m.name: m for m in tf.getmembers()}
+              for r in required:
+                  assert r in members, f"Missing {r} in tarball"
+              for e in executables:
+                  assert (members[e].mode & 0o111) != 0, f"{e} is not executable in tarball"
+              forbidden = []
+              for n in members:
+                  parts = n.split("/")
+                  if (any(d in parts for d in bad_dirs)
+                          or n.endswith(bad_exts)
+                          or parts[-1] in bad_names):
+                      forbidden.append(n)
+              assert not forbidden, f"Forbidden files in tarball: {forbidden}"
+              cfg = json.loads(tf.extractfile(prefix + "recomplauncher.json").read().decode("utf-8"))
+              assert cfg["prepare"]["program"] == ["kirby-recomp.sh"]
+              assert cfg["prepare"]["done"] == ["{data}/build/kirby_recomp"]
+              assert cfg["start"]["program"] == ["kirby-recomp.sh"]
+              for code in ("0", "2", "3", "4"):
+                  assert code in cfg.get("exit_codes", {}), f"Missing exit code {code} in recomplauncher.json"
+          print("Verified Linux package tarball successfully.")
+          PY
+
+      - name: Verify extracted kirby-recomp.sh behavior (paths with spaces & exit codes)
+        run: |
+          TMP_ROOT="$(mktemp -d)"
+          trap 'rm -rf "$TMP_ROOT"' EXIT
+          SPACE_DIR="$TMP_ROOT/Recomp Library"
+          PKG_DIR="$SPACE_DIR/KirbyAdventureRecomp-ci-test-Linux-x64"
+          mkdir -p "$SPACE_DIR"
+          tar -xf "build/KirbyAdventureRecomp-ci-test-Linux-x64.tar.xz" -C "$SPACE_DIR"
+
+          # 1. Missing ROM -> exit code 2
+          DATA1="$SPACE_DIR/data missing rom"
+          rc=0
+          out1="$("$PKG_DIR/kirby-recomp.sh" --prepare --game "$SPACE_DIR/missing rom.nes" --data "$DATA1" 2>"$TMP_ROOT/err1.log")" || rc=$?
+          test "$rc" -eq 2
+          grep -q "progress 0.05" <<< "$out1"
+          grep -qi "ROM file not found" "$TMP_ROOT/err1.log"
+          test -f "$DATA1/prepare.log"
+
+          # 2. Invalid ROM inside path with spaces -> exit code 4
+          DATA2="$SPACE_DIR/data invalid rom"
+          DUMMY_ROM="$SPACE_DIR/fake kirby rom.nes"
+          head -c 1024 /dev/zero > "$DUMMY_ROM"
+          rc=0
+          out2="$("$PKG_DIR/kirby-recomp.sh" --prepare --game "$DUMMY_ROM" --data "$DATA2" 2>"$TMP_ROOT/err2.log")" || rc=$?
+          test "$rc" -eq 4
+          grep -q "progress 0.05" <<< "$out2"
+          grep -qi "unsupported ROM" "$TMP_ROOT/err2.log"
+          grep -qi "4f20b058" "$TMP_ROOT/err2.log"
+          test -f "$DATA2/prepare.log"
+
+          # 3. Start mode without prepared binary -> exit code 1
+          DATA3="$SPACE_DIR/data start"
+          rc=0
+          "$PKG_DIR/kirby-recomp.sh" --game "$DUMMY_ROM" --data "$DATA3" >"$TMP_ROOT/out3.log" 2>"$TMP_ROOT/err3.log" || rc=$?
+          test "$rc" -eq 1
+          grep -qi "compiled binary not found" "$TMP_ROOT/err3.log"
+
+          echo "Verified kirby-recomp.sh exit codes (2, 4, 1), diagnostics, and paths with spaces."
