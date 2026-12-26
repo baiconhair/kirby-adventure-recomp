@@ -469,6 +469,88 @@ def patch_jump_assist_file(content: str, stats: dict) -> str:
     if "kirby_jump_assist_on_state_transition" not in content:
         content = re.sub(acee_pattern, acee_repl, content, count=1)
 
+    # 1a. Jump Buffer native hook in func_AAE8_b16 (bank 16)
+    aae8_pattern = (
+        r"(void func_AAE8_b16\(void\) \{\n"
+        r"(?:#ifdef RECOMP_STACK_TRACKING\n"
+        r"    recomp_stack_push\(\"func_AAE8_b16\"\);\n"
+        r"#endif\n)?"
+        r"label_AAE8:;)\n"
+        r"([ \t]*/\*\s*\$AAE8:\s*A5\s*\*/\s*nes_instruction_boundary\(0xAAE8,\s*3\);\s*g_cpu\.A = nes_read\(0xE7\);\s*FLAG_NZ\(g_cpu\.A\);)"
+    )
+
+    def aae8_repl(m):
+        stats["ja_aae8_applied"] += 1
+        return (
+            f"{m.group(1)}\n"
+            "    {\n"
+            "        extern int g_mmc3_win_bank8k[4];\n"
+            "        extern int kirby_jump_assist_consume_jump_buffer(void);\n"
+            "        if ((g_mmc3_win_bank8k[0] == 0x21 || g_mmc3_win_bank8k[1] == 0x21) &&\n"
+            "            kirby_jump_assist_consume_jump_buffer()) {\n"
+            "            g_cpu.A = 0x80;\n"
+            "            g_cpu.N = 1;\n"
+            "            g_cpu.Z = 0;\n"
+            "            nes_instruction_boundary(0xAAE8, 7);\n"
+            "            maybe_trigger_vblank(1);\n"
+            "            goto label_AAF0;\n"
+            "        }\n"
+            "    }\n"
+            f"{m.group(2)}"
+        )
+
+    if "kirby_jump_assist_consume_jump_buffer" not in content:
+        content = re.sub(aae8_pattern, aae8_repl, content, count=1)
+
+    # 1b. HoverButton inflate hook in func_AB06_b16_body (bank 16)
+    ab06_pattern = (
+        r"(void func_AB06_b16_body\(int _entry\) \{[\s\S]*?label_AB06:;)\n"
+        r"([ \t]*/\*\s*\$AB06:\s*A5\s*\*/\s*nes_instruction_boundary\(0xAB06,\s*3\);\s*g_cpu\.A = nes_read\(0xE6\);\s*FLAG_NZ\(g_cpu\.A\);)"
+    )
+
+    def ab06_repl(m):
+        stats["ja_ab06_applied"] += 1
+        return (
+            f"{m.group(1)}\n"
+            "    {\n"
+            "        extern int g_mmc3_win_bank8k[4];\n"
+            "        extern int kirby_jump_assist_get_hover_button_mode(void);\n"
+            "        extern int kirby_jump_assist_eval_inflate_input(uint8_t *out_a);\n"
+            "        if ((g_mmc3_win_bank8k[0] == 0x21 || g_mmc3_win_bank8k[1] == 0x21) &&\n"
+            "            kirby_jump_assist_get_hover_button_mode() != 0) {\n"
+            "            int _hb_trig = kirby_jump_assist_eval_inflate_input(&g_cpu.A);\n"
+            "            FLAG_NZ(g_cpu.A);\n"
+            "            nes_instruction_boundary(0xAB06, 7);\n"
+            "            if (_hb_trig) { maybe_trigger_vblank(1); goto label_AB0E; }\n"
+            "            goto label_AB0C;\n"
+            "        }\n"
+            "    }\n"
+            f"{m.group(2)}"
+        )
+
+    if "kirby_jump_assist_eval_inflate_input" not in content:
+        content = re.sub(ab06_pattern, ab06_repl, content, count=1)
+
+    # 1c. HoverButton flap mask hooks in func_A883_b16 (label_A88F) and func_A9F7_b16_body (label_A9F9)
+    for lbl, stat_key in (("A88F", "ja_a88f_applied"), ("A9F9", "ja_a9f9_applied")):
+        flap_pat = (
+            r"(label_" + lbl + r":;)\n"
+            r"([ \t]*/\*\s*\$" + lbl + r":\s*29\s*\*/\s*nes_instruction_boundary\(0x" + lbl + r",\s*2\);\s*)g_cpu\.A &= 0x88; FLAG_NZ\(g_cpu\.A\);"
+        )
+
+        def flap_repl(m, stat_key=stat_key):
+            stats[stat_key] += 1
+            return (
+                f"{m.group(1)}\n"
+                f"{m.group(2)}"
+                "{ extern int g_mmc3_win_bank8k[4]; extern uint8_t kirby_jump_assist_hover_flap_mask(void); "
+                "uint8_t _hb_mask = (g_mmc3_win_bank8k[0] == 0x21 || g_mmc3_win_bank8k[1] == 0x21) ? kirby_jump_assist_hover_flap_mask() : 0x88; "
+                "g_cpu.A &= _hb_mask; FLAG_NZ(g_cpu.A); }"
+            )
+
+        if f"label_{lbl}:;" in content:
+            content = re.sub(flap_pat, flap_repl, content, count=1)
+
     # 2. Entity loop enter hook in func_CCE5_body (bank 31)
     cce5_pattern = (
         r"(void func_CCE5_body\(int _entry\) \{[\s\S]*?label_CCE5:;)\n"
@@ -643,6 +725,10 @@ def verify_all_present(gen_dir: str) -> list:
         ("Spatial SFX post-tick hook (0x8153)", "kirby_spatial_sfx_post_tick();" in disp_text),
         ("Spatial SFX entity loop hook (0xCCE5)", "kirby_spatial_sfx_on_entity_loop_enter();" in disp_text),
         ("Jump Assist state transition hook (func_ACEE_b16)", "kirby_jump_assist_on_state_transition(&g_cpu.X);" in b16_text),
+        ("Jump Buffer native hook (func_AAE8_b16)", "kirby_jump_assist_consume_jump_buffer()" in b16_text),
+        ("HoverButton inflate hook (func_AB06_b16_body)", "kirby_jump_assist_eval_inflate_input(&g_cpu.A);" in b16_text),
+        ("HoverButton flap mask hook (label_A88F)", "label_A88F:;\n    /* $A88F: 29 */ nes_instruction_boundary(0xA88F, 2); { extern int g_mmc3_win_bank8k[4]; extern uint8_t kirby_jump_assist_hover_flap_mask(void);" in b16_text),
+        ("HoverButton flap mask hook (label_A9F9)", "label_A9F9:;\n    /* $A9F9: 29 */ nes_instruction_boundary(0xA9F9, 2); { extern int g_mmc3_win_bank8k[4]; extern uint8_t kirby_jump_assist_hover_flap_mask(void);" in b16_text),
         ("Jump Assist entity loop hook (func_CCE5_body)", "kirby_jump_assist_on_entity_loop_enter();" in b31_text),
         ("Jump Assist post-script hook (func_CD24_body)", "kirby_jump_assist_post_script()" in b31_text),
     ]
@@ -682,6 +768,10 @@ def main() -> int:
         "ea56_applied": 0,
         "sfx_applied": 0,
         "ja_acee_applied": 0,
+        "ja_aae8_applied": 0,
+        "ja_ab06_applied": 0,
+        "ja_a88f_applied": 0,
+        "ja_a9f9_applied": 0,
         "ja_cce5_applied": 0,
         "ja_cd91_applied": 0,
     }
@@ -728,7 +818,7 @@ def main() -> int:
             f"room_e93f={stats['room_init_applied']}, room_load={stats['room_load_applied']}, "
             f"e9bb={stats['e9bb_applied']}, ea56={stats['ea56_applied']}; "
             f"spatial-sfx={stats['sfx_applied']}; "
-            f"jump-assist={stats['ja_acee_applied']}+{stats['ja_cce5_applied']}+{stats['ja_cd91_applied']})"
+            f"jump-assist={stats['ja_acee_applied']}+{stats['ja_aae8_applied']}+{stats['ja_ab06_applied']}+{stats['ja_a88f_applied']}+{stats['ja_a9f9_applied']}+{stats['ja_cce5_applied']}+{stats['ja_cd91_applied']})"
         )
     elif not args.quiet:
         print("[Patches] All generated/ enhancement hooks are already applied and verified.")

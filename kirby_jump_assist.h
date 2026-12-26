@@ -8,6 +8,12 @@
 extern "C" {
 #endif
 
+typedef enum {
+    KIRBY_HOVER_BUTTON_UP   = 0, /* Stock NES: Up to inflate, A or Up to flap */
+    KIRBY_HOVER_BUTTON_BOTH = 1, /* Up or mid-air A to inflate, A or Up to flap */
+    KIRBY_HOVER_BUTTON_JUMP = 2  /* Mid-air A only to inflate & flap; Up for doors/ladders/swim only */
+} KirbyHoverButtonMode;
+
 void kirby_jump_assist_init(void);
 
 void kirby_jump_assist_set_jump_buffer_frames(int frames);
@@ -15,6 +21,11 @@ int  kirby_jump_assist_get_jump_buffer_frames(void);
 
 void kirby_jump_assist_set_coyote_time_frames(int frames);
 int  kirby_jump_assist_get_coyote_time_frames(void);
+
+void kirby_jump_assist_set_hover_button_mode(int mode);
+int  kirby_jump_assist_get_hover_button_mode(void);
+int  kirby_jump_assist_parse_hover_button_mode(const char *s, int fallback);
+const char *kirby_jump_assist_hover_button_mode_name(int mode);
 
 /* Track live gameplay vs. attract-mode demo input updates. */
 void kirby_jump_assist_on_entity_loop_enter(void);
@@ -29,6 +40,11 @@ int  kirby_jump_assist_post_script(void);
 /* Hook called on Kirby state transitions ($8CEE / func_ACEE_b16). */
 void kirby_jump_assist_on_state_transition(uint8_t *state_reg);
 
+/* Hooks for JumpBuffer ($8AE8 / func_AAE8_b16) and HoverButton ($8B06 / flap mask). */
+int     kirby_jump_assist_consume_jump_buffer(void);
+int     kirby_jump_assist_eval_inflate_input(uint8_t *out_a);
+uint8_t kirby_jump_assist_hover_flap_mask(void);
+
 /* Hook called from interp_run_ex when g_game_interp_pc_hook_enabled != 0. */
 int  kirby_jump_assist_on_interp_pc(uint16_t *ipc_inout);
 
@@ -36,6 +52,8 @@ int  kirby_jump_assist_on_interp_pc(uint16_t *ipc_inout);
 void kirby_jump_assist_get_stats(uint32_t *jb_triggers,
                                  uint32_t *ct_frame0_triggers,
                                  uint32_t *ct_air_triggers);
+void kirby_jump_assist_get_hover_stats(uint32_t *hover_a_triggers,
+                                       uint32_t *hover_jb_suppressions);
 void kirby_jump_assist_reset_stats(void);
 
 /* Serialize deterministic internal JumpAssist state for determinism hashing.
