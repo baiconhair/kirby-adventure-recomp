@@ -608,17 +608,67 @@ def patch_jump_assist_file(content: str, stats: dict) -> str:
     return content
 
 
+def patch_ability_colors_file(content: str, stats: dict) -> str:
+    """Instrument bank31 OAM clear ($DE09) and entity draw ($CD63) for exact Kirby slot ownership."""
+    de09_old = (
+        "label_DE09:;\n"
+        "    /* $DE09: 84 */ nes_instruction_boundary(0xDE09, 3); nes_write(0x68, g_cpu.Y);\n"
+    )
+    de09_new = (
+        "label_DE09:;\n"
+        "    /* $DE09: 84 */ nes_instruction_boundary(0xDE09, 3); nes_write(0x68, g_cpu.Y); "
+        "kirby_ability_colors_clear_shadow(g_ram[0x603D] & 1);\n"
+    )
+    if de09_old in content:
+        stats["ac_de09_applied"] += content.count(de09_old)
+        content = content.replace(de09_old, de09_new)
+
+    cd63_old = (
+        "label_CD63:;\n"
+        "    /* $CD63: 20 */ nes_instruction_boundary(0xCD63, 6); { uint8_t _cbs = g_cpu.S; "
+        "uint64_t _irq_epoch = runtime_get_interrupt_epoch(); g_rti_target = 0; g_rti_source = 0; "
+        "g_rti_bank = -1; uint16_t _rp = (uint16_t)(g_code_window_base | 0x0D65); "
+        "g_ram[0x100 + g_cpu.S] = (uint8_t)(_rp >> 8); g_cpu.S--; "
+        "g_ram[0x100 + g_cpu.S] = (uint8_t)_rp; g_cpu.S--; "
+        "if (!nes_dispatch_call(0xD7AB, -1)) g_cpu.S += 2;\n"
+    )
+    cd63_new = (
+        "label_CD63:;\n"
+        "    /* $CD63: 20 */ nes_instruction_boundary(0xCD63, 6); { uint8_t _cbs = g_cpu.S; "
+        "uint8_t _ac_68 = g_ram[0x68]; uint8_t _ac_69 = g_ram[0x69]; uint8_t _ac_ent = g_ram[0x6E]; "
+        "uint64_t _irq_epoch = runtime_get_interrupt_epoch(); g_rti_target = 0; g_rti_source = 0; "
+        "g_rti_bank = -1; uint16_t _rp = (uint16_t)(g_code_window_base | 0x0D65); "
+        "g_ram[0x100 + g_cpu.S] = (uint8_t)(_rp >> 8); g_cpu.S--; "
+        "g_ram[0x100 + g_cpu.S] = (uint8_t)_rp; g_cpu.S--; "
+        "if (!nes_dispatch_call(0xD7AB, -1)) g_cpu.S += 2; "
+        "kirby_ability_colors_mark_oam_range(g_ram[0x603D] & 1, _ac_ent, _ac_68, g_ram[0x68], _ac_69, g_ram[0x69]);\n"
+    )
+    if cd63_old in content:
+        stats["ac_cd63_applied"] += content.count(cd63_old)
+        content = content.replace(cd63_old, cd63_new)
+
+    return content
+
+
 def patch_decls_header(decls_path: str, stats: dict) -> None:
     with open(decls_path, "r") as fp:
         content = fp.read()
+    orig = content
     if '#include "kirby_wide_actors.h"' not in content:
         old_inc = '#include "nes_runtime.h"\n'
         new_inc = '#include "nes_runtime.h"\n#include "kirby_wide_actors.h"\n'
         if old_inc in content:
             content = content.replace(old_inc, new_inc, 1)
             stats["decls_applied"] += 1
-            with open(decls_path, "w") as fp:
-                fp.write(content)
+    if '#include "kirby_ability_colors.h"' not in content:
+        old_inc = '#include "nes_runtime.h"\n'
+        new_inc = '#include "nes_runtime.h"\n#include "kirby_ability_colors.h"\n'
+        if old_inc in content:
+            content = content.replace(old_inc, new_inc, 1)
+            stats["decls_applied"] += 1
+    if content != orig:
+        with open(decls_path, "w") as fp:
+            fp.write(content)
 
 
 def patch_spatial_sfx_dispatch(disp_path: str, stats: dict) -> None:
@@ -731,6 +781,9 @@ def verify_all_present(gen_dir: str) -> list:
         ("HoverButton flap mask hook (label_A9F9)", "label_A9F9:;\n    /* $A9F9: 29 */ nes_instruction_boundary(0xA9F9, 2); { extern int g_mmc3_win_bank8k[4]; extern uint8_t kirby_jump_assist_hover_flap_mask(void);" in b16_text),
         ("Jump Assist entity loop hook (func_CCE5_body)", "kirby_jump_assist_on_entity_loop_enter();" in b31_text),
         ("Jump Assist post-script hook (func_CD24_body)", "kirby_jump_assist_post_script()" in b31_text),
+        ("Ability Colors header include in kirby_full_decls.h", '#include "kirby_ability_colors.h"' in decls_text),
+        ("Ability Colors OAM clear hook (label_DE09)", b31_text.count("kirby_ability_colors_clear_shadow(g_ram[0x603D] & 1);") >= 2),
+        ("Ability Colors entity draw hook (label_CD63)", b31_text.count("kirby_ability_colors_mark_oam_range(g_ram[0x603D] & 1, _ac_ent, _ac_68, g_ram[0x68], _ac_69, g_ram[0x69]);") >= 22),
     ]
     for desc, ok in checks:
         if not ok:
@@ -774,6 +827,8 @@ def main() -> int:
         "ja_a9f9_applied": 0,
         "ja_cce5_applied": 0,
         "ja_cd91_applied": 0,
+        "ac_de09_applied": 0,
+        "ac_cd63_applied": 0,
     }
 
     target_files = sorted(
@@ -793,6 +848,8 @@ def main() -> int:
             content = patch_wide_actors_file(content, stats)
         if "bank16" in base or "bank31" in base:
             content = patch_jump_assist_file(content, stats)
+        if "bank31" in base:
+            content = patch_ability_colors_file(content, stats)
         if content != orig:
             with open(fpath, "w") as fp:
                 fp.write(content)
@@ -818,7 +875,8 @@ def main() -> int:
             f"room_e93f={stats['room_init_applied']}, room_load={stats['room_load_applied']}, "
             f"e9bb={stats['e9bb_applied']}, ea56={stats['ea56_applied']}; "
             f"spatial-sfx={stats['sfx_applied']}; "
-            f"jump-assist={stats['ja_acee_applied']}+{stats['ja_aae8_applied']}+{stats['ja_ab06_applied']}+{stats['ja_a88f_applied']}+{stats['ja_a9f9_applied']}+{stats['ja_cce5_applied']}+{stats['ja_cd91_applied']})"
+            f"jump-assist={stats['ja_acee_applied']}+{stats['ja_aae8_applied']}+{stats['ja_ab06_applied']}+{stats['ja_a88f_applied']}+{stats['ja_a9f9_applied']}+{stats['ja_cce5_applied']}+{stats['ja_cd91_applied']}; "
+            f"ability-colors={stats['ac_de09_applied']}+{stats['ac_cd63_applied']})"
         )
     elif not args.quiet:
         print("[Patches] All generated/ enhancement hooks are already applied and verified.")
