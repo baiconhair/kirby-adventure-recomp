@@ -93,6 +93,12 @@ void SDL_RenderPresent(SDL_Renderer *r) { (void)r; }
 int SDL_WaitEvent(SDL_Event *ev) { (void)ev; return 0; }
 int SDL_WaitEventTimeout(SDL_Event *ev, int t) { (void)ev;(void)t; return 0; }
 int SDL_PollEvent(SDL_Event *ev) { (void)ev; return 0; }
+static int s_stub_mouse_x = 0, s_stub_mouse_y = 0;
+Uint32 SDL_GetMouseState(int *x, int *y) {
+    if (x) *x = s_stub_mouse_x;
+    if (y) *y = s_stub_mouse_y;
+    return 0;
+}
 void SDL_GetWindowSize(SDL_Window *w, int *ww, int *wh) { (void)w; if (ww) *ww = 640; if (wh) *wh = 480; }
 
 /* Include overlay_menu.c directly to test internal helpers white-box. */
@@ -275,6 +281,13 @@ static void test_disabled_reason_and_deferred_flush(void) {
     CHECK(opt_needs_restart(rend_opt) == 0);
     g_nes_config.renderer = 0;
     CHECK(opt_needs_restart(rend_opt) == 1);
+
+    /* Verify mouse_to_output_px maps raw SDL_GetMouseState window coords 1:1. */
+    s_stub_mouse_x = 320;
+    s_stub_mouse_y = 240;
+    int mx = 0, my = 0;
+    mouse_to_output_px(NULL, NULL, &mx, &my);
+    CHECK(mx == 320 && my == 240);
 
     remove(config_path());
     unsetenv("RECOMPLAUNCHER_DATA");
