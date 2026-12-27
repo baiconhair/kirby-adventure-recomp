@@ -12,6 +12,8 @@
 #endif
 
 #define KIRBY_ENTITY_SLOT     1u
+#define KIRBY_DRAW_FN_NORMAL  0xDDA3u /* bank62: Kirby normal draw (sets CHR bank $0042) */
+#define KIRBY_DRAW_FN_SPECIAL 0xDDAAu /* bank62: Kirby special draw (Warp Star, Goal Game, Dance, Cannon) */
 #define KIRBY_ABILITY_COUNT   0x19u
 #define KIRBY_SAVESTATE_ID    "kirby_ability_colors"
 
@@ -79,7 +81,7 @@ static const AbilityNesPalette s_nes_table[KIRBY_ABILITY_COUNT] = {
 static const AbilityRgbPalette s_rgb_table[KIRBY_ABILITY_COUNT] = {
     [0x00] = { 1, 0xFFFF6A3Du, 0xFFA81C14u, 0xFF000000u }, /* Fire */
     [0x01] = { 1, 0xFFEEFA5Cu, 0xFF0098B8u, 0xFF000000u }, /* Spark */
-    [0x02] = { 1, 0xFFA8E848u, 0xFF3E7D10u, 0xFF000000u }, /* Cutter */
+    [0x02] = { 1, 0xFFC6EC78u, 0xFF8E9E00u, 0xFF000000u }, /* Cutter */
     [0x03] = { 0, 0, 0, 0 },                               /* Sword (original) */
     [0x04] = { 1, 0xFFFF9E2Cu, 0xFFB03608u, 0xFF000000u }, /* Fireball */
     [0x05] = { 1, 0xFFEED8FFu, 0xFFD024B8u, 0xFF000000u }, /* Laser */
@@ -224,10 +226,13 @@ void kirby_ability_colors_clear_shadow(int buf_idx) {
 }
 
 void kirby_ability_colors_mark_oam_range(int buf_idx, uint8_t ent_slot,
+                                         uint16_t draw_fn,
                                          uint8_t pre68, uint8_t post68,
                                          uint8_t pre69, uint8_t post69) {
     uint64_t *mask = (buf_idx & 1) ? &s_oam_mask_0300 : &s_oam_mask_0200;
-    int is_kirby = (ent_slot == KIRBY_ENTITY_SLOT);
+    int is_kirby = (ent_slot == KIRBY_ENTITY_SLOT) ||
+                   (draw_fn == KIRBY_DRAW_FN_NORMAL) ||
+                   (draw_fn == KIRBY_DRAW_FN_SPECIAL);
 
     /* $68 is post-incremented (+4 per emitted sprite, mod 256). */
     uint8_t steps68 = (uint8_t)(post68 - pre68) >> 2;

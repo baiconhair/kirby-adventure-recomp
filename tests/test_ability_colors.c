@@ -79,14 +79,14 @@ static void test_oam_double_buffer_and_wrap(void) {
 
     /* Buffer 0 ($0200): Kirby emits slots 0..3 via $68, enemy emits 4..5. */
     kirby_ability_colors_clear_shadow(0);
-    kirby_ability_colors_mark_oam_range(0, 1, 0x00, 0x10, 0xFC, 0xFC);
-    kirby_ability_colors_mark_oam_range(0, 9, 0x10, 0x18, 0xFC, 0xFC);
+    kirby_ability_colors_mark_oam_range(0, 1, 0xDDA3, 0x00, 0x10, 0xFC, 0xFC);
+    kirby_ability_colors_mark_oam_range(0, 9, 0xDA89, 0x10, 0x18, 0xFC, 0xFC);
 
     /* Buffer 1 ($0300): Kirby emits via $69 post-decrement with wrap 0x04 -> 0xFC
      * (slots 1, 0, 63), then enemy overwrites slot 0 via $68 collision. */
     kirby_ability_colors_clear_shadow(1);
-    kirby_ability_colors_mark_oam_range(1, 1, 0x00, 0x00, 0x04, 0xF8);
-    kirby_ability_colors_mark_oam_range(1, 9, 0x00, 0x04, 0xF8, 0xF8);
+    kirby_ability_colors_mark_oam_range(1, 1, 0xDDA3, 0x00, 0x00, 0x04, 0xF8);
+    kirby_ability_colors_mark_oam_range(1, 9, 0xDA89, 0x00, 0x04, 0xF8, 0xF8);
 
     kirby_ability_colors_on_oam_dma(0x02);
     EXPECT(kirby_ability_colors_active_mask() == 0x0FULL, "DMA $0200 mask == slots 0..3");
@@ -95,16 +95,63 @@ static void test_oam_double_buffer_and_wrap(void) {
     uint64_t expected_b1 = (1ULL << 1) | (1ULL << 63); /* slot 0 overwritten by enemy 9 */
     EXPECT(kirby_ability_colors_active_mask() == expected_b1, "DMA $0300 post-dec wrap + collision");
 
+    /* Alternating frames ($603D parity 0 -> 1 -> 0 -> 1) never drop active mask. */
+    for (int f = 0; f < 6; f++) {
+        int buf = f & 1;
+        kirby_ability_colors_clear_shadow(buf);
+        kirby_ability_colors_mark_oam_range(buf, 1, 0xDDA3, 0x00, 0x08, 0xFC, 0xFC);
+        kirby_ability_colors_on_oam_dma(buf ? 0x03 : 0x02);
+        EXPECT(kirby_ability_colors_active_mask() == 0x03ULL, "Alternating double-buffer stays stable");
+    }
+
     /* DMA from non-entity page ($0400) clears active mask. */
     kirby_ability_colors_on_oam_dma(0x04);
     EXPECT(kirby_ability_colors_active_mask() == 0ULL, "DMA $0400 clears active mask");
+}
+
+static void test_warp_star_and_special_draw_fn(void) {
+    setup_active_room(0x02); /* Cutter */
+    kirby_ability_colors_set_mode(KIRBY_ABILITY_COLORS_RGB);
+
+    /* Simulate slot04.sav Warp Star flight:
+     * - slot 1 (normal Kirby) is inactive
+     * - slots 11,13,15,16 (sparkles, draw_fn=$DA89) emit OAM 0..3
+     * - slot 12 (Warp Star + Kirby, draw_fn=$DDAA) emits OAM 4..9
+     *   (OAM 4..5 pal=0 Kirby; OAM 6..9 pal=1 Warp Star)
+     * - Nightmare Wizard (slot 13, draw_fn=$DDD9) emits OAM 10..11 */
+    kirby_ability_colors_clear_shadow(0);
+    kirby_ability_colors_mark_oam_range(0, 11, 0xDA89, 0x00, 0x10, 0xFC, 0xFC);
+    kirby_ability_colors_mark_oam_range(0, 12, 0xDDAA, 0x10, 0x28, 0xFC, 0xFC);
+    kirby_ability_colors_mark_oam_range(0, 13, 0xDDD9, 0x28, 0x30, 0xFC, 0xFC);
+    kirby_ability_colors_on_oam_dma(0x02);
+
+    uint64_t expected_ws = 0x03F0ULL; /* bits 4..9 */
+    EXPECT(kirby_ability_colors_active_mask() == expected_ws, "Warp Star ($DDAA) marks slots 4..9 only");
+
+    uint32_t out[3];
+    /* Sparkles (0..3) and Nightmare Wizard (10..11) are NOT recolored even on spr_pal == 4 */
+    EXPECT(!kirby_ability_colors_get_sprite_palette(0, 4, out, NULL), "Warp Star sparkle not recolored");
+    EXPECT(!kirby_ability_colors_get_sprite_palette(10, 4, out, NULL), "Nightmare Wizard ($DDD9) not recolored");
+
+    /* Kirby on Warp Star (slots 4..5, spr_pal == 4) gets Cutter RGB Option A */
+    EXPECT(kirby_ability_colors_get_sprite_palette(4, 4, out, NULL) &&
+           out[0] == 0xFFC6EC78u && out[1] == 0xFF8E9E00u && out[2] == 0xFF000000u,
+           "Warp Star Kirby (slot 4, pal 0) gets Cutter RGB Option A");
+    EXPECT(kirby_ability_colors_get_sprite_palette(5, 4, out, NULL),
+           "Warp Star Kirby (slot 5, pal 0) recolored");
+
+    /* Star tiles of the same entity (slots 6..9, spr_pal == 5) remain original */
+    EXPECT(!kirby_ability_colors_get_sprite_palette(6, 5, out, NULL),
+           "Warp Star tiles (slot 6, pal 1) remain original");
+    EXPECT(!kirby_ability_colors_get_sprite_palette(9, 5, out, NULL),
+           "Warp Star tiles (slot 9, pal 1) remain original");
 }
 
 static void test_reset_and_savestate(void) {
     setup_active_room(0x00);
     kirby_ability_colors_set_mode(KIRBY_ABILITY_COLORS_NES);
     kirby_ability_colors_clear_shadow(0);
-    kirby_ability_colors_mark_oam_range(0, 1, 0x08, 0x14, 0xFC, 0xFC);
+    kirby_ability_colors_mark_oam_range(0, 1, 0xDDA3, 0x08, 0x14, 0xFC, 0xFC);
     kirby_ability_colors_on_oam_dma(0x02);
     EXPECT(kirby_ability_colors_active_mask() == (0x7ULL << 2), "Active mask populated");
 
@@ -125,7 +172,7 @@ static void test_reset_and_savestate(void) {
 
 static void test_guards_and_originals(void) {
     setup_active_room(0x00);
-    kirby_ability_colors_mark_oam_range(0, 1, 0x00, 0x04, 0xFC, 0xFC);
+    kirby_ability_colors_mark_oam_range(0, 1, 0xDDA3, 0x00, 0x04, 0xFC, 0xFC);
     kirby_ability_colors_on_oam_dma(0x02);
 
     uint32_t out[3];
@@ -191,7 +238,7 @@ static void test_fades_and_palettes(void) {
 
     /* Verify Wheel (0x07) NES fade across k=0,1,2 and k=3 */
     setup_active_room(0x07);
-    kirby_ability_colors_mark_oam_range(0, 1, 0x00, 0x04, 0xFC, 0xFC);
+    kirby_ability_colors_mark_oam_range(0, 1, 0xDDA3, 0x00, 0x04, 0xFC, 0xFC);
     kirby_ability_colors_on_oam_dma(0x02);
     kirby_ability_colors_set_mode(KIRBY_ABILITY_COLORS_NES);
     uint32_t out[3];
@@ -218,6 +265,10 @@ static void test_fades_and_palettes(void) {
     kirby_ability_colors_set_mode(KIRBY_ABILITY_COLORS_RGB);
     g_ppu_pal[17] = 0x36; g_ppu_pal[18] = 0x26; g_ppu_pal[19] = 0x0F;
 
+    g_ram[0x05E3] = 0x02; /* Cutter (Option A — NES-aligned chartreuse/olive-gold) */
+    EXPECT(kirby_ability_colors_get_sprite_palette(0, 4, out, NULL) &&
+           out[0] == 0xFFC6EC78u && out[1] == 0xFF8E9E00u && out[2] == 0xFF000000u,
+           "Cutter RGB exact (Option A)");
     g_ram[0x05E3] = 0x0B; /* Needle */
     EXPECT(kirby_ability_colors_get_sprite_palette(0, 4, out, NULL) &&
            out[0] == 0xFFFFD400u && out[1] == 0xFFD81C14u && out[2] == 0xFF000000u,
@@ -255,6 +306,7 @@ static void test_fades_and_palettes(void) {
 
 int main(void) {
     test_oam_double_buffer_and_wrap();
+    test_warp_star_and_special_draw_fn();
     test_reset_and_savestate();
     test_guards_and_originals();
     test_fades_and_palettes();

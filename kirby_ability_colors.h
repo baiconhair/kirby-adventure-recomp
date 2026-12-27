@@ -29,6 +29,7 @@ void kirby_ability_colors_clear_shadow(int buf_idx);
 
 /* Called around bank31 $CD63 (entity draw trampoline $D7AB). */
 void kirby_ability_colors_mark_oam_range(int buf_idx, uint8_t ent_slot,
+                                         uint16_t draw_fn,
                                          uint8_t pre68, uint8_t post68,
                                          uint8_t pre69, uint8_t post69);
 
