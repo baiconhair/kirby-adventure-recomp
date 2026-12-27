@@ -1,6 +1,7 @@
 #include "kirby_sprite_interpolator.h"
 #include "kirby_wide_actors.h"
 #include "kirby_room_state.h"
+#include "kirby_ability_colors.h"
 #include "nes_runtime.h"
 #include "nes_video.h"
 #include "mapper.h"
@@ -187,11 +188,19 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         s_slot_alpha[s] = -1.0f;
     }
 
-    /* 3. Determine Kirby's position for player exemption with persistence */
+    /* 3. Determine Kirby's position for player exemption with persistence.
+     * Prefer exact OAM ownership mask (covers Kirby in slots >= 4, e.g.
+     * Warp Star, Goal Game, Kirby Dance) with fallback to slots 0..3. */
+    uint64_t kirby_mask = kirby_ability_colors_active_mask();
     int kirby_active = 0;
     int kx_min = 999, kx_max = -999;
     int ky_min = 999, ky_max = -999;
-    for (int s = 0; s < 4; s++) {
+    for (int s = 0; s < 64; s++) {
+        if (kirby_mask != 0ULL) {
+            if (!((kirby_mask >> s) & 1ULL)) continue;
+        } else if (s >= 4) {
+            break;
+        }
         uint8_t y = g_ppu_oam[s * 4 + 0];
         if (y < 0xEF) {
             int sx = (int)g_ppu_oam[s * 4 + 3];
@@ -232,8 +241,8 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         /* Exclude HUD region */
         if (sy >= hud_split_y) continue;
 
-        /* Exclude Kirby's body slots 0..3 always */
-        if (s < 4) continue;
+        /* Exclude Kirby's body slots (legacy 0..3 plus exact active mask for Warp Star / special scenes) */
+        if (s < 4 || ((kirby_mask >> s) & 1ULL)) continue;
 
         stage_slots[stage_slot_count++] = s;
     }
