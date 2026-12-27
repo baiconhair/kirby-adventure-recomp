@@ -71,6 +71,11 @@ const uint8_t *ppu_renderer_get_pre_irq_chr(void) {
     return g_chr_ram;
 }
 
+int ppu_renderer_get_sprite_palette_override(int oam_idx, int spr_pal, uint32_t out_argb[3]) {
+    (void)oam_idx; (void)spr_pal; (void)out_argb;
+    return 0;
+}
+
 #define COLOR_SKY   0xFF000000u
 #define COLOR_ABOVE 0xFFE0B040u
 #define COLOR_WATER 0xFF1060B0u
