@@ -1287,7 +1287,7 @@ static const NesOverlayOption s_kirby_overlay_options[] = {
       NES_OPT_BOOL, offsetof(NesConfig, no_slowdown), 0, 1, 1, NULL, NULL, NULL,
       NES_OPT_FLAG_NONE, overlay_apply_no_slowdown, NULL, NULL },
     { "smooth_sprites", NES_OVERLAY_TAB_GAME, "Smooth Sprites",
-      "Sub-frame sprite motion smoothing (4:3 mode).",
+      "Smoothly fades characters and objects in and out when appearing or leaving the screen edges.",
       NES_OPT_BOOL, offsetof(NesConfig, smooth_sprites), 0, 1, 1, NULL, NULL, NULL,
       NES_OPT_FLAG_NONE, kirby_sprite_interpolator_set_enabled, NULL, NULL },
     { "wide_actors", NES_OVERLAY_TAB_GAME, "Wide Actors",
