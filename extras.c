@@ -416,20 +416,23 @@ void game_on_init(void) {
 
     if (!s_cli_smooth_sprites_set) {
         const char *smooth_env = getenv("NESRECOMP_SMOOTH_SPRITES");
-        kirby_sprite_interpolator_set_enabled((smooth_env && *smooth_env)
-            ? parse_bool_str(smooth_env, cfg_smooth) : cfg_smooth);
+        int v = (smooth_env && *smooth_env) ? parse_bool_str(smooth_env, cfg_smooth) : cfg_smooth;
+        kirby_sprite_interpolator_set_enabled(v);
+        g_nes_config.smooth_sprites = v ? 1 : 0;
     }
 
     if (!s_cli_wide_actors_set) {
         const char *wa_env = getenv("NESRECOMP_WIDE_ACTORS");
-        kirby_wide_actors_set_enabled((wa_env && *wa_env)
-            ? parse_bool_str(wa_env, cfg_wide_actors) : cfg_wide_actors);
+        int v = (wa_env && *wa_env) ? parse_bool_str(wa_env, cfg_wide_actors) : cfg_wide_actors;
+        kirby_wide_actors_set_enabled(v);
+        g_nes_config.wide_actors = v ? 1 : 0;
     }
 
     if (!s_cli_clean_scrolling_set) {
         const char *cs_env = getenv("NESRECOMP_CLEAN_SCROLLING");
-        kirby_clean_scrolling_set_enabled((cs_env && *cs_env)
-            ? parse_bool_str(cs_env, cfg_clean_scrolling) : cfg_clean_scrolling);
+        int v = (cs_env && *cs_env) ? parse_bool_str(cs_env, cfg_clean_scrolling) : cfg_clean_scrolling;
+        kirby_clean_scrolling_set_enabled(v);
+        g_nes_config.clean_scrolling = v ? 1 : 0;
     }
 
     if (!s_cli_expand_hud_set) {
@@ -542,15 +545,18 @@ void game_on_init(void) {
 
     if (!s_cli_widescreen_set) {
         const char *ws_env = getenv("NESRECOMP_WIDESCREEN");
+        NesAspectMode mode;
         if (ws_env && *ws_env && strcmp(ws_env, "0") != 0) {
-            nes_video_set_aspect_mode(NES_ASPECT_16_9);
+            mode = NES_ASPECT_16_9;
         } else {
-            NesAspectMode mode = (NesAspectMode)g_nes_config.aspect_mode;
+            mode = (NesAspectMode)g_nes_config.aspect_mode;
             if (mode == NES_ASPECT_STOCK && g_nes_config.widescreen) {
                 mode = NES_ASPECT_16_9;
             }
-            nes_video_set_aspect_mode(mode);
         }
+        nes_video_set_aspect_mode(mode);
+        g_nes_config.aspect_mode = (int)mode;
+        g_nes_config.widescreen = (mode != NES_ASPECT_STOCK) ? 1 : 0;
     }
 
 #if !defined(NESRECOMP_HEADLESS) || !NESRECOMP_HEADLESS
@@ -734,6 +740,19 @@ void game_on_frame(uint64_t frame_count) {
 #endif
 }
 
+void game_on_overlay_closed(void) {
+#if !defined(NESRECOMP_HEADLESS) || !NESRECOMP_HEADLESS
+    int numkeys = 0;
+    const Uint8 *keys = SDL_GetKeyboardState(&numkeys);
+    SDL_Keymod mods = SDL_GetModState();
+    s_prev_hotkey_down[KIRBY_HK_MARGIN_STYLE]     = (Uint8)keybinds_hotkey_down(KIRBY_HK_MARGIN_STYLE, keys, numkeys, mods);
+    s_prev_hotkey_down[KIRBY_HK_EXPAND_HUD]       = (Uint8)keybinds_hotkey_down(KIRBY_HK_EXPAND_HUD, keys, numkeys, mods);
+    s_prev_hotkey_down[KIRBY_HK_EMISSIVE_LIGHTS]  = (Uint8)keybinds_hotkey_down(KIRBY_HK_EMISSIVE_LIGHTS, keys, numkeys, mods);
+    s_prev_hotkey_down[KIRBY_HK_PILLARBOX_BORDER] = (Uint8)keybinds_hotkey_down(KIRBY_HK_PILLARBOX_BORDER, keys, numkeys, mods);
+    s_prev_hotkey_down[KIRBY_HK_ABILITY_COLORS]   = (Uint8)keybinds_hotkey_down(KIRBY_HK_ABILITY_COLORS, keys, numkeys, mods);
+#endif
+}
+
 extern void runner_screenshot(const char *path);
 static int s_widescreen_shots = 0;
 
@@ -835,11 +854,12 @@ int game_handle_arg(const char *key, const char *val) {
     }
     if (strcmp(key, "--widescreen") == 0) {
         NesAspectMode mode = NES_ASPECT_16_9;
-        if (val && nes_video_aspect_from_name(val, &mode)) {
-            nes_video_set_aspect_mode(mode);
-        } else {
-            nes_video_set_aspect_mode(NES_ASPECT_16_9);
+        if (!val || !nes_video_aspect_from_name(val, &mode)) {
+            mode = NES_ASPECT_16_9;
         }
+        nes_video_set_aspect_mode(mode);
+        g_nes_config.aspect_mode = (int)mode;
+        g_nes_config.widescreen = (mode != NES_ASPECT_STOCK) ? 1 : 0;
         s_cli_widescreen_set = 1;
         return 1;
     }
@@ -955,6 +975,7 @@ int game_handle_arg(const char *key, const char *val) {
     if (strcmp(key, "--smooth-sprites") == 0) {
         int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
         kirby_sprite_interpolator_set_enabled(en);
+        g_nes_config.smooth_sprites = en ? 1 : 0;
         s_cli_smooth_sprites_set = 1;
         return 1;
     }
@@ -1029,12 +1050,14 @@ int game_handle_arg(const char *key, const char *val) {
     if (strcmp(key, "--wide-actors") == 0) {
         int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
         kirby_wide_actors_set_enabled(en);
+        g_nes_config.wide_actors = en ? 1 : 0;
         s_cli_wide_actors_set = 1;
         return 1;
     }
     if (strcmp(key, "--clean-scrolling") == 0) {
         int en = parse_bool_str(val, 1);
         kirby_clean_scrolling_set_enabled(en);
+        g_nes_config.clean_scrolling = en ? 1 : 0;
         s_cli_clean_scrolling_set = 1;
         return 1;
     }
@@ -1252,69 +1275,71 @@ static const NesOverlayOption s_kirby_overlay_options[] = {
     { "stereo_sfx", NES_OVERLAY_TAB_AUDIO, "Directional Stereo SFX",
       "Pan sound effects horizontally based on on-screen position.",
       NES_OPT_BOOL, offsetof(NesConfig, stereo_sfx), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_spatial_sfx_set_enabled, NULL },
+      NES_OPT_FLAG_NONE, kirby_spatial_sfx_set_enabled, NULL, NULL },
     { "stereo_sfx_width", NES_OVERLAY_TAB_AUDIO, "Stereo Width",
       "Stereo separation intensity for directional SFX.",
       NES_OPT_INT, offsetof(NesConfig, stereo_sfx_width), 0, 100, 5, NULL, NULL, "%",
-      NES_OPT_FLAG_NONE, kirby_spatial_sfx_set_width, NULL },
+      NES_OPT_FLAG_NONE, kirby_spatial_sfx_set_width, NULL, NULL },
 
     /* Game enhancements */
     { "no_slowdown", NES_OVERLAY_TAB_GAME, "No Slowdown",
       "Grant +100% CPU cycles per frame to reduce NES lag.",
       NES_OPT_BOOL, offsetof(NesConfig, no_slowdown), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, overlay_apply_no_slowdown, NULL },
+      NES_OPT_FLAG_NONE, overlay_apply_no_slowdown, NULL, NULL },
     { "smooth_sprites", NES_OVERLAY_TAB_GAME, "Smooth Sprites",
       "Sub-frame sprite motion smoothing (4:3 mode).",
       NES_OPT_BOOL, offsetof(NesConfig, smooth_sprites), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_sprite_interpolator_set_enabled, NULL },
+      NES_OPT_FLAG_NONE, kirby_sprite_interpolator_set_enabled, NULL, NULL },
     { "wide_actors", NES_OVERLAY_TAB_GAME, "Wide Actors",
       "Extend enemy and projectile simulation in widescreen margins.",
       NES_OPT_BOOL, offsetof(NesConfig, wide_actors), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_wide_actors_set_enabled, NULL },
+      NES_OPT_FLAG_NONE, kirby_wide_actors_set_enabled, NULL, NULL },
     { "reflections", NES_OVERLAY_TAB_GAME, "Water Reflections",
       "Render subtle dynamic reflections on water surfaces.",
       NES_OPT_BOOL, offsetof(NesConfig, reflections), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_reflections_set_enabled, NULL },
+      NES_OPT_FLAG_NONE, kirby_reflections_set_enabled, NULL, NULL },
     { "underwater_translucency", NES_OVERLAY_TAB_GAME, "Underwater Translucency",
       "Blend sprites beneath translucent water tiles.",
       NES_OPT_BOOL, offsetof(NesConfig, underwater_translucency), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_underwater_translucency_set_enabled, NULL },
+      NES_OPT_FLAG_NONE, kirby_underwater_translucency_set_enabled, NULL, NULL },
     { "emissive_lights", NES_OVERLAY_TAB_GAME, "Emissive Lights",
       "Subtle 8-bit glow around stars, fire, and lamps.",
       NES_OPT_BOOL, offsetof(NesConfig, emissive_lights), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_emissive_lights_set_enabled, NULL },
+      NES_OPT_FLAG_NONE, kirby_emissive_lights_set_enabled, NULL, NULL },
     { "ability_colors", NES_OVERLAY_TAB_GAME, "Ability Colors",
       "Tint Kirby based on active copy ability (Off/NES/RGB).",
       NES_OPT_ENUM, offsetof(NesConfig, ability_colors), 0, 2, 1, s_kirby_ability_choices, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_ability_colors_set_mode, NULL },
+      NES_OPT_FLAG_NONE, kirby_ability_colors_set_mode, NULL, NULL },
     { "animated_stars", NES_OVERLAY_TAB_GAME, "Animated Gravity Stars (7-5)",
       "Animates gravity-current star columns in Rainbow Resort Stage 5 (3D Classics inspired).",
       NES_OPT_BOOL, offsetof(NesConfig, animated_stars), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_animated_stars_set_enabled, NULL },
+      NES_OPT_FLAG_NONE, kirby_animated_stars_set_enabled, NULL, NULL },
     { "clean_scrolling", NES_OVERLAY_TAB_GAME, "Clean Scrolling",
       "Hide NES scrolling seam artifacts at screen edges.",
       NES_OPT_BOOL, offsetof(NesConfig, clean_scrolling), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_clean_scrolling_set_enabled, NULL },
+      NES_OPT_FLAG_NONE, kirby_clean_scrolling_set_enabled, NULL, NULL },
     { "expand_hud", NES_OVERLAY_TAB_GAME, "Expand HUD",
       "Extend HUD background into widescreen side margins.",
       NES_OPT_BOOL, offsetof(NesConfig, expand_hud), 0, 1, 1, NULL, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_widescreen_set_expand_hud, overlay_widescreen_enabled },
+      NES_OPT_FLAG_NONE, kirby_widescreen_set_expand_hud, overlay_widescreen_enabled,
+      "Requires Widescreen (Video > Aspect Ratio)" },
     { "margin_style", NES_OVERLAY_TAB_GAME, "Margin Style",
       "Visual treatment for out-of-bounds widescreen columns.",
       NES_OPT_ENUM, offsetof(NesConfig, margin_style), 0, 4, 1, s_kirby_margin_choices, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_widescreen_set_oob_style, overlay_widescreen_enabled },
+      NES_OPT_FLAG_NONE, kirby_widescreen_set_oob_style, overlay_widescreen_enabled,
+      "Requires Widescreen (Video > Aspect Ratio)" },
     { "jump_buffer_frames", NES_OVERLAY_TAB_GAME, "Jump Buffer",
       "Accept jump presses slightly before landing (frames).",
       NES_OPT_INT, offsetof(NesConfig, jump_buffer_frames), 0, 15, 1, NULL, NULL, "f",
-      NES_OPT_FLAG_NONE, kirby_jump_assist_set_jump_buffer_frames, NULL },
+      NES_OPT_FLAG_NONE, kirby_jump_assist_set_jump_buffer_frames, NULL, NULL },
     { "coyote_time_frames", NES_OVERLAY_TAB_GAME, "Coyote Time",
       "Allow jumping briefly after walking off a ledge (frames).",
       NES_OPT_INT, offsetof(NesConfig, coyote_time_frames), 0, 15, 1, NULL, NULL, "f",
-      NES_OPT_FLAG_NONE, kirby_jump_assist_set_coyote_time_frames, NULL },
+      NES_OPT_FLAG_NONE, kirby_jump_assist_set_coyote_time_frames, NULL, NULL },
     { "hover_button_mode", NES_OVERLAY_TAB_GAME, "Hover Button",
       "Controls used to puff up and hover (Up / Both / Jump).",
       NES_OPT_ENUM, offsetof(NesConfig, hover_button_mode), 0, 2, 1, s_kirby_hover_choices, NULL, NULL,
-      NES_OPT_FLAG_NONE, kirby_jump_assist_set_hover_button_mode, NULL },
+      NES_OPT_FLAG_NONE, kirby_jump_assist_set_hover_button_mode, NULL, NULL },
 };
 
 const struct NesOverlayOption *game_get_overlay_options(int *out_count) {
