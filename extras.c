@@ -1235,15 +1235,16 @@ static const char *const s_kirby_margin_choices[]  = { "Off", "Fade", "Border", 
 static const char *const s_kirby_hover_choices[]   = { "Up", "Both", "Jump" };
 
 static void overlay_apply_no_slowdown(int enabled) {
-    runtime_set_overclock_pct(enabled ? g_nes_config.overclock_pct : 0);
-}
-
-static void overlay_apply_overclock_pct(int pct) {
-    runtime_set_overclock_pct(g_nes_config.no_slowdown ? pct : 0);
+    int pct = g_nes_config.overclock_pct > 0 ? g_nes_config.overclock_pct : 100;
+    runtime_set_overclock_pct(enabled ? pct : 0);
 }
 
 static int overlay_widescreen_enabled(void) {
     return g_render_width > 256;
+}
+
+int game_get_max_players(void) {
+    return 1;
 }
 
 static const NesOverlayOption s_kirby_overlay_options[] = {
@@ -1259,13 +1260,9 @@ static const NesOverlayOption s_kirby_overlay_options[] = {
 
     /* Game enhancements */
     { "no_slowdown", NES_OVERLAY_TAB_GAME, "No Slowdown",
-      "Grant bonus CPU cycles per frame to reduce NES lag.",
+      "Grant +100% CPU cycles per frame to reduce NES lag.",
       NES_OPT_BOOL, offsetof(NesConfig, no_slowdown), 0, 1, 1, NULL, NULL, NULL,
       NES_OPT_FLAG_NONE, overlay_apply_no_slowdown, NULL },
-    { "overclock_pct", NES_OVERLAY_TAB_GAME, "Overclock",
-      "Extra CPU budget percentage when No Slowdown is ON.",
-      NES_OPT_INT, offsetof(NesConfig, overclock_pct), 0, 400, 25, NULL, NULL, "%",
-      NES_OPT_FLAG_NONE, overlay_apply_overclock_pct, NULL },
     { "smooth_sprites", NES_OVERLAY_TAB_GAME, "Smooth Sprites",
       "Sub-frame sprite motion smoothing (4:3 mode).",
       NES_OPT_BOOL, offsetof(NesConfig, smooth_sprites), 0, 1, 1, NULL, NULL, NULL,
