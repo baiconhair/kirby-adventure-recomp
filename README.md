@@ -5,7 +5,7 @@
 **A native C11 static recompilation of *Kirby's Adventure (USA)* for Linux x86_64, Windows x64, and Android**, built on the [NESRecomp](https://github.com/baiconhair/nesrecomp) framework.
 
 [![Platform](https://img.shields.io/badge/Platform-Linux%20x64%20%7C%20Windows%20x64%20%7C%20Android-2ea44f?style=for-the-badge)](https://github.com/baiconhair/kirby-adventure-recomp)
-[![Performance](https://img.shields.io/badge/Performance-860%20FPS%20SDL%204%3A3%20%7C%201%2C900%20FPS%20Headless-00b8d4?style=for-the-badge)](BENCHMARK_BASELINE.md)
+[![Performance](https://img.shields.io/badge/Performance-3%2C516%20FPS%20SDL%204%3A3%20%7C%2015%2C511%20FPS%20Headless-00b8d4?style=for-the-badge)](BENCHMARK_BASELINE.md)
 [![RecompLauncher](https://img.shields.io/badge/RecompLauncher-Ready-7c4dff?style=for-the-badge)](recomplauncher.json)
 [![Status](https://img.shields.io/badge/Status-Experimental%20%2F%20WiP-f59e0b?style=for-the-badge)](#)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0-blue?style=for-the-badge)](LICENSE)
@@ -67,7 +67,7 @@
 
 - **Native Execution (No CPU Emulation)**: All 6502 code is statically recompiled into 102 split C11 bank translation units with partitioned per-bank dispatch tables.
 - **Accurate MMC3 Support**: Custom `$D805` trampoline (`TRAMP_MMC3_REGION`), runtime bank switching, `$C0BE` `absorb_jsr_ret`, and Bank 17 indirect continuations.
-- **High Performance**: **1,900.0 FPS (Headless minimal)** / **859.8 FPS (SDL Present 4:3)** / **749.3 FPS (SDL Present 16:9)** uncapped (**6.64×** headless, **3.01×** SDL 4:3 over initial baseline), with selective LTO, optional Fast APU audio batching, and 2-stage PGO (`make pgo`).
+- **High Performance**: **15,511.6 FPS (Headless minimal)** / **3,516.5 FPS (SDL Present 4:3)** / **2,206.2 FPS (SDL Present 16:9)** uncapped (**54.24×** headless, **12.30×** SDL 4:3 over initial baseline), with lazy event-driven APU, selective LTO, selective `-O3`, optional Fast APU audio batching, and 2-stage PGO (`make pgo`).
 - **Multi-Platform**:
   - **Linux x86_64** with SDL2 rendering/audio and automatic gamepad support (Xbox, PlayStation, Switch, generic USB).
   - **Windows x64 (MinGW-w64, Experimental)** with bundled SDL2 libraries (`kirby_recomp.exe` + `SDL2.dll`) and RecompLauncher wrapper (`kirby-recomp.cmd` / `kirby-recomp.ps1`).
@@ -98,9 +98,9 @@ Measured over 1,000 gameplay frames (300-frame warmup, median of 3 hermetic runs
 | Build / Mode | Median FPS | Frame Time | Speedup vs. Baseline |
 | :--- | :---: | :---: | :---: |
 | Initial Baseline (Stage 1) | 286.0 FPS | 3.496 ms | 1.00× |
-| **Headless Minimal (`kirby_recomp_headless`)** | **1,900.0 FPS** | **0.526 ms** | **6.64×** |
-| **SDL Present 4:3 (`--benchmark-sdl`, `offscreen/opengl`)** | **859.8 FPS** | **1.163 ms** | **3.01×** |
-| **SDL Present 16:9 (`--benchmark-sdl --widescreen`)** | **749.3 FPS** | **1.335 ms** | **2.62×** |
+| **Headless Minimal (`kirby_recomp_headless`)** | **15,511.6 FPS** | **0.064 ms** | **54.24×** |
+| **SDL Present 4:3 (`--benchmark-sdl`, `offscreen/opengl`)** | **3,516.5 FPS** | **0.284 ms** | **12.30×** |
+| **SDL Present 16:9 (`--benchmark-sdl --widescreen`)** | **2,206.2 FPS** | **0.453 ms** | **7.71×** |
 
 ---
 
@@ -111,7 +111,7 @@ This project ships a [`recomplauncher.json`](recomplauncher.json) manifest and p
 - **Verified Copies:** Automatically verifies `Kirby's Adventure (USA).nes` (PRG0, `786,448` bytes, CRC32 `0x4F20B058`).
 - **One-Click Prepare:** Recompiles and patches the game locally inside `{data}/build/` directly from your ROM without modifying `{install}`.
 - **Optional Portable Windows Toolchain:** On Windows, Easy Setup provides two `default: true` checkboxes (`prepare.options`) to download portable **w64devkit 2.12.1** (`gcc` + `make`, ~66 MB) and **Python 3.12.10 embeddable** (~11 MB) into `{data}/toolchain/` with SHA-256 verification and **no admin rights** — only used if the tools are missing locally.
-- **Launcher Settings & Data Isolation:** Honors `RECOMPLAUNCHER_DATA` for `config.ini`, `saves/`, `savestates/`, and `keybinds.ini`, exposing all 25 Display, Enhancement, Audio, and Input settings directly in the launcher UI (with keyboard and gamepad active simultaneously by default for Player 1).
+- **Launcher Settings & Data Isolation:** Honors `RECOMPLAUNCHER_DATA` for `config.ini`, `saves/`, `savestates/`, and `keybinds.ini`, exposing all 28 Display, Enhancement, Audio, and Input settings directly in the launcher UI (with keyboard and gamepad active simultaneously by default for Player 1).
 
 ---
 
@@ -180,7 +180,7 @@ Or run the binary directly:
 | **Start** | `Return` (Enter) | Start |
 | **Select** | `\` (Backslash) | Back / Select |
 
-Keybindings can be customized in `keybinds.ini`.
+Keybindings can be customized in `keybinds.ini`. Press **`Esc`** (or the gamepad **Guide** button) anytime to open the in-game **Pause & Settings Overlay** (`Main`, `Video`, `Audio`, `Controls`, and `Game` tabs).
 
 ### Runtime Hotkeys (Enhancements)
 
@@ -227,6 +227,7 @@ The `[hotkeys]` section is generated automatically in `keybinds.ini` on first la
 | **Underwater Transparency** | `--underwater-translucency [0\|1]` / `--water-transparency [0\|1]` | `[Enhancements] UnderwaterTranslucency` | `0` |
 | **Emissive Lighting** | `--emissive-lights [0\|1]` / `--no-emissive-lights` (runtime hotkey `L`) | `[Enhancements] EmissiveLights` | `0` |
 | **Animated Gravity Stars (7-5)** | `--animated-stars [0\|1]` / `--no-animated-stars` | `[Enhancements] AnimatedStars` | `0` |
+| **Kirby Ability Colors** | `--ability-colors <off\|nes\|rgb>` (runtime hotkey `C`) | `[Enhancements] AbilityColors` | `off` |
 | **Spatial Stereo SFX** | `--stereo-sfx [0\|1]`, `--stereo-sfx-width <0..100>` | `[Audio] StereoSfx`, `StereoSfxWidth` | `0`, `75` |
 | **Fast APU** | `--fast-apu [0\|1]` | `[Audio] FastApu` | `0` |
 | **No-Slowdown (Overclock)** | `--overclock <pct>` (`0` disables) | `[Enhancements] NoSlowdown`, `OverclockPercent` | `0`, `100` |
@@ -241,7 +242,7 @@ The `[hotkeys]` section is generated automatically in `keybinds.ini` on first la
 <details>
 <summary><b>Environment Overrides & Telemetry Flags</b></summary>
 
-- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_ANIMATED_STARS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_ANIMATED_STARS`, `NESRECOMP_ABILITY_COLORS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
 - **Linux Wayland default:** On Wayland sessions (`WAYLAND_DISPLAY` set), the runner automatically prefers the native `wayland` SDL2 video driver (falling back to X11/default SDL drivers if unavailable) to avoid XWayland + NVIDIA PRIME fullscreen tearing. Override manually with `SDL_VIDEODRIVER=x11` (or any SDL2 video driver).
 - **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.
 
