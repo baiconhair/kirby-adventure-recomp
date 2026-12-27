@@ -115,6 +115,7 @@ const char *game_get_name(void) {
 #include "kirby_reflections.h"
 #include "kirby_emissive_lights.h"
 #include "kirby_ability_colors.h"
+#include "kirby_animated_stars.h"
 #include "kirby_wide_actors.h"
 #include "nes_video.h"
 
@@ -246,7 +247,7 @@ static int parse_frames_str(const char *v, int default_enabled_frames) {
 static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int *clean_scrolling_out,
                                      int *expand_hud_out, int *margin_style_out, int *reflections_out,
                                      int *underwater_translucency_out, int *emissive_lights_out,
-                                     int *ability_colors_out,
+                                     int *ability_colors_out, int *animated_stars_out,
                                      int *jump_buffer_out, int *coyote_time_out, int *hover_button_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
@@ -298,6 +299,8 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                     if (kirby_ability_colors_parse_mode(v, &parsed)) {
                         *ability_colors_out = parsed;
                     }
+                } else if (strcmp(k, "AnimatedStars") == 0 && animated_stars_out) {
+                    *animated_stars_out = val;
                 } else if (strcmp(k, "FastApu") == 0) {
                     apu_set_fast_mode(val != 0);
                 } else if ((strcasecmp(k, "JumpBuffer") == 0 || strcasecmp(k, "jump_buffer") == 0) && jump_buffer_out) {
@@ -317,6 +320,7 @@ static int s_cli_reflections_set = 0;
 static int s_cli_underwater_translucency_set = 0;
 static int s_cli_emissive_lights_set = 0;
 static int s_cli_ability_colors_set = 0;
+static int s_cli_animated_stars_set = 0;
 static int s_cli_smooth_sprites_set = 0;
 static int s_cli_widescreen_set = 0;
 static int s_cli_crt_aspect_set = 0;
@@ -338,6 +342,7 @@ void game_on_init(void) {
     kirby_reflections_init();
     kirby_emissive_lights_init();
     kirby_ability_colors_init();
+    kirby_animated_stars_init();
     kirby_widescreen_init();
     kirby_sprite_interpolator_init();
     kirby_wide_actors_init();
@@ -353,13 +358,14 @@ void game_on_init(void) {
     int cfg_underwater_translucency = g_nes_config.underwater_translucency;
     int cfg_emissive_lights = g_nes_config.emissive_lights;
     int cfg_ability_colors = g_nes_config.ability_colors;
+    int cfg_animated_stars = g_nes_config.animated_stars;
     int cfg_jump_buffer = g_nes_config.jump_buffer_frames;
     int cfg_coyote_time = g_nes_config.coyote_time_frames;
     int cfg_hover_button = g_nes_config.hover_button_mode;
     read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling,
                              &cfg_expand_hud, &cfg_margin_style, &cfg_reflections,
                              &cfg_underwater_translucency, &cfg_emissive_lights,
-                             &cfg_ability_colors,
+                             &cfg_ability_colors, &cfg_animated_stars,
                              &cfg_jump_buffer, &cfg_coyote_time, &cfg_hover_button);
 
     if (!s_cli_reflections_set) {
@@ -398,6 +404,13 @@ void game_on_init(void) {
         }
         kirby_ability_colors_set_mode(v);
         g_nes_config.ability_colors = kirby_ability_colors_get_mode();
+    }
+
+    if (!s_cli_animated_stars_set) {
+        const char *as_env = getenv("NESRECOMP_ANIMATED_STARS");
+        int v = (as_env && *as_env) ? parse_bool_str(as_env, cfg_animated_stars) : cfg_animated_stars;
+        kirby_animated_stars_set_enabled(v);
+        g_nes_config.animated_stars = v ? 1 : 0;
     }
 
     if (!s_cli_smooth_sprites_set) {
@@ -983,6 +996,19 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_emissive_lights_set = 1;
         return 1;
     }
+    if (strcmp(key, "--animated-stars") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_animated_stars_set_enabled(en);
+        g_nes_config.animated_stars = en ? 1 : 0;
+        s_cli_animated_stars_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-animated-stars") == 0) {
+        kirby_animated_stars_set_enabled(0);
+        g_nes_config.animated_stars = 0;
+        s_cli_animated_stars_set = 1;
+        return 1;
+    }
     if (strcmp(key, "--ability-colors") == 0) {
         int mode = KIRBY_ABILITY_COLORS_NES;
         if (val && *val) {
@@ -1132,6 +1158,7 @@ const char *game_arg_usage(void) {
            "  --water-reflections [0|1] Enable planar water reflections (default 0)\n"
            "  --underwater-translucency [0|1] Enable submerged sprite translucency (default 0)\n"
            "  --emissive-lights [0|1]   Enable diegetic 8-bit emissive lighting (default 0; hotkey L)\n"
+           "  --animated-stars [0|1]    Animate gravity-current star columns in World 7-5 (default 0)\n"
            "  --wide-actors [0|1]       Enable expanded actor spawning/culling in widescreen (enemy spawning paused in title demo)\n"
            "  --clean-scrolling [0|1]   Mitigate horizontal scrolling seam artifacts (default 1)\n"
            "  --expand-hud [0|1]        Extend HUD border into widescreen margins (default 1)\n"
@@ -1172,6 +1199,9 @@ void game_run_main(void) {
 }
 
 void game_post_render(uint32_t *framebuf) {
+    if (kirby_animated_stars_is_enabled()) {
+        kirby_animated_stars_render(framebuf, g_render_width, 240, g_widescreen_left);
+    }
     if (kirby_reflections_is_enabled() || kirby_underwater_translucency_is_enabled()) {
         kirby_reflections_render(framebuf, g_render_width, 240, g_widescreen_left);
     }

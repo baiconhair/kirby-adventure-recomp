@@ -60,6 +60,7 @@ jobs:
           make test-wide-actors
           make test-pillarbox-border
           make test-water-reflections
+          make test-animated-stars
 
       - name: Run unit tests with ASan and UBSan
         env:
@@ -82,6 +83,11 @@ jobs:
             tests/test_water_reflections.c kirby_reflections.c -lm \
             -o build/san/test_water_reflections
           ./build/san/test_water_reflections
+
+          gcc "${SAN_FLAGS[@]}" -I. -Inesrecomp/runner/include -Inesrecomp/runner/src \
+            tests/test_animated_stars.c kirby_animated_stars.c \
+            -o build/san/test_animated_stars
+          ./build/san/test_animated_stars
 
       - name: Stage and verify Linux RecompLauncher package
         run: |

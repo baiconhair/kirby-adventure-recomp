@@ -59,4 +59,7 @@ int         kirby_widescreen_get_bg_pixel(int fb_x, int sy, uint32_t *out_color,
 /* Populates *out and returns 1 if widescreen/clean-scrolling rendered BG bands on the current frame. */
 int         kirby_widescreen_get_bg_snapshot(KirbyWsBgSnapshot *out);
 
+/* Updates the widescreen BG opacity/color cache at (fb_x, sy) when already written this frame. */
+void        kirby_widescreen_set_bg_pixel(int fb_x, int sy, uint32_t color, int opaque);
+
 #endif /* KIRBY_WIDESCREEN_RENDERER_H */

@@ -181,6 +181,16 @@ int kirby_widescreen_get_bg_snapshot(KirbyWsBgSnapshot *out) {
     return 1;
 }
 
+void kirby_widescreen_set_bg_pixel(int fb_x, int sy, uint32_t color, int opaque) {
+    if (s_ws_bg_opq_frame != g_frame_count) return;
+    if (fb_x < 0 || fb_x >= NES_MAX_RENDER_WIDTH || sy < 0 || sy >= 240) return;
+    if ((uint16_t)(s_bg_opaque[sy][fb_x] & ~1u) != s_ws_epoch) return;
+    s_bg_opaque[sy][fb_x] = (uint16_t)(s_ws_epoch + (uint16_t)(opaque != 0));
+    if (s_ws_bg_col_frame == g_frame_count) {
+        s_ws_bg_color[sy][fb_x] = color;
+    }
+}
+
 static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h,
                                             int native_x0, int hud_split_y,
                                             uint8_t ppuctrl, const uint8_t *chr,

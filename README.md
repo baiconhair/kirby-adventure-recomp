@@ -83,6 +83,7 @@
   - **Planar Water Reflections** (`kirby_reflections.c`): Real-time planar water reflections driven by the game's Bank `0x12` collision table and pre-IRQ sprite layer.
   - **Underwater Transparency** (`kirby_reflections.c`): Optional submerged sprite translucency blended against the local water background (and reflections when both are enabled) using the Bank `0x12` collision table.
   - **Diegetic 8-Bit Emissive Lighting** (`kirby_emissive_lights.c`): Optional integer Bayer 4×4 dithered local lighting around luminous Copy Abilities (Fire, Spark, Fireball, Beam, Laser, Light, Crash, UFO, Star Rod, Invincibility Candy), stars, Warp Stars, Cool Spook, and luminous boss attacks (Mr. Shine & Mr. Bright, Kracko, Heavy Mole, Dedede, Nightmare), including short-range torchlight in unlit dark rooms with zero impact on simulation determinism.
+  - **Animated Gravity Stars (7-5)** (`kirby_animated_stars.c`): Optional 3D Classics-inspired scrolling star columns in Rainbow Resort Stage 5 (`room 0x00A5`), flowing in each column's gravity current direction (up for `prop 0x03`, down for `prop 0x09`) with full sprite occlusion and zero impact on simulation determinism.
   - **Kirby Ability Colors** (`kirby_ability_colors.c`): Optional per-ability Kirby recoloring (`off`, authentic `nes` palette compatible with `raw`/`2c02`/`fbx`, or `rgb` expanded palette tuned for contrast) tracked per-OAM entity slot with zero impact on enemies or simulation determinism (`--ability-colors off|nes|rgb`, hotkey `C`).
   - **Directional Spatial Stereo SFX** (`kirby_spatial_sfx.c`): Stereo panning for sound effects based on on-screen actor/event positions.
   - **No-Slowdown Mode (CPU Overclock)**: Eliminates original hardware slowdown without altering audio pitch, video timing, or MMC3 raster splits.
@@ -225,6 +226,7 @@ The `[hotkeys]` section is generated automatically in `keybinds.ini` on first la
 | **Water Reflections** | `--water-reflections [0\|1]` / `--no-reflections` | `[Enhancements] Reflections` | `0` |
 | **Underwater Transparency** | `--underwater-translucency [0\|1]` / `--water-transparency [0\|1]` | `[Enhancements] UnderwaterTranslucency` | `0` |
 | **Emissive Lighting** | `--emissive-lights [0\|1]` / `--no-emissive-lights` (runtime hotkey `L`) | `[Enhancements] EmissiveLights` | `0` |
+| **Animated Gravity Stars (7-5)** | `--animated-stars [0\|1]` / `--no-animated-stars` | `[Enhancements] AnimatedStars` | `0` |
 | **Spatial Stereo SFX** | `--stereo-sfx [0\|1]`, `--stereo-sfx-width <0..100>` | `[Audio] StereoSfx`, `StereoSfxWidth` | `0`, `75` |
 | **Fast APU** | `--fast-apu [0\|1]` | `[Audio] FastApu` | `0` |
 | **No-Slowdown (Overclock)** | `--overclock <pct>` (`0` disables) | `[Enhancements] NoSlowdown`, `OverclockPercent` | `0`, `100` |
@@ -239,7 +241,7 @@ The `[hotkeys]` section is generated automatically in `keybinds.ini` on first la
 <details>
 <summary><b>Environment Overrides & Telemetry Flags</b></summary>
 
-- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_ANIMATED_STARS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
 - **Linux Wayland default:** On Wayland sessions (`WAYLAND_DISPLAY` set), the runner automatically prefers the native `wayland` SDL2 video driver (falling back to X11/default SDL drivers if unavailable) to avoid XWayland + NVIDIA PRIME fullscreen tearing. Override manually with `SDL_VIDEODRIVER=x11` (or any SDL2 video driver).
 - **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.
 

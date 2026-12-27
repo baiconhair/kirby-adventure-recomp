@@ -593,6 +593,29 @@
       ]
     },
     {
+      "id": "animated_stars",
+      "label": "Animated Gravity Stars (7-5)",
+      "help": "Animates the gravity-current star columns in Rainbow Resort Stage 5 (inspired by 3D Classics).",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/AnimatedStars": "0"
+      },
+      "choices": [
+        {
+          "label": "Off (Stock NES)",
+          "set": {
+            "Enhancements/AnimatedStars": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/AnimatedStars": "1"
+          }
+        }
+      ]
+    },
+    {
       "id": "no_slowdown",
       "label": "No-Slowdown Mode (CPU Overclock)",
       "help": "Removes original game slowdown without changing audio pitch or visual timing.",
