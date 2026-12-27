@@ -83,6 +83,7 @@ RUNNER_SRCS := \
     nesrecomp/runner/src/rollback/nes_session_config.c \
     nesrecomp/runner/src/save_ram.c \
     nesrecomp/runner/src/config.c \
+    nesrecomp/runner/src/overlay_menu.c \
     nesrecomp/runner/src/launcher.c \
     nesrecomp/runner/src/crc32.c \
     nesrecomp/runner/src/coroutine.c \

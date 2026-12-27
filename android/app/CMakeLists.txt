@@ -55,6 +55,7 @@ set(RUNNER_SRCS
     ${KIRBY_ROOT}/nesrecomp/runner/src/rollback/nes_session_config.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/save_ram.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/config.c
+    ${KIRBY_ROOT}/nesrecomp/runner/src/overlay_menu.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/launcher.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/crc32.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/coroutine.c
