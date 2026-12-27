@@ -69,6 +69,7 @@ set(RUNNER_SRCS
     ${KIRBY_ROOT}/nesrecomp/runner/src/apu_shadow.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/color_lut.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/voxel_renderer.c
+    ${KIRBY_ROOT}/nesrecomp/runner/src/pillarbox_border.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/voxel_screen_profile.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/foreign_controller.c
     ${KIRBY_ROOT}/nesrecomp/runner/src/mod_function_hooks.c
