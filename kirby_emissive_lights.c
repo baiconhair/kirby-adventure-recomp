@@ -379,8 +379,10 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
     uint8_t ability = g_ram[0x05E3];
     if (ability == 0xFF) return; /* Normal Kirby has no passive aura */
 
-    int is_attack  = (g_ram[0x05E1] == 0x0A);
     int underwater = (g_ram[0x05F7] != 0);
+    /* $05E1 == 0x0C is active Copy Ability attack (0x0A is Air Puff / Spit Star);
+     * underwater ($05F7 != 0) B spits water using 0x0C rather than firing luminous abilities. */
+    int is_attack  = (g_ram[0x05E1] == 0x0C && !underwater);
 
     /* NES-harmonic desaturated tints: brighten terrain naturally without neon cast.
      * Passive aura is subtle but perceptible even in daytime stages;
