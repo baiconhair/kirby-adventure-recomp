@@ -966,6 +966,10 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
     const uint32_t *bg_col_snap = dark_room ? ppu_renderer_get_bg_color_snapshot(&bg_col_w) : NULL;
     if (bg_opq_w <= 0) bg_opq_snap = NULL;
     if (!bg_opq_snap || bg_col_w != bg_opq_w) bg_col_snap = NULL;
+    /* In widescreen custom-render mode, ppu_render_frame() records the 256-wide
+     * native viewport snapshot (indexed by px - native_x0); in 4:3 or ppu_dot,
+     * bg_opq_w == out_w (indexed directly by px). */
+    const int bg_opq_x0 = (bg_opq_w == out_w) ? 0 : native_x0;
 
     KirbyWsBgSnapshot ws;
     const int ws_active = kirby_widescreen_get_bg_snapshot(&ws);
@@ -975,10 +979,12 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
     const int      ws_right_start = ws_active ? ws.right_start : out_w;
 
     uint32_t bg_universal = g_nes_palette[g_ppu_pal[0] & 0x3F];
-    /* Pure-black night/space/cave backdrop (not a pre-Light dark room): allow a
-     * gentle outer dithered halo in open dark sky so mid-air stars & bosses glow
-     * subtly instead of vanishing in empty space, while keeping daytime skies clean. */
-    int black_sky = (!dark_room && ((bg_universal & 0x00F0F0F0u) == 0u)) ? 1 : 0;
+    /* Dark night/space/cave backdrop (NES row-0 dark hues & pure black, luma <= 48,
+     * excluding pre-Light dark rooms): allow a gentle dithered halo in open dark sky
+     * so mid-air stars, attacks & bosses glow cleanly instead of cutting off in empty
+     * sky, while keeping daytime skies (luma >= 60) clean. */
+    const int is_pure_black_sky = ((bg_universal & 0x00F0F0F0u) == 0u) ? 1 : 0;
+    const int dark_sky = (!dark_room && (is_pure_black_sky || rgb_luma(bg_universal) <= 48u)) ? 1 : 0;
 
     int base_wx = cam_x - native_x0;
     int lit_pixels = 0;
@@ -1038,7 +1044,7 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
             band_lr[b] = (uint32_t)((lr_base * w) >> 8);
             band_lg[b] = (uint32_t)((lg_base * w) >> 8);
             band_lb[b] = (uint32_t)((lb_base * w) >> 8);
-            if (black_sky) {
+            if (dark_sky) {
                 int sw = (w * 112) >> 8;
                 sky_w[b]  = sw;
                 sky_lr[b] = (uint32_t)((lr_base * sw) >> 8);
@@ -1049,8 +1055,8 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
 
         const int light_needs_oob = oob_attenuates && (x0 < room_left_fb || x1 >= room_right_fb);
 
-        if (!dark_room && !black_sky) {
-            /* Mode 0 (Normal rooms — ~95% of gameplay): opaque BG surfaces only,
+        if (!dark_room && !dark_sky) {
+            /* Mode 0 (Daytime / mid-tone rooms): opaque BG surfaces only,
              * crisp black outlines preserved, zero BG color snapshot loads. */
             for (int py = y0; py <= y1; py++) {
                 int dy = py - cy_fb;
@@ -1069,24 +1075,25 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
 
                 for (int px = rx0; px <= rx1; px++) {
                     int is_bg_opq;
+                    int sx = px - bg_opq_x0;
                     if (ws_active && (px < ws_left_end || px >= ws_right_start)) {
                         uint16_t tag = ws_opq_row[px];
                         if ((uint16_t)(tag & ~1u) == ws_epoch) {
                             is_bg_opq = (int)(tag & 1u);
                         } else {
-                            is_bg_opq = (bg_opq_row && px < bg_opq_w) ? (bg_opq_row[px] != 0) : (row_ptr[px] != bg_universal);
+                            is_bg_opq = (bg_opq_row && sx >= 0 && sx < bg_opq_w) ? (bg_opq_row[sx] != 0) : (row_ptr[px] != bg_universal);
                         }
-                    } else if (bg_opq_row && px < bg_opq_w) {
+                    } else if (bg_opq_row && sx >= 0 && sx < bg_opq_w) {
                         /* Fast 4-pixel sky-skip in native playfield interior. */
-                        if (px + 3 <= rx1 && px + 3 < bg_opq_w && (!ws_active || px + 4 <= ws_right_start)) {
+                        if (px + 3 <= rx1 && sx + 3 < bg_opq_w && (!ws_active || px + 4 <= ws_right_start)) {
                             uint32_t m4;
-                            memcpy(&m4, bg_opq_row + px, 4);
+                            memcpy(&m4, bg_opq_row + sx, 4);
                             if (m4 == 0u) {
                                 px += 3;
                                 continue;
                             }
                         }
-                        is_bg_opq = (bg_opq_row[px] != 0);
+                        is_bg_opq = (bg_opq_row[sx] != 0);
                     } else {
                         is_bg_opq = (row_ptr[px] != bg_universal);
                     }
@@ -1118,9 +1125,9 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
                     lit_pixels++;
                 }
             }
-        } else if (black_sky) {
-            /* Mode 1 (Black-sky night/space arenas): opaque BG surfaces + soft
-             * outer dithered halo (d2 >= 36) over pure-black empty sky. */
+        } else if (dark_sky) {
+            /* Mode 1 (Dark-sky night/space/cave rooms): opaque BG surfaces + soft
+             * dithered halo over open dark sky (guarding sprites & #000000 outlines). */
             for (int py = y0; py <= y1; py++) {
                 int dy = py - cy_fb;
                 int dy2 = dy * dy;
@@ -1138,15 +1145,16 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
 
                 for (int px = rx0; px <= rx1; px++) {
                     int is_bg_opq;
+                    int sx = px - bg_opq_x0;
                     if (ws_active && (px < ws_left_end || px >= ws_right_start)) {
                         uint16_t tag = ws_opq_row[px];
                         if ((uint16_t)(tag & ~1u) == ws_epoch) {
                             is_bg_opq = (int)(tag & 1u);
                         } else {
-                            is_bg_opq = (bg_opq_row && px < bg_opq_w) ? (bg_opq_row[px] != 0) : (row_ptr[px] != bg_universal);
+                            is_bg_opq = (bg_opq_row && sx >= 0 && sx < bg_opq_w) ? (bg_opq_row[sx] != 0) : (row_ptr[px] != bg_universal);
                         }
                     } else {
-                        is_bg_opq = (bg_opq_row && px < bg_opq_w) ? (bg_opq_row[px] != 0) : (row_ptr[px] != bg_universal);
+                        is_bg_opq = (bg_opq_row && sx >= 0 && sx < bg_opq_w) ? (bg_opq_row[sx] != 0) : (row_ptr[px] != bg_universal);
                     }
 
                     int dx = px - cx_fb;
@@ -1155,7 +1163,11 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
                     int is_black = ((dst & 0x00F0F0F0u) == 0u);
 
                     if (!is_bg_opq) {
-                        if (d2 < 36 || !is_black) continue;
+                        if (is_pure_black_sky) {
+                            if (d2 < 36 || !is_black) continue;
+                        } else {
+                            if (dst != bg_universal) continue;
+                        }
                         int norm_d2 = (d2 * inv_r2) >> 8;
                         int wx = base_wx + px;
                         int band = ((int)s_falloff_q_lut[norm_d2] + (int)bayer_inv_row[wx & 3]) >> 4;
@@ -1227,6 +1239,7 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
                     int is_bg_opq;
                     uint32_t bg_c = bg_universal;
                     int has_bg_c = 0;
+                    int sx = px - bg_opq_x0;
 
                     if (ws_active && (px < ws_left_end || px >= ws_right_start)) {
                         uint16_t tag = ws_opq_row[px];
@@ -1234,19 +1247,19 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
                             is_bg_opq = (int)(tag & 1u);
                             bg_c = ws_col_row[px];
                             has_bg_c = 1;
-                        } else if (bg_opq_row && px < bg_opq_w) {
-                            is_bg_opq = (bg_opq_row[px] != 0);
+                        } else if (bg_opq_row && sx >= 0 && sx < bg_opq_w) {
+                            is_bg_opq = (bg_opq_row[sx] != 0);
                             if (bg_col_row) {
-                                bg_c = bg_col_row[px];
+                                bg_c = bg_col_row[sx];
                                 has_bg_c = 1;
                             }
                         } else {
                             is_bg_opq = (row_ptr[px] != bg_universal);
                         }
-                    } else if (bg_opq_row && px < bg_opq_w) {
-                        is_bg_opq = (bg_opq_row[px] != 0);
+                    } else if (bg_opq_row && sx >= 0 && sx < bg_opq_w) {
+                        is_bg_opq = (bg_opq_row[sx] != 0);
                         if (bg_col_row) {
-                            bg_c = bg_col_row[px];
+                            bg_c = bg_col_row[sx];
                             has_bg_c = 1;
                         }
                     } else {
