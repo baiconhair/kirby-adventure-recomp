@@ -162,7 +162,7 @@ else
     HEADLESS_LIBS := -lm -lpthread
 endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-emissive-lights test-overlay-helpers
 
 all: ensure-patches $(TARGET)
 
@@ -396,6 +396,11 @@ test-animated-stars: kirby_animated_stars.c tests/test_animated_stars.c
 	@mkdir -p build
 	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_animated_stars.c kirby_animated_stars.c -o build/test_animated_stars
 	@./build/test_animated_stars
+
+test-emissive-lights: kirby_emissive_lights.c tests/test_emissive_lights_expansion.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_emissive_lights_expansion.c kirby_emissive_lights.c -o build/test_emissive_lights_expansion
+	@./build/test_emissive_lights_expansion
 
 test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c tests/test_overlay_helpers.c
 	@mkdir -p build
