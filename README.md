@@ -166,7 +166,7 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
 
 | Feature | CLI Flag | `config.ini` Key | Default |
 | :--- | :--- | :--- | :---: |
-| **Widescreen** | `--widescreen [16:9\|21:9\|fit]` | `[Display] Widescreen` | `0` (Original) |
+| **Widescreen** | `--widescreen [16:9\|21:9\|fit]` | `[Display] Widescreen`, `AspectMode` | `0` (Original) |
 | **CRT 4:3 Aspect Ratio** | `--crt-aspect [0\|1]` / `--no-crt-aspect` | `[Display] CrtAspect` | `0` (Pixel-Perfect) |
 | **Crop Overscan (224p)** | `--overscan-crop [0\|1]` / `--no-overscan-crop` | `[Display] OverscanCrop` | `0` (240p Full) |
 | **Color Palette** | `--palette <raw\|2c02\|fbx>` | `[Display] Palette` | `raw` |
@@ -181,7 +181,7 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
 | **Underwater Transparency** | `--underwater-translucency [0\|1]` / `--water-transparency [0\|1]` | `[Enhancements] UnderwaterTranslucency` | `0` |
 | **Emissive Lighting** | `--emissive-lights [0\|1]` / `--no-emissive-lights` (runtime hotkey `L`) | `[Enhancements] EmissiveLights` | `0` |
 | **Animated Gravity Stars (7-5)** | `--animated-stars [0\|1]` / `--no-animated-stars` | `[Enhancements] AnimatedStars` | `0` |
-| **Kirby Ability Colors** | `--ability-colors <off\|nes\|rgb>` (runtime hotkey `C`) | `[Enhancements] AbilityColors` | `off` |
+| **Kirby Ability Colors** | `--ability-colors <off\|nes\|rgb>` / `--no-ability-colors` (runtime hotkey `C`) | `[Enhancements] AbilityColors` | `off` |
 | **Spatial Stereo SFX** | `--stereo-sfx [0\|1]`, `--stereo-sfx-width <0..100>` | `[Audio] StereoSfx`, `StereoSfxWidth` | `0`, `75` |
 | **Fast APU** | `--fast-apu [0\|1]` | `[Audio] FastApu` | `0` |
 | **No-Slowdown (Overclock)** | `--overclock <pct>` (`0` disables) | `[Enhancements] NoSlowdown`, `OverclockPercent` | `0`, `100` |
@@ -192,7 +192,7 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
 <details>
 <summary><b>Environment Overrides, Hotkey Rules &amp; Telemetry Flags</b></summary>
 
-- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_ANIMATED_STARS`, `NESRECOMP_ABILITY_COLORS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_CLEAN_SCROLLING`, `NESRECOMP_EXPAND_HUD`, `NESRECOMP_MARGIN_STYLE`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_WATER_REFLECTIONS` (`NESRECOMP_REFLECTIONS`), `NESRECOMP_UNDERWATER_TRANSLUCENCY` (`NESRECOMP_WATER_TRANSPARENCY`), `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_ANIMATED_STARS`, `NESRECOMP_ABILITY_COLORS`, `NESRECOMP_STEREO_SFX`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
 - **Hotkey rules (`[hotkeys]` in `keybinds.ini`):** Generated automatically on first launch (and appended on upgrades). Accepts SDL key names, modifier combinations (`Ctrl+`, `Alt+`, `Shift+`, e.g. `Ctrl+M` or `Shift+L`), or `none` to disable. Reserved runner keys (`Tab`, `Escape`, `F1`–`F12`, `Alt+Enter`, `Ctrl+Z`) are rejected, and unmodified hotkeys that conflict with Player 1 bindings are ignored with a warning. On desktop, each hotkey displays a 3-second top-left OSD toast (`margin_style` and `expand_hud` only change when widescreen is active).
 - **Linux Wayland default:** On Wayland sessions (`WAYLAND_DISPLAY` set), the runner automatically prefers the native `wayland` SDL2 video driver (falling back to X11/default SDL drivers if unavailable) to avoid XWayland + NVIDIA PRIME fullscreen tearing. Override manually with `SDL_VIDEODRIVER=x11` (or any SDL2 video driver).
 - **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.

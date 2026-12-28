@@ -402,5 +402,36 @@ test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/c
 	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_overlay_helpers.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c -lm -o build/test_overlay_helpers
 	@./build/test_overlay_helpers
 
+.PHONY: test-ability-colors test-hover-button test-manifest test-unit test-san
+
+test-ability-colors: kirby_ability_colors.c tests/test_ability_colors.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_ability_colors.c kirby_ability_colors.c -o build/test_ability_colors
+	@./build/test_ability_colors
+
+test-hover-button: kirby_jump_assist.c tests/test_hover_button.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_hover_button.c kirby_jump_assist.c -o build/test_hover_button
+	@./build/test_hover_button
+
+test-manifest: tests/test_manifest_consistency.py recomplauncher.json keybinds.ini extras.c README.md patches/patch_generated.py
+	@"$(PYTHON)" tests/test_manifest_consistency.py
+
+test-unit: test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-ability-colors test-hover-button test-manifest
+
+SAN_CFLAGS ?= -O1 -g -std=c11 -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer
+
+test-san:
+	@mkdir -p build/san
+	@ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" sh -ec '\
+		$(CC) $(SAN_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_wide_actors_locks.c kirby_wide_actors.c -o build/san/test_wide_actors_locks && ./build/san/test_wide_actors_locks; \
+		$(CC) $(SAN_CFLAGS) -Inesrecomp/runner/include nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c -lm -o build/san/test_pillarbox_border && ./build/san/test_pillarbox_border; \
+		$(CC) $(SAN_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_water_reflections.c kirby_reflections.c -lm -o build/san/test_water_reflections && ./build/san/test_water_reflections; \
+		$(CC) $(SAN_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_animated_stars.c kirby_animated_stars.c -o build/san/test_animated_stars && ./build/san/test_animated_stars; \
+		$(CC) $(SAN_CFLAGS) -D_GNU_SOURCE -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_overlay_helpers.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c -lm -o build/san/test_overlay_helpers && ./build/san/test_overlay_helpers; \
+		$(CC) $(SAN_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_ability_colors.c kirby_ability_colors.c -o build/san/test_ability_colors && ./build/san/test_ability_colors; \
+		$(CC) $(SAN_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_hover_button.c kirby_jump_assist.c -o build/san/test_hover_button && ./build/san/test_hover_button; \
+	'
+
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda

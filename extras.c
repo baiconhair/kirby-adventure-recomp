@@ -1171,7 +1171,7 @@ int game_handle_arg(const char *key, const char *val) {
 
 const char *game_arg_usage(void) {
     return "  --widescreen [mode]       Enable widescreen mode (16:9, 21:9, fit; default 16:9)\n"
-           "  --crt-aspect [0|1]        Stretch 256x240 to 4:3 CRT aspect ratio when widescreen is off (default 0)\n"
+           "  --crt-aspect [0|1]        Apply classic 4:3 CRT TV pixel proportions in Original and Widescreen modes (default 0)\n"
            "  --no-crt-aspect           Disable 4:3 CRT aspect ratio (pixel-perfect 256x240)\n"
            "  --overscan-crop [0|1]     Crop top/bottom 8 lines for 224p overscan (default 0)\n"
            "  --no-overscan-crop        Disable 224p overscan crop (full 240p)\n"
@@ -1182,6 +1182,8 @@ const char *game_arg_usage(void) {
            "  --water-reflections [0|1] Enable planar water reflections (default 0)\n"
            "  --underwater-translucency [0|1] Enable submerged sprite translucency (default 0)\n"
            "  --emissive-lights [0|1]   Enable diegetic 8-bit emissive lighting (default 0; hotkey L)\n"
+           "  --ability-colors <mode>   Recolor Kirby per Copy Ability (off, nes, rgb; default off; hotkey C)\n"
+           "  --no-ability-colors       Disable Kirby Copy Ability recoloring (stock NES)\n"
            "  --animated-stars [0|1]    Animate gravity-current star columns in World 7-5 (default 0)\n"
            "  --wide-actors [0|1]       Enable expanded actor spawning/culling in widescreen (enemy spawning paused in title demo)\n"
            "  --clean-scrolling [0|1]   Mitigate horizontal scrolling seam artifacts (default 1)\n"
