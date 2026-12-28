@@ -95,22 +95,23 @@ All visual, audio, and gameplay enhancements are **optional** and can be toggled
 ### Core Experience
 - **Playable Start to Finish:** Full campaign including all 7 worlds, bosses, subgames (Crane Fever, Egg Catcher, Quick Draw), and ending credits, with automatic battery-backed saving.
 - **Native Performance:** Runs natively with no CPU emulation (**over 3,500 FPS** uncapped on desktop and **15,000+ FPS** headless; see [Performance & Verification](#performance--verification) for details).
-- **Authentic Display Options:** Play in original 4:3 pixel-perfect mode, classic **CRT 4:3 TV proportions**, **224p overscan crop**, and selectable NES color palettes (*Default*, *Bright / Nestopia*, or *Warm / CRT*).
+- **Authentic Display Options:** Play in original 4:3 pixel-perfect mode, classic **CRT 4:3 TV proportions**, **224p overscan crop**, and selectable NES color palettes (`raw` = standard NES, `2c02` = brighter/vivid Nestopia, `fbx` = warmer CRT-like tones).
 - **Multi-Platform:** **Linux x64**, **Windows x64** (Experimental), and **Android** (with touch overlay and in-game Quick Menu), with automatic plug-and-play gamepad support (Xbox, PlayStation, Switch, and generic USB controllers).
 
 ### Optional Visual Enhancements
-- **Widescreen (16:9 / 21:9 / Fit):** Expanded view across gameplay, title screen, File Select, Story, pause menus, and minigames — with zoom options, customizable out-of-bounds margin styles (*Off*, *Fade*, *Border*, *Mist*, *Raw*), and an optional **Expanded HUD**.
+- **Widescreen (`16:9` / `21:9` / `fit`):** Expanded view across gameplay, title screen, File Select, Story, pause menus, and minigames — choose `16:9`, `21:9` ultrawide, or `fit` (adapts to your window), with an optional **Expanded HUD**.
+- **Widescreen Margin Style:** Controls how empty space past a stage's start or end is filled — `off` (black), `fade` (repeats end scenery and fades to dark), `border` (adds a divider and dims), `mist` (blends into the background color), or `raw` (repeats the end scenery directly).
 - **Wide Actors & Smooth Sprites:** Populates enemies and objects smoothly into widescreen margins, with optional gentle fade-in/fade-out at screen edges.
 - **Clean Scrolling:** Eliminates original NES horizontal scroll-seam flicker in both 4:3 and widescreen.
-- **Procedural Side Borders (Pillarbox):** Fills black sidebars (e.g., 4:3 on a 16:9 monitor or 16:9 on ultrawide) with *Ambient Blur*, *Color Match*, or *CRT Bezel* and adjustable intensity.
+- **Procedural Side Borders (Pillarbox):** Fills lateral black bars (e.g., 4:3 on a 16:9 monitor or 16:9 on ultrawide) — `off` (black), `blur` (*Ambient Blur*: soft blurred edges), `gradient` (*Color Match*: smooth color-matched gradient), or `bezel` (*CRT Bezel*: subtle dark TV-style frame), with adjustable intensity (`0–100%`).
 - **Water Reflections & Underwater Transparency:** Real-time reflections on water surfaces and subtle sprite translucency when swimming underwater.
 - **8-Bit Emissive Lighting:** Subtle retro dithered glow around luminous Copy Abilities (Fire, Spark, Beam, Laser, Star Rod, etc.), stars, Warp Stars, bosses, and short-range torchlight in dark rooms.
-- **Kirby Ability Colors:** Recolors Kirby uniquely for each Copy Ability using either an authentic *NES* palette or an *Expanded RGB* palette.
+- **Kirby Ability Colors:** Recolors Kirby uniquely for each Copy Ability — `off` (stock NES), `nes` (authentic NES colors), or `rgb` (expanded RGB palette tuned for contrast).
 - **Animated Gravity Stars (7-5):** Animates the gravity-current star columns in Rainbow Resort Stage 5 (inspired by *3D Classics*).
 
 ### Optional Gameplay & Audio Quality-of-Life
 - **No-Slowdown Mode:** Eliminates original NES hardware lag without changing music pitch or game speed.
-- **Modern Platforming Assists:** Optional **Jump Buffer**, **Coyote Time**, and **Hover Button** modes (let mid-air `A` hover alongside or instead of `Up`). All off / stock NES by default.
+- **Modern Platforming Assists:** Optional **Jump Buffer**, **Coyote Time**, and **Hover Button** modes (`up` = original NES, `both` = mid-air `A` or `Up`, `jump` = mid-air `A` only while keeping `Up` for doors, ladders, and swimming). All off / stock NES by default.
 - **Spatial Stereo SFX:** Plays sound effects from the left or right depending on where they happen on screen.
 - **In-Game Pause & Settings Menu:** Press **`Esc`** (or the gamepad **Guide** button) anytime on desktop to change settings live without restarting.
 - **Savestates with Undo Safety:** 12 quick-save slots on desktop (4 on Android) with automatic pre-load backups and `Ctrl+Z` undo.
@@ -129,6 +130,8 @@ All visual, audio, and gameplay enhancements are **optional** and can be toggled
 | **Start** | `Enter` (`Return`) | Start |
 | **Select** | `\` (Backslash) | Back / Select |
 | **Pause & Settings Menu** | `Esc` | Guide |
+| **Toggle Fullscreen** | `Alt+Enter` | — |
+| **Fast Forward (Hold)** | `Tab` | — |
 
 Keyboard and gamepad work simultaneously by default for Player 1, and controls can be customized in `keybinds.ini`.
 
