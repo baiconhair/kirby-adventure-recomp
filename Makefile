@@ -111,6 +111,7 @@ GAME_SRCS := \
     kirby_sprite_interpolator.c \
     kirby_reflections.c \
     kirby_emissive_lights.c \
+    kirby_env_effects.c \
     kirby_ability_colors.c \
     kirby_animated_stars.c \
     kirby_wide_actors.c \
@@ -162,7 +163,7 @@ else
     HEADLESS_LIBS := -lm -lpthread
 endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-env-effects test-overlay-helpers
 
 all: ensure-patches $(TARGET)
 
@@ -269,7 +270,7 @@ endif
 	@$(CC) $(CFLAGS_HEADLESS) $(INCLUDES) -c $< -o $@
 
 # Aggressive per-file optimization for hot software rendering and runtime loops
-$(OBJ_DIR)/kirby_emissive_lights.o $(OBJ_DIR)/kirby_widescreen_renderer.o $(OBJ_DIR)/kirby_reflections.o $(OBJ_DIR)/kirby_animated_stars.o $(OBJ_DIR)/nesrecomp/runner/src/apu.o $(OBJ_DIR)/nesrecomp/runner/src/runtime.o $(OBJ_DIR)/nesrecomp/runner/src/ppu_renderer.o: CFLAGS_LTO += -O3
+$(OBJ_DIR)/kirby_emissive_lights.o $(OBJ_DIR)/kirby_env_effects.o $(OBJ_DIR)/kirby_widescreen_renderer.o $(OBJ_DIR)/kirby_reflections.o $(OBJ_DIR)/kirby_animated_stars.o $(OBJ_DIR)/nesrecomp/runner/src/apu.o $(OBJ_DIR)/nesrecomp/runner/src/runtime.o $(OBJ_DIR)/nesrecomp/runner/src/ppu_renderer.o: CFLAGS_LTO += -O3
 
 $(OBJ_DIR)/%.o: %.c
 ifneq ($(TARGET_OS),windows)
@@ -396,6 +397,11 @@ test-animated-stars: kirby_animated_stars.c tests/test_animated_stars.c
 	@mkdir -p build
 	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_animated_stars.c kirby_animated_stars.c -o build/test_animated_stars
 	@./build/test_animated_stars
+
+test-env-effects: kirby_env_effects.c tests/test_env_effects.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_env_effects.c kirby_env_effects.c -o build/test_env_effects
+	@./build/test_env_effects
 
 test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c tests/test_overlay_helpers.c
 	@mkdir -p build

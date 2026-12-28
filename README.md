@@ -73,7 +73,7 @@ Playable from start to finish with optional widescreen, visual enhancements, and
 
 ### Recommended: Easy Setup with RecompLauncher (Windows & Linux)
 
-The easiest way to install and play is with **[RecompLauncher](https://github.com/elripalda/RecompLauncher)**, which handles ROM verification, one-click setup, and all 28 game settings in a clean graphical UI:
+The easiest way to install and play is with **[RecompLauncher](https://github.com/elripalda/RecompLauncher)**, which handles ROM verification, one-click setup, and all 29 game settings in a clean graphical UI:
 
 1. Install **[RecompLauncher](https://github.com/elripalda/RecompLauncher)** and download the latest pre-release package for your OS from **[GitHub Releases](https://github.com/baiconhair/kirby-adventure-recomp/releases)** (or add this repository in RecompLauncher).
 2. Select your legally dumped **Kirby's Adventure (USA).nes** (PRG0) ROM when prompted.
@@ -106,6 +106,7 @@ All visual, audio, and gameplay enhancements are **optional** and can be toggled
 - **Procedural Side Borders (Pillarbox):** Fills lateral black bars (e.g., 4:3 on a 16:9 monitor or 16:9 on ultrawide) — `off` (black), `blur` (*Ambient Blur*: soft blurred edges), `gradient` (*Color Match*: smooth color-matched gradient), or `bezel` (*CRT Bezel*: subtle dark TV-style frame), with adjustable intensity (`0–100%`).
 - **Water Reflections & Underwater Transparency:** Real-time reflections on water surfaces and subtle sprite translucency when swimming underwater.
 - **8-Bit Emissive Lighting:** Subtle retro dithered glow around luminous Copy Abilities (Fire, Spark, Beam, Laser, Star Rod, etc.), stars, Warp Stars, bosses, and short-range torchlight in dark rooms.
+- **Environmental Effects:** Subtle ROM-driven 8-bit atmosphere tailored to each room — physics-driven wind & underwater current streaks, rising underwater bubbles & surface caustics, outdoor snowfall & ice crystal aurora shimmer, and twinkling night/space starfields.
 - **Kirby Ability Colors:** Recolors Kirby uniquely for each Copy Ability — `off` (stock NES), `nes` (authentic NES colors), or `rgb` (expanded RGB palette tuned for contrast).
 - **Animated Gravity Stars (7-5):** Animates the gravity-current star columns in Rainbow Resort Stage 5 (inspired by *3D Classics*).
 
@@ -180,6 +181,7 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
 | **Water Reflections** | `--water-reflections [0\|1]` / `--no-reflections` | `[Enhancements] Reflections` | `0` |
 | **Underwater Transparency** | `--underwater-translucency [0\|1]` / `--water-transparency [0\|1]` | `[Enhancements] UnderwaterTranslucency` | `0` |
 | **Emissive Lighting** | `--emissive-lights [0\|1]` / `--no-emissive-lights` (runtime hotkey `L`) | `[Enhancements] EmissiveLights` | `0` |
+| **Environmental Effects** | `--env-effects [0\|1]` / `--no-env-effects` | `[Enhancements] EnvEffects` | `0` |
 | **Animated Gravity Stars (7-5)** | `--animated-stars [0\|1]` / `--no-animated-stars` | `[Enhancements] AnimatedStars` | `0` |
 | **Kirby Ability Colors** | `--ability-colors <off\|nes\|rgb>` (runtime hotkey `C`) | `[Enhancements] AbilityColors` | `off` |
 | **Spatial Stereo SFX** | `--stereo-sfx [0\|1]`, `--stereo-sfx-width <0..100>` | `[Audio] StereoSfx`, `StereoSfxWidth` | `0`, `75` |
@@ -192,7 +194,7 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
 <details>
 <summary><b>Environment Overrides, Hotkey Rules &amp; Telemetry Flags</b></summary>
 
-- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_ANIMATED_STARS`, `NESRECOMP_ABILITY_COLORS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_ENV_EFFECTS`, `NESRECOMP_ANIMATED_STARS`, `NESRECOMP_ABILITY_COLORS`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
 - **Hotkey rules (`[hotkeys]` in `keybinds.ini`):** Generated automatically on first launch (and appended on upgrades). Accepts SDL key names, modifier combinations (`Ctrl+`, `Alt+`, `Shift+`, e.g. `Ctrl+M` or `Shift+L`), or `none` to disable. Reserved runner keys (`Tab`, `Escape`, `F1`–`F12`, `Alt+Enter`, `Ctrl+Z`) are rejected, and unmodified hotkeys that conflict with Player 1 bindings are ignored with a warning. On desktop, each hotkey displays a 3-second top-left OSD toast (`margin_style` and `expand_hud` only change when widescreen is active).
 - **Linux Wayland default:** On Wayland sessions (`WAYLAND_DISPLAY` set), the runner automatically prefers the native `wayland` SDL2 video driver (falling back to X11/default SDL drivers if unavailable) to avoid XWayland + NVIDIA PRIME fullscreen tearing. Override manually with `SDL_VIDEODRIVER=x11` (or any SDL2 video driver).
 - **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.
@@ -219,6 +221,7 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
   - **Smooth Sprites** (`kirby_sprite_interpolator.c`): fade-in/fade-out dissolve interpolation for sprite spawns and edge despawns.
   - **Planar Water Reflections & Underwater Transparency** (`kirby_reflections.c`): driven by the game's Bank `0x12` collision table and pre-IRQ sprite layer.
   - **Diegetic 8-Bit Emissive Lighting** (`kirby_emissive_lights.c`): integer Bayer 4×4 dithered local lighting around luminous Copy Abilities, stars, Warp Stars, Cool Spook, and luminous boss attacks (Mr. Shine & Mr. Bright, Kracko, Heavy Mole, Dedede, Nightmare), including short-range torchlight in unlit dark rooms with zero impact on simulation determinism.
+  - **ROM-Driven Environmental Effects** (`kirby_env_effects.c`): deterministic integer post-render atmosphere across all 327 rooms — physics-driven wind & underwater current streaks (`$7F00` props `0x01..0x0C` & `0x31..0x3C`), underwater rising bubbles & surface caustics (`col & 0x80`), outdoor snowfall & ice crystal aurora shimmer (`cset 0x0C/0x0D`, `$058F`), and night/space/Fountain starfield twinkle (`cset 0x19/0x1A/0x36`, rooms `0x000E/0x0012/0x0013`) with zero false positives in caves or dark rooms and zero impact on simulation determinism.
   - **Animated Gravity Stars (7-5)** (`kirby_animated_stars.c`): scrolling star columns in Rainbow Resort Stage 5 (`room 0x00A5`), flowing in each column's gravity current direction (up for `prop 0x03`, down for `prop 0x09`) with full sprite occlusion and zero impact on simulation determinism.
   - **Kirby Ability Colors** (`kirby_ability_colors.c`): per-OAM entity slot tracking supporting `raw`/`2c02`/`fbx` NES palettes and expanded RGB with zero impact on enemies or simulation determinism.
   - **Audio & Performance Internals:** Lazy event-driven APU, authentic 14 kHz NES low-pass filter, optional Fast APU audio batching, directional spatial stereo SFX (`kirby_spatial_sfx.c`), selective LTO, selective `-O3`, and 2-stage PGO (`make pgo`).

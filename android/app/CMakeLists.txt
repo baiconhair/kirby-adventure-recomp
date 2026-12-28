@@ -85,6 +85,7 @@ set(GAME_SRCS
     ${KIRBY_ROOT}/kirby_sprite_interpolator.c
     ${KIRBY_ROOT}/kirby_reflections.c
     ${KIRBY_ROOT}/kirby_emissive_lights.c
+    ${KIRBY_ROOT}/kirby_env_effects.c
     ${KIRBY_ROOT}/kirby_ability_colors.c
     ${KIRBY_ROOT}/kirby_animated_stars.c
     ${KIRBY_ROOT}/kirby_wide_actors.c
@@ -96,6 +97,7 @@ set(GAME_SRCS
 # Aggressive per-file optimization for 240p software post-processing hot loops (LTO is off on Android)
 set_source_files_properties(
     ${KIRBY_ROOT}/kirby_emissive_lights.c
+    ${KIRBY_ROOT}/kirby_env_effects.c
     ${KIRBY_ROOT}/kirby_ability_colors.c
     ${KIRBY_ROOT}/kirby_animated_stars.c
     ${KIRBY_ROOT}/kirby_widescreen_renderer.c

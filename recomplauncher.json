@@ -564,6 +564,29 @@
       ]
     },
     {
+      "id": "env_effects",
+      "label": "Environmental Effects",
+      "help": "Adds subtle 8-bit wind and water currents, underwater bubbles and caustics, snowfall, ice aurora shimmer, and starry night twinkle.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/EnvEffects": "0"
+      },
+      "choices": [
+        {
+          "label": "Off (Stock NES)",
+          "set": {
+            "Enhancements/EnvEffects": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/EnvEffects": "1"
+          }
+        }
+      ]
+    },
+    {
       "id": "ability_colors",
       "label": "Kirby Ability Colors",
       "help": "Recolors Kirby uniquely per Copy Ability without changing gameplay or enemies.",
