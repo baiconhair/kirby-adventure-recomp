@@ -57,6 +57,12 @@ int SDL_main(int argc, char *argv[]) {
 #endif
 
 extern void runner_set_linear_filter(int linear);
+extern void runner_set_integer_scale(int enabled);
+extern void runner_set_crt_aspect(int enabled);
+extern void runner_set_overscan_crop(int enabled);
+extern void runner_set_palette(int kind);
+extern void runner_set_pillarbox_border(int style);
+extern void runner_set_border_intensity(int pct);
 extern void runner_set_aspect_mode(int mode);
 extern int  runner_get_aspect_mode(void);
 extern void runner_set_zoom_mode(int mode);
@@ -83,6 +89,10 @@ extern void kirby_underwater_translucency_set_enabled(int enabled);
 extern int  kirby_underwater_translucency_is_enabled(void);
 extern void kirby_emissive_lights_set_enabled(int enabled);
 extern int  kirby_emissive_lights_is_enabled(void);
+extern void kirby_ability_colors_set_mode(int mode);
+extern int  kirby_ability_colors_get_mode(void);
+extern void kirby_animated_stars_set_enabled(int enabled);
+extern int  kirby_animated_stars_is_enabled(void);
 extern void kirby_clean_scrolling_set_enabled(int enabled);
 extern int  kirby_clean_scrolling_is_enabled(void);
 extern void kirby_widescreen_set_expand_hud(int enabled);
@@ -119,16 +129,25 @@ enum AndroidCmdType {
     CMD_NONE = 0,
     CMD_SET_ASPECT,
     CMD_SET_ZOOM,
+    CMD_SET_CRT_ASPECT,
+    CMD_SET_OVERSCAN_CROP,
+    CMD_SET_PALETTE,
+    CMD_SET_PILLARBOX_BORDER,
+    CMD_SET_BORDER_INTENSITY,
+    CMD_SET_INTEGER_SCALE,
     CMD_SET_OVERCLOCK,
     CMD_SET_WIDE_ACTORS,
     CMD_SET_SMOOTH_SPRITES,
     CMD_SET_WATER_REFLECTIONS,
     CMD_SET_UNDERWATER_TRANSLUCENCY,
     CMD_SET_EMISSIVE_LIGHTS,
+    CMD_SET_ABILITY_COLORS,
+    CMD_SET_ANIMATED_STARS,
     CMD_SET_CLEAN_SCROLLING,
     CMD_SET_EXPAND_HUD,
     CMD_SET_MARGIN_STYLE,
     CMD_SET_LINEAR_FILTER,
+    CMD_SET_VOLUME,
     CMD_SET_STEREO_SFX,
     CMD_SET_STEREO_SFX_WIDTH,
     CMD_SET_JUMP_BUFFER,
@@ -147,7 +166,7 @@ typedef struct {
     char str_arg[512];
 } AndroidCmd;
 
-#define MAX_CMDS 16
+#define MAX_CMDS 32
 static AndroidCmd g_cmd_queue[MAX_CMDS];
 static int g_cmd_head = 0;
 static int g_cmd_tail = 0;
@@ -185,23 +204,60 @@ static void kirby_android_drain_commands(void) {
         SDL_UnlockMutex(g_cmd_mutex);
 
         switch (cmd.type) {
-            case CMD_SET_ASPECT:
-                runner_set_aspect_mode(cmd.arg1);
-                g_nes_config.aspect_mode = cmd.arg1;
-                g_nes_config.widescreen = (cmd.arg1 != 0) ? 1 : 0;
+            case CMD_SET_ASPECT: {
+                int m = cmd.arg1;
+                if (m < 0) m = 0;
+                if (m > 4) m = 4;
+                runner_set_aspect_mode(m);
+                g_nes_config.aspect_mode = m;
+                g_nes_config.widescreen = (m != 0) ? 1 : 0;
                 config_save(config_path());
                 break;
-            case CMD_SET_ZOOM:
-                runner_set_zoom_mode(cmd.arg1);
-                g_nes_config.zoom_mode = cmd.arg1;
+            }
+            case CMD_SET_ZOOM: {
+                int z = cmd.arg1;
+                if (z < 0) z = 0;
+                if (z > 2) z = 2;
+                runner_set_zoom_mode(z);
+                g_nes_config.zoom_mode = z;
                 config_save(config_path());
                 break;
-            case CMD_SET_OVERCLOCK:
-                g_nes_config.no_slowdown = cmd.arg1 ? 1 : 0;
-                g_nes_config.overclock_pct = cmd.arg1 ? 100 : 0;
-                runtime_set_overclock_pct(cmd.arg1 ? 100 : 0);
+            }
+            case CMD_SET_CRT_ASPECT:
+                runner_set_crt_aspect(cmd.arg1 ? 1 : 0);
                 config_save(config_path());
                 break;
+            case CMD_SET_OVERSCAN_CROP:
+                runner_set_overscan_crop(cmd.arg1 ? 1 : 0);
+                config_save(config_path());
+                break;
+            case CMD_SET_PALETTE:
+                runner_set_palette(cmd.arg1);
+                config_save(config_path());
+                break;
+            case CMD_SET_PILLARBOX_BORDER:
+                runner_set_pillarbox_border(cmd.arg1);
+                config_save(config_path());
+                break;
+            case CMD_SET_BORDER_INTENSITY:
+                runner_set_border_intensity(cmd.arg1);
+                config_save(config_path());
+                break;
+            case CMD_SET_INTEGER_SCALE:
+                runner_set_integer_scale(cmd.arg1 ? 1 : 0);
+                config_save(config_path());
+                break;
+            case CMD_SET_OVERCLOCK: {
+                int en = cmd.arg1 ? 1 : 0;
+                int pct = g_nes_config.overclock_pct > 0 ? g_nes_config.overclock_pct : 100;
+                g_nes_config.no_slowdown = en;
+                if (en && g_nes_config.overclock_pct <= 0) {
+                    g_nes_config.overclock_pct = 100;
+                }
+                runtime_set_overclock_pct(en ? pct : 0);
+                config_save(config_path());
+                break;
+            }
             case CMD_SET_WIDE_ACTORS:
                 kirby_wide_actors_set_enabled(cmd.arg1);
                 g_nes_config.wide_actors = cmd.arg1 ? 1 : 0;
@@ -227,6 +283,16 @@ static void kirby_android_drain_commands(void) {
                 g_nes_config.emissive_lights = cmd.arg1 ? 1 : 0;
                 config_save(config_path());
                 break;
+            case CMD_SET_ABILITY_COLORS:
+                kirby_ability_colors_set_mode(cmd.arg1);
+                g_nes_config.ability_colors = kirby_ability_colors_get_mode();
+                config_save(config_path());
+                break;
+            case CMD_SET_ANIMATED_STARS:
+                kirby_animated_stars_set_enabled(cmd.arg1 ? 1 : 0);
+                g_nes_config.animated_stars = kirby_animated_stars_is_enabled() ? 1 : 0;
+                config_save(config_path());
+                break;
             case CMD_SET_CLEAN_SCROLLING:
                 kirby_clean_scrolling_set_enabled(cmd.arg1);
                 g_nes_config.clean_scrolling = cmd.arg1 ? 1 : 0;
@@ -247,6 +313,14 @@ static void kirby_android_drain_commands(void) {
                 g_nes_config.linear_filter = cmd.arg1 ? 1 : 0;
                 config_save(config_path());
                 break;
+            case CMD_SET_VOLUME: {
+                int v = cmd.arg1;
+                if (v < 0) v = 0;
+                if (v > 100) v = 100;
+                g_nes_config.volume = v;
+                config_save(config_path());
+                break;
+            }
             case CMD_SET_STEREO_SFX:
                 kirby_spatial_sfx_set_enabled(cmd.arg1);
                 g_nes_config.stereo_sfx = cmd.arg1 ? 1 : 0;
@@ -368,6 +442,78 @@ Java_org_nesrecomp_kirby_KirbyBridge_nativeGetZoomMode(JNIEnv *env, jclass clazz
 }
 
 JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetCrtAspect(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_CRT_ASPECT, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetCrtAspect(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return g_nes_config.crt_aspect ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetOverscanCrop(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_OVERSCAN_CROP, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetOverscanCrop(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return g_nes_config.overscan_crop ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetPalette(JNIEnv *env, jclass clazz, jint kind) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_PALETTE, (int)kind, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetPalette(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)g_nes_config.palette;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetPillarboxBorder(JNIEnv *env, jclass clazz, jint style) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_PILLARBOX_BORDER, (int)style, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetPillarboxBorder(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)g_nes_config.pillarbox_border;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetBorderIntensity(JNIEnv *env, jclass clazz, jint pct) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_BORDER_INTENSITY, (int)pct, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetBorderIntensity(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)g_nes_config.border_intensity;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetIntegerScale(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_INTEGER_SCALE, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetIntegerScale(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return g_nes_config.integer_scale ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeSetOverclock(JNIEnv *env, jclass clazz, jboolean enabled) {
     (void)env; (void)clazz;
     queue_cmd(CMD_SET_OVERCLOCK, enabled ? 1 : 0, NULL);
@@ -376,7 +522,7 @@ Java_org_nesrecomp_kirby_KirbyBridge_nativeSetOverclock(JNIEnv *env, jclass claz
 JNIEXPORT jboolean JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetOverclock(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
-    return (g_nes_config.no_slowdown || g_nes_config.overclock_pct > 0) ? JNI_TRUE : JNI_FALSE;
+    return g_nes_config.no_slowdown ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
@@ -440,6 +586,30 @@ Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEmissiveLights(JNIEnv *env, jclass
 }
 
 JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetAbilityColors(JNIEnv *env, jclass clazz, jint mode) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_ABILITY_COLORS, (int)mode, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetAbilityColors(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)kirby_ability_colors_get_mode();
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetAnimatedStars(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_ANIMATED_STARS, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetAnimatedStars(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return kirby_animated_stars_is_enabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeSetCleanScrolling(JNIEnv *env, jclass clazz, jboolean enabled) {
     (void)env; (void)clazz;
     queue_cmd(CMD_SET_CLEAN_SCROLLING, enabled ? 1 : 0, NULL);
@@ -485,6 +655,18 @@ JNIEXPORT jboolean JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetLinearFilter(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return g_nes_config.linear_filter ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetVolume(JNIEnv *env, jclass clazz, jint volumePct) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_VOLUME, (int)volumePct, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetVolume(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)g_nes_config.volume;
 }
 
 JNIEXPORT void JNICALL
