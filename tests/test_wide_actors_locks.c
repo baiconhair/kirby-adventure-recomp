@@ -67,7 +67,7 @@ void func_E9BB(void) {
     int is_item = (enemy_type >= 0x35 && enemy_type < 0x38) ||
                   (enemy_type == 0x49) ||
                   (enemy_type >= 0x91 && enemy_type <= 0x92) ||
-                  (enemy_type >= 0xF0);
+                  (enemy_type >= 0xF0 && enemy_type <= 0xFB);
     int max_slot = is_item ? 0x12 : 0x10;
 
     for (int slot = 0x09; slot < max_slot; slot++) {
@@ -750,6 +750,97 @@ static void test_non_warpstar_item_not_skip_locked_by_stale_slot(void) {
     printf("PASS: test_non_warpstar_item_not_skip_locked_by_stale_slot\n");
 }
 
+/* Test 14: Triggers 0x8F, 0xAD..0xAF, 0xFC..0xFD (cls 0x0C) and 0xFE..0xFF (cls 0x6F)
+ * are excluded from wide-edge spawning and protected from savestate viewport re-seed,
+ * while 0xFB (Cannon) and 0xF0..0xFA (Warp Stars) remain valid items. */
+static void test_trigger_exclusions_and_item_classification(void) {
+    static const uint8_t k_triggers[] = { 0x8F, 0xAD, 0xAE, 0xAF, 0xFC, 0xFD, 0xFE, 0xFF };
+    reset_env();
+    /* Place all 8 trigger types in right-edge stream column (screen 1, col 5, wx=344) */
+    s_fake_prg[ED_PTR + 0] = 0;
+    s_fake_prg[ED_PTR + 1] = (uint8_t)(sizeof(k_triggers) + 1);
+    for (size_t i = 0; i < sizeof(k_triggers); i++) {
+        set_entity((uint8_t)i, 5, (uint8_t)(i + 1), k_triggers[i]);
+    }
+    /* Also place Cannon (0xFB) at row 10 in the same column */
+    uint8_t cannon_id = (uint8_t)sizeof(k_triggers);
+    set_entity(cannon_id, 5, 10, 0xFB);
+
+    set_cam(0, 0);
+    kirby_wide_actors_on_room_load();
+    kirby_wide_actors_update(1);
+    kirby_wide_actors_stream_wide_edge(1); /* 0 + 248 + 96 = 344 -> screen 1, col 5 */
+
+    for (size_t i = 0; i < sizeof(k_triggers); i++) {
+        assert(find_entity_slot((uint8_t)i) < 0);
+    }
+    assert(find_entity_slot(cannon_id) >= 0x09);
+
+    /* Verify triggers are also protected from savestate viewport re-seed */
+    reset_env();
+    s_fake_prg[ED_PTR + 0] = (uint8_t)sizeof(k_triggers);
+    for (size_t i = 0; i < sizeof(k_triggers); i++) {
+        set_entity((uint8_t)i, (uint8_t)(i + 2), 3, k_triggers[i]);
+    }
+    set_cam(0, 0);
+    kirby_wide_actors_on_room_load();
+    kirby_wide_actors_update(500);
+    kirby_wide_actors_update(200); /* triggers RESEED_FULL_VIEWPORT */
+    g_ram[0x4B] = 0; g_ram[0x4C] = 0;
+    for (size_t i = 0; i < sizeof(k_triggers); i++) {
+        g_cpu.Y = (uint8_t)i;
+        assert(kirby_wide_actors_allow_native_spawn() == 1);
+    }
+    printf("PASS: test_trigger_exclusions_and_item_classification\n");
+}
+
+/* Test 15: KEEP_FREE = 3 slot reservation (enemies max_slot=0x0F, items max_slot=0x10) */
+static void test_keep_free_3_slot_reservation(void) {
+    reset_env();
+    /* Screen 1 col 5 (wx=344): entity 0 = enemy (0x01), entity 1 = item (0x35), entity 2 = Warp Star (0xF7) */
+    s_fake_prg[ED_PTR + 0] = 0;
+    s_fake_prg[ED_PTR + 1] = 3;
+    set_entity(0, 5, 2, 0x01);
+    set_entity(1, 5, 4, 0x35);
+    set_entity(2, 5, 6, 0xF7);
+
+    /* Occupy slots 0x09..0x0E (6 slots busy, 3 slots 0x0F..0x11 free) */
+    for (int slot = 0x09; slot < 0x0F; slot++) {
+        g_sram[(0x6128 + slot) - 0x6000] = 0x00;
+        g_ram[0x0576 + slot] = (uint8_t)(0x80 + slot);
+    }
+
+    set_cam(0, 0);
+    kirby_wide_actors_on_room_load();
+    kirby_wide_actors_update(1);
+    kirby_wide_actors_stream_wide_edge(1);
+
+    /* Enemy 0 must NOT wide-spawn (max_slot=0x0F is full) */
+    assert(find_entity_slot(0) < 0);
+    /* Item 1 CAN wide-spawn into slot 0x0F (max_slot=0x10 had 1 free slot) */
+    assert(find_entity_slot(1) == 0x0F);
+    /* Warp Star 2 must NOT wide-spawn into reserved slots 0x10..0x11 */
+    assert(find_entity_slot(2) < 0);
+    printf("PASS: test_keep_free_3_slot_reservation\n");
+}
+
+/* Test 16: Heavy Mole tunnel (room 0x000C) suppresses wide-edge spawning */
+static void test_heavy_mole_room_suppresses_wide_spawning(void) {
+    reset_env();
+    g_ram[0x055E] = 0x0C;
+    g_ram[0x055F] = 0x00;
+    s_fake_prg[ED_PTR + 0] = 0;
+    s_fake_prg[ED_PTR + 1] = 1;
+    set_entity(0, 5, 2, 0x01);
+
+    set_cam(0, 0);
+    kirby_wide_actors_on_room_load();
+    kirby_wide_actors_update(1);
+    kirby_wide_actors_stream_wide_edge(1);
+    assert(find_entity_slot(0) < 0);
+    printf("PASS: test_heavy_mole_room_suppresses_wide_spawning\n");
+}
+
 int main(void) {
     test_room_init_blanking_preserves_locks();
     test_mid_room_blanking_and_pause_preserve_locks();
@@ -764,6 +855,9 @@ int main(void) {
     test_warpstar_despawn_clears_lock_for_clean_respawn();
     test_warpstar_stale_slot_skip_promotes_lock_against_43_double_spawn();
     test_non_warpstar_item_not_skip_locked_by_stale_slot();
-    printf("All 13 WideActors lock lifecycle tests PASSED.\n");
+    test_trigger_exclusions_and_item_classification();
+    test_keep_free_3_slot_reservation();
+    test_heavy_mole_room_suppresses_wide_spawning();
+    printf("All 16 WideActors lock lifecycle tests PASSED.\n");
     return 0;
 }

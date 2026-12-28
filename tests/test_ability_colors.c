@@ -196,6 +196,13 @@ static void test_guards_and_originals(void) {
     EXPECT(!kirby_ability_colors_get_sprite_palette(0, 4, out, NULL), "Suppressed on Pause");
     g_ram[0x051E] = 0x00;
 
+    /* Non-stage subgames / title / file select ($0180 == 0x00 or 0x06) */
+    g_ram[0x0180] = 0x00;
+    EXPECT(!kirby_ability_colors_get_sprite_palette(0, 4, out, NULL), "Suppressed on subgame/non-stage ($0180=0)");
+    g_ram[0x0180] = 0x06;
+    EXPECT(!kirby_ability_colors_get_sprite_palette(0, 4, out, NULL), "Suppressed on File Select ($0180=6)");
+    g_ram[0x0180] = 0x01;
+
     /* Invincibility Candy */
     g_ram[0x05FB] = 0x40;
     EXPECT(!kirby_ability_colors_get_sprite_palette(0, 4, out, NULL), "Suppressed during Candy");
@@ -304,12 +311,67 @@ static void test_fades_and_palettes(void) {
     EXPECT(!kirby_ability_colors_parse_mode("bogus", &m), "parse bogus rejected");
 }
 
+static void test_de2f_dual_oam_reset_and_chr0042_guard(void) {
+    setup_active_room(0x02); /* Cutter */
+    kirby_ability_colors_set_mode(KIRBY_ABILITY_COLORS_RGB);
+
+    /* Populate BOTH shadow OAM buffers ($0200 and $0300) */
+    kirby_ability_colors_clear_shadow(0);
+    kirby_ability_colors_mark_oam_range(0, 1, 0xDDA3, 0x00, 0x10, 0xFC, 0xFC);
+    kirby_ability_colors_clear_shadow(1);
+    kirby_ability_colors_mark_oam_range(1, 1, 0xDDA3, 0x10, 0x20, 0xFC, 0xFC);
+    kirby_ability_colors_on_oam_dma(0x02);
+    EXPECT(kirby_ability_colors_active_mask() == 0x0FULL, "Buf 0 populated before func_DE2F");
+
+    /* Simulate func_DE2F clearing both $0200 and $0300 without passing through $DE09 */
+    kirby_ability_colors_reset_masks();
+    EXPECT(kirby_ability_colors_active_mask() == 0ULL, "func_DE2F clears active mask immediately");
+    kirby_ability_colors_on_oam_dma(0x02);
+    EXPECT(kirby_ability_colors_active_mask() == 0ULL, "func_DE2F cleared $0200 shadow mask");
+    kirby_ability_colors_on_oam_dma(0x03);
+    EXPECT(kirby_ability_colors_active_mask() == 0ULL, "func_DE2F cleared $0300 shadow mask");
+
+    /* Verify $0042 2 KB CHR-window guard for composite $DDAA entities */
+    kirby_ability_colors_mark_oam_range(0, 12, 0xDDAA, 0x00, 0x18, 0xFC, 0xFC); /* slots 0..5 */
+    kirby_ability_colors_on_oam_dma(0x02);
+
+    uint32_t out[3];
+    /* Gameplay 8x16 sprite mode (g_ppuctrl bit 5 set): $0042 = odd tiles 0x01..0x7F */
+    g_ppuctrl = 0xA8;
+    g_ppu_oam[0 * 4 + 1] = 0x05; /* Kirby body tile in lower $0042 */
+    g_ppu_oam[1 * 4 + 1] = 0x49; /* Warp Star Kirby tile in upper $0042 (0x40..0x7F) */
+    g_ppu_oam[2 * 4 + 1] = 0x7F; /* Max valid $0042 tile */
+    g_ppu_oam[3 * 4 + 1] = 0x3E; /* Even BG-bank prop tile (e.g. Dance frame 87) */
+    g_ppu_oam[4 * 4 + 1] = 0x81; /* $0043 (MMC3 R1) non-Kirby tile */
+    g_ppu_oam[5 * 4 + 1] = 0xFE; /* Even >= 0x80 non-Kirby tile */
+
+    EXPECT(kirby_ability_colors_get_sprite_palette(0, 4, out, NULL), "8x16 $0042 tile 0x05 recolored");
+    EXPECT(kirby_ability_colors_get_sprite_palette(1, 4, out, NULL), "8x16 $0042 tile 0x49 recolored");
+    EXPECT(kirby_ability_colors_get_sprite_palette(2, 4, out, NULL), "8x16 $0042 tile 0x7F recolored");
+    EXPECT(!kirby_ability_colors_get_sprite_palette(3, 4, out, NULL), "8x16 even BG tile 0x3E rejected");
+    EXPECT(!kirby_ability_colors_get_sprite_palette(4, 4, out, NULL), "8x16 $0043 tile 0x81 rejected");
+    EXPECT(!kirby_ability_colors_get_sprite_palette(5, 4, out, NULL), "8x16 tile 0xFE rejected");
+
+    /* 8x8 sprite mode (g_ppuctrl bit 5 clear): $0042 = tiles 0x00..0x7F */
+    g_ppuctrl = 0x08;
+    g_ppu_oam[0 * 4 + 1] = 0x00;
+    g_ppu_oam[1 * 4 + 1] = 0x7F;
+    g_ppu_oam[2 * 4 + 1] = 0x80;
+    g_ppu_oam[3 * 4 + 1] = 0xFF;
+    EXPECT(kirby_ability_colors_get_sprite_palette(0, 4, out, NULL), "8x8 $0042 tile 0x00 recolored");
+    EXPECT(kirby_ability_colors_get_sprite_palette(1, 4, out, NULL), "8x8 $0042 tile 0x7F recolored");
+    EXPECT(!kirby_ability_colors_get_sprite_palette(2, 4, out, NULL), "8x8 $0043 tile 0x80 rejected");
+    EXPECT(!kirby_ability_colors_get_sprite_palette(3, 4, out, NULL), "8x8 $0043 tile 0xFF rejected");
+    g_ppuctrl = 0x00;
+}
+
 int main(void) {
     test_oam_double_buffer_and_wrap();
     test_warp_star_and_special_draw_fn();
     test_reset_and_savestate();
     test_guards_and_originals();
     test_fades_and_palettes();
+    test_de2f_dual_oam_reset_and_chr0042_guard();
 
     if (g_failures != 0) {
         fprintf(stderr, "test_ability_colors: %d failure(s)\n", g_failures);

@@ -162,7 +162,7 @@ else
     HEADLESS_LIBS := -lm -lpthread
 endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-ability-colors test-re-wide-ability-fixes test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers
 
 all: ensure-patches $(TARGET)
 
@@ -381,6 +381,16 @@ test-wide-actors: kirby_wide_actors.c tests/test_wide_actors_locks.c
 	@mkdir -p build
 	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_wide_actors_locks.c kirby_wide_actors.c -o build/test_wide_actors_locks
 	@./build/test_wide_actors_locks
+
+test-ability-colors: kirby_ability_colors.c tests/test_ability_colors.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_ability_colors.c kirby_ability_colors.c -o build/test_ability_colors
+	@./build/test_ability_colors
+
+test-re-wide-ability-fixes: kirby_widescreen_renderer.c kirby_column_oracle.c tests/test_re_wide_ability_fixes.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_re_wide_ability_fixes.c kirby_widescreen_renderer.c kirby_column_oracle.c -o build/test_re_wide_ability_fixes
+	@./build/test_re_wide_ability_fixes
 
 test-pillarbox-border: nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c
 	@mkdir -p build

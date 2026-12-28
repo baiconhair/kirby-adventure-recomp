@@ -84,7 +84,9 @@ static int count_free_slots(int max_slot) {
 }
 
 static inline int is_boss_or_special_trigger(uint8_t type) {
-    if (type >= 0xB0 && type < 0xE0) return 1; /* bosses, minibosses, special triggers */
+    if (type >= 0xB0 && type < 0xE0) return 1;                    /* bosses, minibosses, cls 0x0C triggers */
+    if (type == 0x8F || (type >= 0xAD && type <= 0xAF)) return 1; /* cls 0x0C room/event triggers */
+    if (type >= 0xFC) return 1;                                   /* 0xFC/0xFD (cls 0x0C), 0xFE/0xFF (cls 0x6F) */
     return 0;
 }
 
@@ -92,7 +94,7 @@ static inline int is_item_entity(uint8_t type) {
     return (type >= 0x35 && type < 0x38) ||
            (type == 0x49) ||
            (type >= 0x91 && type <= 0x92) ||
-           (type >= 0xF0);
+           (type >= 0xF0 && type <= 0xFB); /* Warp Stars 0xF0..0xFA + Cannon 0xFB; excludes 0xFC..0xFF triggers */
 }
 
 /* Warp Star spawn types mapping to global class 0x06 in PRG bank 0x13 ($A9D2). */
@@ -359,6 +361,9 @@ int kirby_wide_actors_allow_native_spawn(void) {
 
 static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t single_y_screen, uint8_t single_y_row) {
     if (!g_wide_actors_enabled) return;
+    /* Heavy Mole tunnel (room 0x000C) wraps $DE/$EC back by 2 screens; suppress
+     * wide-edge spawning so pre-wrap coordinates are never locked. */
+    if (kirby_current_room_id() == 0x000C) return;
     int num_screens = SRAM_BYTE(0x67EE);
     if (num_screens <= 0 || num_screens > 32) return;
     int max_world_x = num_screens * 256;
@@ -420,8 +425,11 @@ static void spawn_column_internal(int wide_x, int filter_single_row, uint8_t sin
                 continue;
             }
 
+            /* Reserve KEEP_FREE = 3 slots (0x0F..0x11) for normal enemies and
+             * 2 slots (0x10..0x11) for items/Warp Stars to prevent projectile
+             * overflow into player-attack slots 6..8 (func_A02E_b28). */
             int is_item = is_item_entity(enemy_type);
-            int max_slot = is_item ? 0x12 : 0x10;
+            int max_slot = is_item ? 0x10 : 0x0F;
             if (count_free_slots(max_slot) < 1) {
                 continue;
             }

@@ -332,6 +332,15 @@ int kirby_ability_colors_get_sprite_palette(int oam_slot, int spr_pal,
     if (spr_pal != 4) return 0;
     if (oam_slot < 0 || oam_slot >= 64) return 0;
     if (!((s_active_oam_mask >> oam_slot) & 1ULL)) return 0;
+    /* Guard composite $DDAA entities (Warp Star, Dance, Goal Game, Cannon):
+     * Kirby's dynamic CHR bank $0042 maps to MMC3 R0 ($1000..$17FF, 2 KB)
+     * under CHR A12 inversion ($C402). In gameplay 8x16 mode (g_ppuctrl & 0x20),
+     * bit 0 selects $1000 (1) vs BG $0000 (0), so Kirby's $0042 tiles are odd
+     * indices < 0x80 (0x01..0x7F); >= 0x80 belongs to $0043 (R1) and even tiles
+     * belong to BG banks ($0044..$0047). In 8x8 mode, $0042 covers 0x00..0x7F. */
+    uint8_t spr_tile = g_ppu_oam[oam_slot * 4 + 1];
+    if (spr_tile >= 0x80u) return 0;
+    if ((g_ppuctrl & 0x20u) && ((spr_tile & 1u) == 0u)) return 0;
     if (!kirby_is_in_active_room()) return 0;
     if (g_ram[0x05FB] & 0x40) return 0; /* Invincibility Candy */
 

@@ -8,6 +8,10 @@ Applies and verifies all enhancement hooks over cleanly regenerated sources:
      streaming, room init, native spawn filter)
   2. Spatial Stereo SFX (dispatch hooks in kirby_dispatch.c)
   3. Jump Buffer & Coyote Time (state transition, entity loop, post-script hooks)
+  4. Ability Colors (OAM shadow clear at $DE09 & dual-OAM reset at $DE2F,
+     entity draw range tracking at $CD63)
+  5. ROM Stability Fixes (bank28 $A03A attack-table index < 15 guard,
+     bank20 $8FA0 unbalanced PHP stack pop on C == 1)
 """
 
 import argparse
@@ -631,6 +635,19 @@ def patch_ability_colors_file(content: str, stats: dict) -> str:
         stats["ac_de09_applied"] += content.count(de09_old)
         content = content.replace(de09_old, de09_new)
 
+    de2f_old = (
+        "label_DE2F:;\n"
+        "    /* $DE2F: A9 */ nes_instruction_boundary(0xDE2F, 2); g_cpu.A = 0xFC; FLAG_NZ(g_cpu.A);\n"
+    )
+    de2f_new = (
+        "label_DE2F:;\n"
+        "    /* $DE2F: A9 */ nes_instruction_boundary(0xDE2F, 2); g_cpu.A = 0xFC; FLAG_NZ(g_cpu.A); "
+        "kirby_ability_colors_reset_masks();\n"
+    )
+    if de2f_old in content:
+        stats["ac_de2f_applied"] += content.count(de2f_old)
+        content = content.replace(de2f_old, de2f_new)
+
     cd63_old = (
         "label_CD63:;\n"
         "    /* $CD63: 20 */ nes_instruction_boundary(0xCD63, 6); { uint8_t _cbs = g_cpu.S; "
@@ -669,6 +686,38 @@ def patch_ability_colors_file(content: str, stats: dict) -> str:
     if cd63_old in content:
         stats["ac_cd63_applied"] += content.count(cd63_old)
         content = content.replace(cd63_old, cd63_new)
+
+    return content
+
+
+def patch_rom_stability_file(content: str, stats: dict) -> str:
+    """Apply ROM bug fixes verified against USA PRG0 (bank20 unbalanced stack, bank28 attack table OOB)."""
+    # 1. Bank 20 func_8F78_b20 ($8F9C PHP; $8F9D JSR $AE24; $8FA0 BCS $8FC5 skips $8FA2 PLP -> stack leak)
+    b20_8fa0_old = (
+        "label_8FA0:;\n"
+        "    /* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); if (g_cpu.C) { maybe_trigger_vblank(1); goto label_8FC5; }\n"
+    )
+    b20_8fa0_new = (
+        "label_8FA0:;\n"
+        "    /* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); if (g_cpu.C) { g_cpu.S++; maybe_trigger_vblank(1); goto label_8FC5; }\n"
+    )
+    if b20_8fa0_old in content:
+        stats["rom_8fa0_applied"] += content.count(b20_8fa0_old)
+        content = content.replace(b20_8fa0_old, b20_8fa0_new)
+
+    # 2. Bank 28 func_A02E_b28 ($A03A reads 15-entry jump tables $8051,X / $8060,X; guard X < 15)
+    b28_a03a_old = (
+        "label_A03A:;\n"
+        "    /* $A03A: BD */ nes_instruction_boundary(0xA03A, 4); g_cpu.A = nes_read((0x8051 + g_cpu.X) & 0xFFFF); FLAG_NZ(g_cpu.A);\n"
+    )
+    b28_a03a_new = (
+        "label_A03A:;\n"
+        "    if (g_cpu.X >= 15) { goto label_A045; }\n"
+        "    /* $A03A: BD */ nes_instruction_boundary(0xA03A, 4); g_cpu.A = nes_read((0x8051 + g_cpu.X) & 0xFFFF); FLAG_NZ(g_cpu.A);\n"
+    )
+    if b28_a03a_old in content:
+        stats["rom_a03a_applied"] += content.count(b28_a03a_old)
+        content = content.replace(b28_a03a_old, b28_a03a_new)
 
     return content
 
@@ -740,16 +789,18 @@ def verify_all_present(gen_dir: str) -> list:
 
     bank16_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank16*.c")))
     bank17_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank17*.c")))
+    bank20_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank20*.c")))
     bank28_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank28*.c")))
     bank31_files = sorted(glob.glob(os.path.join(gen_dir, "kirby_full_bank31*.c")))
     disp_path = os.path.join(gen_dir, "kirby_dispatch.c")
     decls_path = os.path.join(gen_dir, "kirby_full_decls.h")
 
-    if not bank31_files or not bank28_files or not bank17_files or not bank16_files or not os.path.isfile(disp_path) or not os.path.isfile(decls_path):
+    if not bank31_files or not bank28_files or not bank20_files or not bank17_files or not bank16_files or not os.path.isfile(disp_path) or not os.path.isfile(decls_path):
         return [f"Missing generated C sources in '{gen_dir}' (run 'make generate' first)"]
 
     b16_text = "\n".join(open(f).read() for f in bank16_files)
     b17_text = "\n".join(open(f).read() for f in bank17_files)
+    b20_text = "\n".join(open(f).read() for f in bank20_files)
     b28_text = "\n".join(open(f).read() for f in bank28_files)
     b31_text = "\n".join(open(f).read() for f in bank31_files)
     disp_text = open(disp_path).read()
@@ -806,8 +857,13 @@ def verify_all_present(gen_dir: str) -> list:
         ("Jump Assist post-script hook (func_CD24_body)", "kirby_jump_assist_post_script()" in b31_text),
         ("Ability Colors header include in kirby_full_decls.h", '#include "kirby_ability_colors.h"' in decls_text),
         ("Ability Colors OAM clear hook (label_DE09)", b31_text.count("kirby_ability_colors_clear_shadow(g_sram[0x603D - 0x6000] & 1);") >= 2),
+        ("Ability Colors dual-OAM clear hook (label_DE2F)", b31_text.count("kirby_ability_colors_reset_masks();") >= 1),
         ("Ability Colors entity draw hook (label_CD63)", b31_text.count("kirby_ability_colors_mark_oam_range(g_sram[0x603D - 0x6000] & 1, _ac_ent, _ac_draw, _ac_68, g_ram[0x68], _ac_69, g_ram[0x69]);") >= 22),
         ("Ability Colors no stale g_ram[0x603D] OOB reads", "g_ram[0x603D]" not in b31_text),
+        ("ROM stability bank20 unbalanced stack fix (label_8FA0)",
+         "/* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); if (g_cpu.C) { g_cpu.S++; maybe_trigger_vblank(1); goto label_8FC5; }" in b20_text),
+        ("ROM stability bank28 attack-table bounds guard (label_A03A)",
+         b28_text.count("if (g_cpu.X >= 15) { goto label_A045; }") >= 2),
     ]
     for desc, ok in checks:
         if not ok:
@@ -852,12 +908,16 @@ def main() -> int:
         "ja_cce5_applied": 0,
         "ja_cd91_applied": 0,
         "ac_de09_applied": 0,
+        "ac_de2f_applied": 0,
         "ac_cd63_applied": 0,
+        "rom_8fa0_applied": 0,
+        "rom_a03a_applied": 0,
     }
 
     target_files = sorted(
         glob.glob(os.path.join(gen_dir, "kirby_full_bank16*.c"))
         + glob.glob(os.path.join(gen_dir, "kirby_full_bank17*.c"))
+        + glob.glob(os.path.join(gen_dir, "kirby_full_bank20*.c"))
         + glob.glob(os.path.join(gen_dir, "kirby_full_bank28*.c"))
         + glob.glob(os.path.join(gen_dir, "kirby_full_bank31*.c"))
     )
@@ -874,6 +934,8 @@ def main() -> int:
             content = patch_jump_assist_file(content, stats)
         if "bank31" in base:
             content = patch_ability_colors_file(content, stats)
+        if "bank20" in base or "bank28" in base:
+            content = patch_rom_stability_file(content, stats)
         if content != orig:
             with open(fpath, "w") as fp:
                 fp.write(content)
@@ -900,7 +962,8 @@ def main() -> int:
             f"e9bb={stats['e9bb_applied']}, ea56={stats['ea56_applied']}; "
             f"spatial-sfx={stats['sfx_applied']}; "
             f"jump-assist={stats['ja_acee_applied']}+{stats['ja_aae8_applied']}+{stats['ja_ab06_applied']}+{stats['ja_a88f_applied']}+{stats['ja_a9f9_applied']}+{stats['ja_cce5_applied']}+{stats['ja_cd91_applied']}; "
-            f"ability-colors={stats['ac_de09_applied']}+{stats['ac_cd63_applied']})"
+            f"ability-colors={stats['ac_de09_applied']}+{stats['ac_de2f_applied']}+{stats['ac_cd63_applied']}; "
+            f"rom-stability={stats['rom_8fa0_applied']}+{stats['rom_a03a_applied']})"
         )
     elif not args.quiet:
         print("[Patches] All generated/ enhancement hooks are already applied and verified.")
