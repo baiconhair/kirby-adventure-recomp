@@ -94,7 +94,7 @@ All visual, audio, and gameplay enhancements are **optional** and can be toggled
 
 ### Core Experience
 - **Playable Start to Finish:** Full campaign including all 7 worlds, bosses, subgames (Crane Fever, Egg Catcher, Quick Draw), and ending credits, with automatic battery-backed saving.
-- **Native Performance:** Runs natively with no CPU emulation (**over 3,500 FPS** uncapped on desktop and **15,000+ FPS** headless; see [Performance & Verification](#performance--verification) for details).
+- **Native Performance & No Sprite Flicker:** Runs natively with no CPU emulation (**over 3,500 FPS** uncapped on desktop and **15,000+ FPS** headless; see [Performance & Verification](#performance--verification) for details), and renders sprites without the original NES 8-sprites-per-scanline limit to eliminate hardware sprite flicker.
 - **Authentic Display Options:** Play in original 4:3 pixel-perfect mode, classic **CRT 4:3 TV proportions**, **224p overscan crop**, and selectable NES color palettes (`raw` = standard NES, `2c02` = brighter/vivid Nestopia, `fbx` = warmer CRT-like tones).
 - **Multi-Platform:** **Linux x64**, **Windows x64** (Experimental), and **Android** (with touch overlay and in-game Quick Menu), with automatic plug-and-play gamepad support (Xbox, PlayStation, Switch, and generic USB controllers).
 
@@ -211,6 +211,7 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
 
 - **Static C11 Recompilation (Zero CPU Emulation):** All 6502 code is statically recompiled via [NESRecomp](https://github.com/baiconhair/nesrecomp) into 102 split C11 bank translation units with partitioned per-bank dispatch tables.
 - **Accurate MMC3 Support:** Custom `$D805` trampoline (`TRAMP_MMC3_REGION`), runtime bank switching, `$C0BE` `absorb_jsr_ret`, and Bank 17 indirect continuations.
+- **No Sprite-per-Scanline Limit (`ppu_renderer.c`, `kirby_widescreen_renderer.c`):** Renders all active OAM sprites (plus WideActors 16-bit shadow OAM entries) without enforcing the original NES 8-sprites-per-scanline hardware limit, eliminating sprite dropout and flicker with zero impact on simulation determinism.
 - **Bit-Exact 4:3 Determinism & Enhancement Modules:**
   - **Widescreen** (`kirby_widescreen_renderer.c`) maintains 100% bit-exact 4:3 simulation determinism, zoom modes (`100%` 240p, `115%` 208p, `125%` 192p), configurable margin styles, and expanded HUD.
   - **Procedural Side Borders** (`pillarbox_border.c`) with temporal smoothing whenever lateral black bars are present.
