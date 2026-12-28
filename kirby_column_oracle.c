@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 int kirby_decode_world_column_row(int world_tile_col, int screen_row, uint8_t out_tiles[24], uint8_t out_palettes[24]) {
-    if (screen_row < 0) return 0;
+    if (screen_row < 0 || screen_row >= (0x68C8 - 0x67F6)) return 0;
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
     if (num_screens == 0 || num_screens > 32) return 0;
 

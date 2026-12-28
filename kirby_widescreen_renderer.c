@@ -254,8 +254,9 @@ static void render_widescreen_margin_sprites(uint32_t *out, int out_w, int out_h
                  * Left band:  0 <= fx < native_x0 + left_over
                  * Right band: native_x0 + right_start_sx <= fx < out_w
                  */
-                int is_left_margin  = (fx >= 0 && fx < native_x0 + left_over);
-                int is_right_margin = (fx >= native_x0 + right_start_sx && fx < out_w);
+                if (fx < 0 || fx >= out_w) continue;
+                int is_left_margin  = (fx < native_x0 + left_over);
+                int is_right_margin = (fx >= native_x0 + right_start_sx);
                 if (!is_left_margin && !is_right_margin) continue;
 
                 int wx_pixel = world_x + screen_x + col;
@@ -1116,7 +1117,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             int native_x0, const uint32_t *native,
                             void *user) {
     (void)user;
-    if (out_h != 240) return 0;
+    s_ws_bg_opq_frame = (uint64_t)-1;
+    s_ws_bg_col_frame = (uint64_t)-1;
+    if (!out || out_w <= 0 || out_h != 240 || native_x0 < 0 || native_x0 > out_w) return 0;
     if (out_w <= 256 && !s_clean_scrolling_enabled) return 0;
 
     /* Gating conditions: strictly in-stage / hub gameplay (World 1 hub is room 0x0000) */
@@ -1207,9 +1210,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     }
     const uint16_t ws_epoch = s_ws_epoch;
     s_ws_bg_opq_frame = g_frame_count;
-    if (record_ws_bg_color) {
-        s_ws_bg_col_frame = g_frame_count;
-    }
+    s_ws_bg_col_frame = record_ws_bg_color ? g_frame_count : (uint64_t)-1;
 
     /* 1-screen IRQ parallax/scroll scenes (Nightmare Orb, Credits, Nightmare Wizard) */
     uint8_t irq_mode = g_ram[0x0180];
@@ -1230,7 +1231,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
      * Left band:  [0 .. native_x0 + left_over - 1]
      * Right band: [native_x0 + right_start_sx .. out_w - 1]
      */
-    int clip_over = (!(g_ppumask & 0x02)) ? 8 : 0;
+    int clip_over = (!(play_mask & 0x02)) ? 8 : 0;
     int active_oob_style = (out_w > 256) ? s_oob_style : KIRBY_OOB_STYLE_OFF;
     int use_inset = (out_w > 256 &&
                      active_oob_style != KIRBY_OOB_STYLE_OFF &&
@@ -1248,7 +1249,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             right_start_sx = need_sx;
         }
     }
-    int spr_clip_over = (!(g_ppumask & 0x04)) ? 8 : 0;
+    int spr_clip_over = (!(play_mask & 0x04)) ? 8 : 0;
     int spr_left_over = clean_scroll ? 16 : spr_clip_over;
     int base_wt_col = world_x >> 3;
     s_ws_left_end    = native_x0 + left_over;
@@ -1259,8 +1260,8 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
     if (s_ws_right_start > out_w) s_ws_right_start = out_w;
 
     for (int margin = 0; margin < 2; margin++) {
-        int x_start = (margin == 0) ? 0 : (native_x0 + right_start_sx);
-        int x_end   = (margin == 0) ? (native_x0 + left_over) : out_w;
+        int x_start = (margin == 0) ? 0 : s_ws_right_start;
+        int x_end   = (margin == 0) ? s_ws_left_end : out_w;
 
         for (int fb_x = x_start; fb_x < x_end; fb_x++) {
             int sx = fb_x - native_x0;

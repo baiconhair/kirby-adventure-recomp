@@ -748,12 +748,16 @@ def verify_all_present(gen_dir: str) -> list:
     if not bank31_files or not bank28_files or not bank17_files or not bank16_files or not os.path.isfile(disp_path) or not os.path.isfile(decls_path):
         return [f"Missing generated C sources in '{gen_dir}' (run 'make generate' first)"]
 
-    b16_text = "\n".join(open(f).read() for f in bank16_files)
-    b17_text = "\n".join(open(f).read() for f in bank17_files)
-    b28_text = "\n".join(open(f).read() for f in bank28_files)
-    b31_text = "\n".join(open(f).read() for f in bank31_files)
-    disp_text = open(disp_path).read()
-    decls_text = open(decls_path).read()
+    def _read_text(path: str) -> str:
+        with open(path, "r") as fp:
+            return fp.read()
+
+    b16_text = "\n".join(_read_text(f) for f in bank16_files)
+    b17_text = "\n".join(_read_text(f) for f in bank17_files)
+    b28_text = "\n".join(_read_text(f) for f in bank28_files)
+    b31_text = "\n".join(_read_text(f) for f in bank31_files)
+    disp_text = _read_text(disp_path)
+    decls_text = _read_text(decls_path)
 
     checks = [
         ("WideActors header include in kirby_full_decls.h", '#include "kirby_wide_actors.h"' in decls_text),

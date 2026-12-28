@@ -62,6 +62,11 @@ const uint8_t *ppu_renderer_get_pre_irq_chr(void) {
     return g_chr_ram;
 }
 
+const uint8_t *ppu_renderer_get_bg_opaque_snapshot(int *out_width) {
+    if (out_width) *out_width = 256;
+    return &s_snap_opaque[0][0];
+}
+
 void ppu_renderer_set_bg_pixel_snapshot(int framebuffer_x, int y, uint32_t color, int opaque) {
     if (y >= 0 && y < 240 && framebuffer_x >= 0 && framebuffer_x < 256) {
         s_snap_color[y][framebuffer_x] = color;

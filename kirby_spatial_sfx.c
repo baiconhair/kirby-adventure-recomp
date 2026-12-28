@@ -75,7 +75,7 @@ void kirby_spatial_sfx_reset(void) {
     s_entity_depth    = 0;
     s_alloc_active    = 0;
     s_alloc_init_mask = 0;
-    s_last_room_id    = 0;
+    s_last_room_id    = 0xFFFF;
     memset(s_slots, 0, sizeof(s_slots));
     memset(s_ch_pan, 0, sizeof(s_ch_pan));
     memset(s_ch_owned, 0, sizeof(s_ch_owned));
@@ -169,9 +169,9 @@ void kirby_spatial_sfx_post_tick(void) {
     if (!s_enabled) return;
 
     if (!spatial_is_in_stage()) {
-        if (s_last_room_id != 0) {
+        if (s_last_room_id != 0xFFFF) {
             memset(s_slots, 0, sizeof(s_slots));
-            s_last_room_id = 0;
+            s_last_room_id = 0xFFFF;
         }
         for (int ch = 0; ch < SPATIAL_SFX_SLOTS; ch++) {
             s_ch_owned[ch] = 0;
@@ -186,10 +186,12 @@ void kirby_spatial_sfx_post_tick(void) {
 
     uint16_t room_id = kirby_current_room_id();
     if (room_id != s_last_room_id) {
-        /* Keep SFX alive across room transitions, just freeze stale entity links */
-        for (int s = 0; s < SPATIAL_SFX_SLOTS; s++) {
-            if (s_slots[s].entity_slot >= 2) {
-                s_slots[s].entity_slot = -1;
+        if (s_last_room_id != 0xFFFF) {
+            /* Keep SFX alive across room transitions, just freeze stale entity links */
+            for (int s = 0; s < SPATIAL_SFX_SLOTS; s++) {
+                if (s_slots[s].entity_slot >= 2) {
+                    s_slots[s].entity_slot = -1;
+                }
             }
         }
         s_last_room_id = room_id;

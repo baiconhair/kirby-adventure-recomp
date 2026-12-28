@@ -63,6 +63,21 @@ typedef struct {
     uint8_t  priority;
 } EmissiveLight;
 
+#define EMISSIVE_MAX_GOAL_DOORS 4
+
+typedef struct {
+    int16_t wx;
+    int16_t wy;
+} GoalDoorPos;
+
+static uint16_t    s_goal_cache_room_id = 0xFFFF;
+static uint8_t     s_goal_cache_bg_mode = 0xFF;
+static uint8_t     s_goal_cache_ns = 0;
+static uint8_t     s_goal_cache_ts = 0;
+static uint32_t    s_goal_cache_sig = 0;
+static int         s_goal_cache_count = 0;
+static GoalDoorPos s_goal_cache_pos[EMISSIVE_MAX_GOAL_DOORS];
+
 static int s_enabled = 0;
 static int s_dump_enabled = -1;
 static int s_pixels_lit_this_frame = 0;
@@ -139,6 +154,12 @@ void kirby_emissive_lights_init(void) {
     s_sources_this_frame = 0;
     memset(s_dump_last_cls, 0xFF, sizeof(s_dump_last_cls));
     memset(s_dump_last_sub0, 0xFF, sizeof(s_dump_last_sub0));
+    s_goal_cache_room_id = 0xFFFF;
+    s_goal_cache_bg_mode = 0xFF;
+    s_goal_cache_ns = 0;
+    s_goal_cache_ts = 0;
+    s_goal_cache_sig = 0;
+    s_goal_cache_count = 0;
 }
 
 void kirby_emissive_lights_set_enabled(int enabled) {
@@ -796,21 +817,6 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
     }
 }
 
-#define EMISSIVE_MAX_GOAL_DOORS 4
-
-typedef struct {
-    int16_t wx;
-    int16_t wy;
-} GoalDoorPos;
-
-static uint16_t    s_goal_cache_room_id = 0xFFFF;
-static uint8_t     s_goal_cache_bg_mode = 0xFF;
-static uint8_t     s_goal_cache_ns = 0;
-static uint8_t     s_goal_cache_ts = 0;
-static uint32_t    s_goal_cache_sig = 0;
-static int         s_goal_cache_count = 0;
-static GoalDoorPos s_goal_cache_pos[EMISSIVE_MAX_GOAL_DOORS];
-
 /* Scans room metatiles once per room load for Stage Exit Goal Doors:
  * verified on live savestates (slot05 vs slot06/slot08) to be uniquely marked
  * by prop=0x21 (col=0x0C) directly below prop=0x28, with the spinning star
@@ -824,7 +830,7 @@ static void collect_goal_door_lights(EmissiveLight *lights, int *count) {
 
     uint32_t sig = 2166136261u;
     const uint8_t *map_ptr = &g_sram[0x67F6 - 0x6000];
-    for (int i = 0; i < 64; i++) {
+    for (int i = 0; i < (0x68C8 - 0x67F6); i++) {
         sig ^= map_ptr[i];
         sig *= 16777619u;
     }
@@ -851,12 +857,14 @@ static void collect_goal_door_lights(EmissiveLight *lights, int *count) {
             int rel = idx - start_idx;
             int sr = rel / (int)num_screens;
             int sc_idx = rel % (int)num_screens;
-            const uint8_t *scr = &g_sram[(0x68C8 - 0x6000) + (int)sid * 192];
+            int scr_base_off = (0x68C8 - 0x6000) + (int)sid * 192;
+            const uint8_t *scr = &g_sram[scr_base_off];
 
             for (int mr = 1; mr < 12 && s_goal_cache_count < EMISSIVE_MAX_GOAL_DOORS; mr++) {
                 const uint8_t *row_cur = scr + mr * 16;
                 const uint8_t *row_up  = scr + (mr - 1) * 16;
                 for (int mc = 0; mc < 16; mc++) {
+                    if (scr_base_off + mr * 16 + mc >= (0x7A00 - 0x6000)) break;
                     if (prop_tbl[row_cur[mc]] == 0x21 && prop_tbl[row_up[mc]] == 0x28) {
                         int wx = (sc_idx * 16 + mc) * 16 + 8;
                         int wy = (sr * 12 + mr) * 16 - 28; /* 36 px above metatile center = spinning star */

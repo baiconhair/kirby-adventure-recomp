@@ -25,6 +25,7 @@ int  kirby_wide_actors_get_render_pad_px(void);
  * ([-16, 271]). In attract-mode demo ($07F4 != 0), only Kirby projectile slots
  * (0x02..0x08) use tight widescreen bounds ([-16 - pad_px, 271 + pad_px]). */
 static inline int kirby_wide_actors_get_cull_bounds(uint8_t slot, int *out_min_x, int *out_max_x) {
+    if (!out_min_x || !out_max_x) return 0;
     if (g_wide_actors_enabled && g_ram[0x07F4] == 0) {
         int pad_px = kirby_wide_actors_get_pad_px();
         *out_min_x = -40 - pad_px;

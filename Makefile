@@ -402,5 +402,11 @@ test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/c
 	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_overlay_helpers.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c -lm -o build/test_overlay_helpers
 	@./build/test_overlay_helpers
 
+.PHONY: test-audit-kirby
+test-audit-kirby: tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -DNESRECOMP_HEADLESS=1 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c -lm -o build/test_audit_kirby_regressions
+	@./build/test_audit_kirby_regressions
+
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda

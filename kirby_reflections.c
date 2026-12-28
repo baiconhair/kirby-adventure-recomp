@@ -222,7 +222,7 @@ static int room_has_water_cached(uint16_t room_id, uint8_t num_screens,
         bg_mode
     };
     sig = fnv1a_bytes(sig, hdr, 5);
-    sig = fnv1a_bytes(sig, &g_sram[0x67F6 - 0x6000], 64);
+    sig = fnv1a_bytes(sig, &g_sram[0x67F6 - 0x6000], 0x68C8 - 0x67F6);
     sig = fnv1a_bytes(sig, &g_sram[0x7F00 - 0x6000], 256);
 
     if (s_cached_room_valid && sig == s_cached_room_sig) {
@@ -250,6 +250,7 @@ static int room_has_water_cached(uint16_t room_id, uint8_t num_screens,
 
         int base_off = (0x68C8 - 0x6000) + (int)sid * 192;
         for (int i = 0; i < 192; i++) {
+            if (base_off + i >= (0x7A00 - 0x6000)) break;
             uint8_t meta_id = g_sram[base_off + i];
             uint8_t prop = g_sram[(0x7F00 - 0x6000) + meta_id];
             if (is_submerged_col(decode_terrain_col(prop))) {
@@ -278,7 +279,8 @@ static inline void sample_bg_pixel(int fb_x, int y, int native_x0,
         *out_opaque = opq;
         return;
     }
-    int sx = fb_x - native_x0;
+    int bg_x0 = (bg_snap_w == out_w) ? 0 : native_x0;
+    int sx = fb_x - bg_x0;
     if (bg_col_snap && bg_opq_snap && sx >= 0 && sx < bg_snap_w) {
         size_t off = (size_t)y * (size_t)bg_snap_w + (size_t)sx;
         *out_color = bg_col_snap[off];
