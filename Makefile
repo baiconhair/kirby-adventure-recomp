@@ -402,5 +402,27 @@ test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/c
 	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_overlay_helpers.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c -lm -o build/test_overlay_helpers
 	@./build/test_overlay_helpers
 
+.PHONY: test-emissive-lights test-sprite-interpolator test-spatial-sfx test-column-oracle
+
+test-emissive-lights: kirby_emissive_lights.c tests/test_emissive_lights.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_emissive_lights.c kirby_emissive_lights.c -o build/test_emissive_lights
+	@./build/test_emissive_lights
+
+test-sprite-interpolator: kirby_sprite_interpolator.c tests/test_sprite_interpolator.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_sprite_interpolator.c kirby_sprite_interpolator.c -lm -o build/test_sprite_interpolator
+	@./build/test_sprite_interpolator
+
+test-spatial-sfx: kirby_spatial_sfx.c tests/test_spatial_sfx.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_spatial_sfx.c kirby_spatial_sfx.c -lm -o build/test_spatial_sfx
+	@./build/test_spatial_sfx
+
+test-column-oracle: kirby_column_oracle.c tests/test_column_oracle.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_column_oracle.c kirby_column_oracle.c -o build/test_column_oracle
+	@./build/test_column_oracle
+
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
