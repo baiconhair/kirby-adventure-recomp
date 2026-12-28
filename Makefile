@@ -402,5 +402,17 @@ test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/c
 	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_overlay_helpers.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c -lm -o build/test_overlay_helpers
 	@./build/test_overlay_helpers
 
+.PHONY: test-runner-config-keybinds test-runner-savestate-video
+
+test-runner-config-keybinds: nesrecomp/runner/src/config.c nesrecomp/runner/src/keybinds.c nesrecomp/runner/src/pillarbox_border.c tests/test_runner_config_keybinds.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_runner_config_keybinds.c nesrecomp/runner/src/config.c nesrecomp/runner/src/keybinds.c nesrecomp/runner/src/pillarbox_border.c -lm -o build/test_runner_config_keybinds
+	@./build/test_runner_config_keybinds
+
+test-runner-savestate-video: nesrecomp/runner/src/savestate.c nesrecomp/runner/src/mod_savestate.c nesrecomp/runner/src/save_ram.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c tests/test_runner_savestate_video.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_runner_savestate_video.c nesrecomp/runner/src/savestate.c nesrecomp/runner/src/mod_savestate.c nesrecomp/runner/src/save_ram.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c -lm -o build/test_runner_savestate_video
+	@./build/test_runner_savestate_video
+
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
