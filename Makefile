@@ -402,5 +402,11 @@ test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/c
 	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_overlay_helpers.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c -lm -o build/test_overlay_helpers
 	@./build/test_overlay_helpers
 
+.PHONY: test-audit-runner
+test-audit-runner: tests/test_audit_runner_regressions.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/save_ram.c nesrecomp/runner/src/apu.c nesrecomp/runner/src/savestate.c nesrecomp/runner/src/mod_savestate.c nesrecomp/runner/src/mapper.c nesrecomp/runner/src/keybinds.c nesrecomp/runner/src/input_script.c nesrecomp/runner/src/rollback/nes_rb_state.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -DNESRECOMP_ENABLE_MODS=0 -DNESRECOMP_TRACE=0 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_audit_runner_regressions.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/save_ram.c nesrecomp/runner/src/apu.c nesrecomp/runner/src/savestate.c nesrecomp/runner/src/mod_savestate.c nesrecomp/runner/src/mapper.c nesrecomp/runner/src/keybinds.c nesrecomp/runner/src/input_script.c nesrecomp/runner/src/rollback/nes_rb_state.c -lm -o build/test_audit_runner_regressions
+	@./build/test_audit_runner_regressions
+
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
