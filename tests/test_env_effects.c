@@ -567,6 +567,42 @@ int main(void) {
                       kirby_env_effects_rendered_pixels() == 0,
                       "sid=22 mr=11 mc>=8 guarded against $7A00 overrun");
 
+    /* 13. Individual 5 sub-option toggles + master toggle preservation */
+    kirby_env_effects_set_enabled(1);
+    kirby_env_effects_set_sub_mask(KIRBY_ENV_FX_ALL);
+    setup_base_room(0x005C, 0x0C, 0x0D, 0x01, 1);
+    g_ram[0x058F] = 0xFC;
+    kirby_env_effects_set_ice_aurora(0);
+    fill_scene(fb, 256, 240, g_nes_palette[0x01], 176);
+    kirby_env_effects_render(fb, 256, 240, 0);
+    ok &= assert_true(kirby_env_effects_active_mask() == KIRBY_ENV_FX_SNOWFALL,
+                      "disabling ice_aurora keeps snowfall active in 0x005C");
+    kirby_env_effects_set_snowfall(0);
+    fill_scene(fb, 256, 240, g_nes_palette[0x01], 176);
+    kirby_env_effects_render(fb, 256, 240, 0);
+    ok &= assert_true(kirby_env_effects_active_mask() == KIRBY_ENV_FX_NONE &&
+                      kirby_env_effects_rendered_pixels() == 0,
+                      "disabling both snowfall and ice_aurora draws 0 pixels");
+    /* Turning all 5 sub-options off makes is_enabled() == 0 (fast-path) */
+    kirby_env_effects_set_wind_currents(0);
+    kirby_env_effects_set_water_caustics(0);
+    kirby_env_effects_set_starfield(0);
+    ok &= assert_true(kirby_env_effects_is_enabled() == 0,
+                      "is_enabled() returns 0 when all 5 sub-options are off");
+    /* Re-enable starfield only, toggle master off/on -> sub-mask preserved */
+    kirby_env_effects_set_starfield(1);
+    kirby_env_effects_set_enabled(0);
+    ok &= assert_true(kirby_env_effects_is_enabled() == 0, "master off disables all");
+    kirby_env_effects_set_enabled(1);
+    ok &= assert_true(kirby_env_effects_is_enabled() == 1 &&
+                      kirby_env_effects_get_starfield() == 1 &&
+                      kirby_env_effects_get_snowfall() == 0 &&
+                      kirby_env_effects_get_ice_aurora() == 0 &&
+                      kirby_env_effects_get_wind_currents() == 0 &&
+                      kirby_env_effects_get_water_caustics() == 0,
+                      "master off/on preserves individual sub-option states");
+    kirby_env_effects_set_sub_mask(KIRBY_ENV_FX_ALL);
+
     if (!ok) return 1;
     printf("PASS: test_env_effects (all checks passed)\n");
     return 0;

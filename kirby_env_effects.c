@@ -66,8 +66,10 @@ static const uint8_t s_bayer4[4][4] = {
     { 15,  7, 13,  5 }
 };
 
-/* Persistent enable flag (Off by default; preserved across session resets). */
-static int s_enabled = 0;
+/* Persistent enable flags (master Off by default, all 5 sub-options On by default;
+ * preserved across session resets). */
+static int      s_enabled  = 0;
+static unsigned s_sub_mask = KIRBY_ENV_FX_ALL;
 
 /* Session / frame state reset by kirby_env_effects_init(). */
 static int      s_pixels_drawn_this_frame = 0;
@@ -124,7 +126,31 @@ void kirby_env_effects_set_enabled(int enabled) {
 }
 
 int kirby_env_effects_is_enabled(void) {
-    return s_enabled;
+    return (s_enabled && (s_sub_mask != 0u)) ? 1 : 0;
+}
+
+static void set_sub_flag(unsigned bit, int enabled) {
+    if (enabled) s_sub_mask |= bit;
+    else         s_sub_mask &= ~bit;
+}
+
+void kirby_env_effects_set_wind_currents(int enabled)  { set_sub_flag(KIRBY_ENV_FX_WIND_CURRENT,  enabled); }
+int  kirby_env_effects_get_wind_currents(void)         { return (s_sub_mask & KIRBY_ENV_FX_WIND_CURRENT)  ? 1 : 0; }
+void kirby_env_effects_set_water_caustics(int enabled) { set_sub_flag(KIRBY_ENV_FX_WATER_CAUSTIC, enabled); }
+int  kirby_env_effects_get_water_caustics(void)        { return (s_sub_mask & KIRBY_ENV_FX_WATER_CAUSTIC) ? 1 : 0; }
+void kirby_env_effects_set_snowfall(int enabled)       { set_sub_flag(KIRBY_ENV_FX_SNOWFALL,      enabled); }
+int  kirby_env_effects_get_snowfall(void)              { return (s_sub_mask & KIRBY_ENV_FX_SNOWFALL)      ? 1 : 0; }
+void kirby_env_effects_set_ice_aurora(int enabled)     { set_sub_flag(KIRBY_ENV_FX_ICE_AURORA,    enabled); }
+int  kirby_env_effects_get_ice_aurora(void)            { return (s_sub_mask & KIRBY_ENV_FX_ICE_AURORA)    ? 1 : 0; }
+void kirby_env_effects_set_starfield(int enabled)      { set_sub_flag(KIRBY_ENV_FX_STARFIELD,     enabled); }
+int  kirby_env_effects_get_starfield(void)             { return (s_sub_mask & KIRBY_ENV_FX_STARFIELD)     ? 1 : 0; }
+
+void kirby_env_effects_set_sub_mask(unsigned mask) {
+    s_sub_mask = mask & KIRBY_ENV_FX_ALL;
+}
+
+unsigned kirby_env_effects_get_sub_mask(void) {
+    return s_sub_mask;
 }
 
 int kirby_env_effects_rendered_pixels(void) {
@@ -987,8 +1013,8 @@ void kirby_env_effects_render(uint32_t *framebuf, int out_w, int out_h, int nati
     s_pixels_drawn_this_frame = 0;
     s_active_mask_this_frame  = KIRBY_ENV_FX_NONE;
 
-    /* Zero-cost fast-path when disabled. */
-    if (!s_enabled || !framebuf || out_w <= 0 || out_h <= 0) return;
+    /* Zero-cost fast-path when disabled (or all 5 sub-options off). */
+    if (!s_enabled || s_sub_mask == 0u || !framebuf || out_w <= 0 || out_h <= 0) return;
     if (out_h > 240) out_h = 240;
     if (out_w > NES_MAX_RENDER_WIDTH) return;
 
@@ -1018,18 +1044,19 @@ void kirby_env_effects_render(uint32_t *framebuf, int out_w, int out_h, int nati
     /* Cached per-room terrain scan for physics currents, water, and ice tiles. */
     scan_room_terrain_cached(room_id, num_screens, total_screens, bg_mode, cset, pal);
 
-    /* Evaluate exact zero-false-positive activation predicates. */
-    int want_wind_current = s_cache_has_current;
-    int want_water_fx     = s_cache_has_water;
-    int want_snowfall     = (cset == 0x0Cu);
+    /* Evaluate exact zero-false-positive activation predicates gated by sub-options. */
+    int want_wind_current = ((s_sub_mask & KIRBY_ENV_FX_WIND_CURRENT)  != 0u) && s_cache_has_current;
+    int want_water_fx     = ((s_sub_mask & KIRBY_ENV_FX_WATER_CAUSTIC) != 0u) && s_cache_has_water;
+    int want_snowfall     = ((s_sub_mask & KIRBY_ENV_FX_SNOWFALL)      != 0u) && (cset == 0x0Cu);
     int is_aurora_cycle   = (g_ram[0x058F] != 0u) && (pal == 0x0Du);
-    int want_ice_aurora   = (cset == 0x0Du) || is_aurora_cycle;
+    int want_ice_aurora   = ((s_sub_mask & KIRBY_ENV_FX_ICE_AURORA)    != 0u) && ((cset == 0x0Du) || is_aurora_cycle);
 
     int is_fountain = (room_id == ENV_ROOM_FOUNTAIN_0 ||
                        room_id == ENV_ROOM_FOUNTAIN_1 ||
                        room_id == ENV_ROOM_FOUNTAIN_2);
     int is_star_cset = (cset == 0x19u || cset == 0x1Au || cset == 0x36u);
-    int want_starfield = is_fountain || (is_star_cset && is_nes_black_entry(g_ppu_pal[0]));
+    int want_starfield = ((s_sub_mask & KIRBY_ENV_FX_STARFIELD) != 0u) &&
+                         (is_fountain || (is_star_cset && is_nes_black_entry(g_ppu_pal[0])));
 
     unsigned mask = KIRBY_ENV_FX_NONE;
     if (want_wind_current) mask |= KIRBY_ENV_FX_WIND_CURRENT;

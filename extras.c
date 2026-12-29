@@ -325,6 +325,11 @@ static int s_cli_reflections_set = 0;
 static int s_cli_underwater_translucency_set = 0;
 static int s_cli_emissive_lights_set = 0;
 static int s_cli_env_effects_set = 0;
+static int s_cli_env_wind_currents_set = 0;
+static int s_cli_env_water_caustics_set = 0;
+static int s_cli_env_snowfall_set = 0;
+static int s_cli_env_ice_aurora_set = 0;
+static int s_cli_env_starfield_set = 0;
 static int s_cli_ability_colors_set = 0;
 static int s_cli_animated_stars_set = 0;
 static int s_cli_smooth_sprites_set = 0;
@@ -374,7 +379,7 @@ void game_on_init(void) {
     int cfg_reflections = g_nes_config.reflections;
     int cfg_underwater_translucency = g_nes_config.underwater_translucency;
     int cfg_emissive_lights = g_nes_config.emissive_lights;
-    int cfg_env_effects = 0;
+    int cfg_env_effects = g_nes_config.env_effects;
     int cfg_ability_colors = g_nes_config.ability_colors;
     int cfg_animated_stars = g_nes_config.animated_stars;
     int cfg_jump_buffer = g_nes_config.jump_buffer_frames;
@@ -418,6 +423,37 @@ void game_on_init(void) {
         const char *ee_env = getenv("NESRECOMP_ENV_EFFECTS");
         int v = (ee_env && *ee_env) ? parse_bool_str(ee_env, cfg_env_effects) : cfg_env_effects;
         kirby_env_effects_set_enabled(v);
+        g_nes_config.env_effects = v ? 1 : 0;
+    }
+    if (!s_cli_env_wind_currents_set) {
+        const char *e = getenv("NESRECOMP_ENV_WIND_CURRENTS");
+        int v = (e && *e) ? parse_bool_str(e, g_nes_config.env_wind_currents) : g_nes_config.env_wind_currents;
+        kirby_env_effects_set_wind_currents(v);
+        g_nes_config.env_wind_currents = v ? 1 : 0;
+    }
+    if (!s_cli_env_water_caustics_set) {
+        const char *e = getenv("NESRECOMP_ENV_WATER_CAUSTICS");
+        int v = (e && *e) ? parse_bool_str(e, g_nes_config.env_water_caustics) : g_nes_config.env_water_caustics;
+        kirby_env_effects_set_water_caustics(v);
+        g_nes_config.env_water_caustics = v ? 1 : 0;
+    }
+    if (!s_cli_env_snowfall_set) {
+        const char *e = getenv("NESRECOMP_ENV_SNOWFALL");
+        int v = (e && *e) ? parse_bool_str(e, g_nes_config.env_snowfall) : g_nes_config.env_snowfall;
+        kirby_env_effects_set_snowfall(v);
+        g_nes_config.env_snowfall = v ? 1 : 0;
+    }
+    if (!s_cli_env_ice_aurora_set) {
+        const char *e = getenv("NESRECOMP_ENV_ICE_AURORA");
+        int v = (e && *e) ? parse_bool_str(e, g_nes_config.env_ice_aurora) : g_nes_config.env_ice_aurora;
+        kirby_env_effects_set_ice_aurora(v);
+        g_nes_config.env_ice_aurora = v ? 1 : 0;
+    }
+    if (!s_cli_env_starfield_set) {
+        const char *e = getenv("NESRECOMP_ENV_STARFIELD");
+        int v = (e && *e) ? parse_bool_str(e, g_nes_config.env_starfield) : g_nes_config.env_starfield;
+        kirby_env_effects_set_starfield(v);
+        g_nes_config.env_starfield = v ? 1 : 0;
     }
 
     if (!s_cli_ability_colors_set) {
@@ -1045,12 +1081,79 @@ int game_handle_arg(const char *key, const char *val) {
     if (strcmp(key, "--env-effects") == 0) {
         int en = val ? parse_bool_str(val, 1) : 1;
         kirby_env_effects_set_enabled(en);
+        g_nes_config.env_effects = en ? 1 : 0;
         s_cli_env_effects_set = 1;
         return 1;
     }
     if (strcmp(key, "--no-env-effects") == 0) {
         kirby_env_effects_set_enabled(0);
+        g_nes_config.env_effects = 0;
         s_cli_env_effects_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--env-wind-currents") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_env_effects_set_wind_currents(en);
+        g_nes_config.env_wind_currents = en ? 1 : 0;
+        s_cli_env_wind_currents_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-env-wind-currents") == 0) {
+        kirby_env_effects_set_wind_currents(0);
+        g_nes_config.env_wind_currents = 0;
+        s_cli_env_wind_currents_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--env-water-caustics") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_env_effects_set_water_caustics(en);
+        g_nes_config.env_water_caustics = en ? 1 : 0;
+        s_cli_env_water_caustics_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-env-water-caustics") == 0) {
+        kirby_env_effects_set_water_caustics(0);
+        g_nes_config.env_water_caustics = 0;
+        s_cli_env_water_caustics_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--env-snowfall") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_env_effects_set_snowfall(en);
+        g_nes_config.env_snowfall = en ? 1 : 0;
+        s_cli_env_snowfall_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-env-snowfall") == 0) {
+        kirby_env_effects_set_snowfall(0);
+        g_nes_config.env_snowfall = 0;
+        s_cli_env_snowfall_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--env-ice-aurora") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_env_effects_set_ice_aurora(en);
+        g_nes_config.env_ice_aurora = en ? 1 : 0;
+        s_cli_env_ice_aurora_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-env-ice-aurora") == 0) {
+        kirby_env_effects_set_ice_aurora(0);
+        g_nes_config.env_ice_aurora = 0;
+        s_cli_env_ice_aurora_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--env-starfield") == 0) {
+        int en = val ? parse_bool_str(val, 1) : 1;
+        kirby_env_effects_set_starfield(en);
+        g_nes_config.env_starfield = en ? 1 : 0;
+        s_cli_env_starfield_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-env-starfield") == 0) {
+        kirby_env_effects_set_starfield(0);
+        g_nes_config.env_starfield = 0;
+        s_cli_env_starfield_set = 1;
         return 1;
     }
     if (strcmp(key, "--animated-stars") == 0) {
@@ -1306,6 +1409,10 @@ static int overlay_widescreen_enabled(void) {
     return g_render_width > 256;
 }
 
+static int overlay_env_effects_enabled(void) {
+    return g_nes_config.env_effects != 0;
+}
+
 int game_get_max_players(void) {
     return 1;
 }
@@ -1346,6 +1453,35 @@ static const NesOverlayOption s_kirby_overlay_options[] = {
       "Subtle 8-bit glow around stars, fire, and lamps.",
       NES_OPT_BOOL, offsetof(NesConfig, emissive_lights), 0, 1, 1, NULL, NULL, NULL,
       NES_OPT_FLAG_NONE, kirby_emissive_lights_set_enabled, NULL, NULL },
+    { "env_effects", NES_OVERLAY_TAB_GAME, "Environmental Effects",
+      "Master toggle for subtle ROM-driven 8-bit environmental effects.",
+      NES_OPT_BOOL, offsetof(NesConfig, env_effects), 0, 1, 1, NULL, NULL, NULL,
+      NES_OPT_FLAG_NONE, kirby_env_effects_set_enabled, NULL, NULL },
+    { "env_wind_currents", NES_OVERLAY_TAB_GAME, "Wind & Currents",
+      "Directional air streaks and underwater currents driven by stage physics.",
+      NES_OPT_BOOL, offsetof(NesConfig, env_wind_currents), 0, 1, 1, NULL, NULL, NULL,
+      NES_OPT_FLAG_SUB, kirby_env_effects_set_wind_currents, overlay_env_effects_enabled,
+      "Requires Environmental Effects" },
+    { "env_water_caustics", NES_OVERLAY_TAB_GAME, "Underwater Bubbles & Caustics",
+      "Rising micro-bubbles and soft light caustics inside submerged water.",
+      NES_OPT_BOOL, offsetof(NesConfig, env_water_caustics), 0, 1, 1, NULL, NULL, NULL,
+      NES_OPT_FLAG_SUB, kirby_env_effects_set_water_caustics, overlay_env_effects_enabled,
+      "Requires Environmental Effects" },
+    { "env_snowfall", NES_OVERLAY_TAB_GAME, "Outdoor Snowfall",
+      "Gentle pixel snowfall over transparent sky in outdoor winter stages.",
+      NES_OPT_BOOL, offsetof(NesConfig, env_snowfall), 0, 1, 1, NULL, NULL, NULL,
+      NES_OPT_FLAG_SUB, kirby_env_effects_set_snowfall, overlay_env_effects_enabled,
+      "Requires Environmental Effects" },
+    { "env_ice_aurora", NES_OVERLAY_TAB_GAME, "Ice Aurora & Shimmer",
+      "Upper-sky aurora shimmer and crystal glints in ice caverns.",
+      NES_OPT_BOOL, offsetof(NesConfig, env_ice_aurora), 0, 1, 1, NULL, NULL, NULL,
+      NES_OPT_FLAG_SUB, kirby_env_effects_set_ice_aurora, overlay_env_effects_enabled,
+      "Requires Environmental Effects" },
+    { "env_starfield", NES_OVERLAY_TAB_GAME, "Starfield Twinkle",
+      "Parallax twinkling stars in night, space, and Fountain of Dreams skies.",
+      NES_OPT_BOOL, offsetof(NesConfig, env_starfield), 0, 1, 1, NULL, NULL, NULL,
+      NES_OPT_FLAG_SUB, kirby_env_effects_set_starfield, overlay_env_effects_enabled,
+      "Requires Environmental Effects" },
     { "ability_colors", NES_OVERLAY_TAB_GAME, "Ability Colors",
       "Tint Kirby based on active copy ability (Off/NES/RGB).",
       NES_OPT_ENUM, offsetof(NesConfig, ability_colors), 0, 2, 1, s_kirby_ability_choices, NULL, NULL,

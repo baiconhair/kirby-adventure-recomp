@@ -566,7 +566,7 @@
     {
       "id": "env_effects",
       "label": "Environmental Effects",
-      "help": "Adds subtle 8-bit wind and water currents, underwater bubbles and caustics, snowfall, ice aurora shimmer, and starry night twinkle.",
+      "help": "Master switch for subtle ROM-driven 8-bit environmental effects.",
       "group": "Enhancements",
       "defaults": {
         "Enhancements/EnvEffects": "0"
@@ -582,6 +582,136 @@
           "label": "On",
           "set": {
             "Enhancements/EnvEffects": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "env_wind_currents",
+      "label": "Wind & Currents",
+      "help": "Directional air streaks and underwater currents driven by stage physics.",
+      "group": "Enhancements",
+      "when": {
+        "Enhancements/EnvEffects": "1"
+      },
+      "defaults": {
+        "Enhancements/EnvWindCurrents": "1"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/EnvWindCurrents": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/EnvWindCurrents": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "env_water_caustics",
+      "label": "Underwater Bubbles & Caustics",
+      "help": "Rising micro-bubbles and subtle light caustics inside submerged water.",
+      "group": "Enhancements",
+      "when": {
+        "Enhancements/EnvEffects": "1"
+      },
+      "defaults": {
+        "Enhancements/EnvWaterCaustics": "1"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/EnvWaterCaustics": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/EnvWaterCaustics": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "env_snowfall",
+      "label": "Outdoor Snowfall",
+      "help": "Gentle pixel snowfall over transparent sky in outdoor winter stages.",
+      "group": "Enhancements",
+      "when": {
+        "Enhancements/EnvEffects": "1"
+      },
+      "defaults": {
+        "Enhancements/EnvSnowfall": "1"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/EnvSnowfall": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/EnvSnowfall": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "env_ice_aurora",
+      "label": "Ice Aurora & Shimmer",
+      "help": "Upper-sky aurora shimmer and crystal glints in ice caverns.",
+      "group": "Enhancements",
+      "when": {
+        "Enhancements/EnvEffects": "1"
+      },
+      "defaults": {
+        "Enhancements/EnvIceAurora": "1"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/EnvIceAurora": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/EnvIceAurora": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "env_starfield",
+      "label": "Starfield Twinkle",
+      "help": "Parallax twinkling stars in night, space, and Fountain of Dreams skies.",
+      "group": "Enhancements",
+      "when": {
+        "Enhancements/EnvEffects": "1"
+      },
+      "defaults": {
+        "Enhancements/EnvStarfield": "1"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Enhancements/EnvStarfield": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Enhancements/EnvStarfield": "1"
           }
         }
       ]
