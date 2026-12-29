@@ -9,6 +9,10 @@ int kirby_decode_world_column_row(int world_tile_col, int screen_row, uint8_t ou
     if (screen_row < 0) return 0;
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
     if (num_screens == 0 || num_screens > 32) return 0;
+    /* Guard against reading past visual screen rows (e.g. rotating tower rooms
+     * bg_mode 2..6 where func_A38C_b9 decrements $67EF so row 1 holds collision). */
+    uint8_t total_v_screens = g_sram[0x67EF - 0x6000];
+    if (total_v_screens > 0 && screen_row >= (int)total_v_screens) return 0;
 
     int total_tile_cols = (int)num_screens * 32;
     if (world_tile_col < 0 || world_tile_col >= total_tile_cols) {
@@ -138,7 +142,7 @@ void kirby_column_oracle_check_frame(uint64_t frame_count) {
                 matched = 1;
                 matched_base = 1;
             }
-            if (!matched && actual_tile == 0xFA) {
+            if (!matched && (actual_tile == 0xFA || actual_tile == 0xFE)) {
                 matched = 1;
             }
 

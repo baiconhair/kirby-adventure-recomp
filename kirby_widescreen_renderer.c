@@ -335,7 +335,9 @@ static const uint8_t s_pause_star_tiles[20][7] = {
 static int render_pause_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
     extern int g_render_irq_fired;
     extern uint8_t g_render_irq_ppuctrl_before;
+    extern uint8_t g_render_irq_ppumask_before;
     uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    uint8_t play_mask = g_render_irq_fired ? g_render_irq_ppumask_before : g_ppumask;
     int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
     const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
     if (!chr) chr = g_chr_ram;
@@ -350,7 +352,7 @@ static int render_pause_widescreen_margins(uint32_t *out, int out_w, int out_h, 
     }
     uint32_t pink_color = colors[2][2];
 
-    int clip_over = (!(g_ppumask & 0x02)) ? 8 : 0;
+    int clip_over = (!(play_mask & 0x02)) ? 8 : 0;
     int top_h = (out_h < 160) ? out_h : 160;
 
     /* Top region (sy = 0..159): continuous 7x20 star wallpaper + left-8px unclip */
@@ -1232,7 +1234,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
      * Left band:  [0 .. native_x0 + left_over - 1]
      * Right band: [native_x0 + right_start_sx .. out_w - 1]
      */
-    int clip_over = (!(g_ppumask & 0x02)) ? 8 : 0;
+    int clip_over = (!(play_mask & 0x02)) ? 8 : 0;
     int active_oob_style = (out_w > 256) ? s_oob_style : KIRBY_OOB_STYLE_OFF;
     int use_inset = (out_w > 256 &&
                      active_oob_style != KIRBY_OOB_STYLE_OFF &&
@@ -1250,7 +1252,7 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             right_start_sx = need_sx;
         }
     }
-    int spr_clip_over = (!(g_ppumask & 0x04)) ? 8 : 0;
+    int spr_clip_over = (!(play_mask & 0x04)) ? 8 : 0;
     int spr_left_over = clean_scroll ? 16 : spr_clip_over;
     int base_wt_col = world_x >> 3;
     s_ws_left_end    = native_x0 + left_over;
@@ -1394,8 +1396,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                             if (tr_global >= 0) {
                                 int nt_row = tr_global % 30;
                                 int phys_nt = (tr_global / 30) & 1;
-                                if (g_ppu_nt[phys_nt * 0x400 + nt_row * 32 + nt_col] == 0xFA) {
-                                    tile_id = 0xFA;
+                                uint8_t nt_tile = g_ppu_nt[phys_nt * 0x400 + nt_row * 32 + nt_col];
+                                if (nt_tile == 0xFA || nt_tile == 0xFE) {
+                                    tile_id = nt_tile;
                                 }
                             }
                         }
