@@ -298,8 +298,9 @@ int main(void) {
         ok &= assert_true(door_clean, "submerged door (prop 0x58) is excluded from caustics/bubbles");
     }
 
-    /* 4. Effect 3A: Outdoor snowfall (cset == 0x0C, pal != 0x0D, $058F == 0) */
+    /* 4. Effect 3A: Outdoor snowfall (cset == 0x0C, pal != 0x0D, even with real ROM $058F == 0xFC) */
     setup_base_room(0x0048, 0x0C, 0x00, 0x21, 1);
+    g_ram[0x058F] = 0xFC; /* bank09 $A040 initializes $058F = 0xFC on every room load */
     fill_scene(fb, 256, 240, COLOR_SKY_DAY, 176);
     /* Ground platform at y=128..175 */
     for (int y = 128; y < 176; y++) {

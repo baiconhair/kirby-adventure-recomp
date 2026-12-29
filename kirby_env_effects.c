@@ -810,7 +810,8 @@ static int render_snowfall(const EnvCtx *ctx) {
 /* ============================================================================
  * Effect 3B: Ice Crystal Sparkle & Upper-Sky Aurora Shimmer
  * Active in crystal caverns (cset == 0x0D) and aurora palette-cycling rooms
- * ($058F != 0 || pal == 0x0D).
+ * ($058F != 0 && pal == 0x0D; note bank09 $A040 initializes $058F = 0xFC in
+ * every room, and func_A8E6_b9 requires BOTH $058F != 0 AND $67F1 == 0x0D).
  * ============================================================================ */
 static int render_ice_aurora_and_sparkles(const EnvCtx *ctx, int is_aurora_cycle, int has_ice) {
     int drawn = 0;
@@ -1021,7 +1022,7 @@ void kirby_env_effects_render(uint32_t *framebuf, int out_w, int out_h, int nati
     int want_wind_current = s_cache_has_current;
     int want_water_fx     = s_cache_has_water;
     int want_snowfall     = (cset == 0x0Cu);
-    int is_aurora_cycle   = (g_ram[0x058F] != 0u) || (pal == 0x0Du);
+    int is_aurora_cycle   = (g_ram[0x058F] != 0u) && (pal == 0x0Du);
     int want_ice_aurora   = (cset == 0x0Du) || is_aurora_cycle;
 
     int is_fountain = (room_id == ENV_ROOM_FOUNTAIN_0 ||
