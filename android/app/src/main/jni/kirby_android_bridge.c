@@ -650,8 +650,9 @@ Java_org_nesrecomp_kirby_KirbyBridge_nativeVerifyRomCrc32(JNIEnv *env, jclass cl
     free(data);
     (*env)->ReleaseStringUTFChars(env, romPath, path);
 
-    /* PRG0 / PRG1 USA Kirby's Adventure CRC32: 0xD7794AFC */
-    return (crc == 0xD7794AFCu) ? JNI_TRUE : JNI_FALSE;
+    /* Match compiled ROM revision: PRG0 (0xD7794AFC) or Rev 1 (0x5ED6F221) */
+    extern uint32_t game_get_expected_crc32(void);
+    return (crc == game_get_expected_crc32()) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL

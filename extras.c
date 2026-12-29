@@ -103,11 +103,19 @@ static void lag_report_finish(void) {
 
 uint32_t game_get_expected_crc32(void) {
     /* CRC32 of PRG + CHR data (16-byte iNES header excluded) */
+#ifdef KIRBY_ROM_REV1
+    return 0x5ED6F221u;
+#else
     return 0xD7794AFCu;
+#endif
 }
 
 const char *game_get_name(void) {
+#ifdef KIRBY_ROM_REV1
+    return "Kirby's Adventure (USA) (Rev 1)";
+#else
     return "Kirby's Adventure (USA)";
+#endif
 }
 
 #include "kirby_column_oracle.h"

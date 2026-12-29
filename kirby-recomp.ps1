@@ -582,8 +582,8 @@ if ($Mode -eq "prepare") {
         exit 3
     }
 
-    # Validate ROM early: Kirby's Adventure (USA) (PRG0), iNES header + 786448 bytes.
-    $romCode = "import sys,zlib;d=open(sys.argv[1],'rb').read();f=zlib.crc32(d)&0xffffffff;b=zlib.crc32(d[16:])&0xffffffff;ok=d[:4]==b'NES\x1a' and len(d)==786448 and (f==0x4F20B058 or b==0xD7794AFC);print('%08x %08x %d'%(f,b,len(d)));sys.exit(0 if ok else 4)"
+    # Validate ROM early: Kirby's Adventure (USA) PRG0 or Rev 1, iNES header + 786448 bytes.
+    $romCode = "import sys,zlib;d=open(sys.argv[1],'rb').read();f=zlib.crc32(d)&0xffffffff;b=zlib.crc32(d[16:])&0xffffffff;rev=('prg0' if (f==0x4F20B058 or b==0xD7794AFC) else ('rev1' if (f==0xC68F0885 or b==0x5ED6F221) else '')) if (d[:4]==b'NES\x1a' and len(d)==786448) else '';print('%08x %08x %d %s'%(f,b,len(d),rev or 'unknown'));sys.exit(0 if rev else 4)"
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
@@ -592,21 +592,23 @@ if ($Mode -eq "prepare") {
     } finally {
         $ErrorActionPreference = $prevEap
     }
+    $romLine = if ($romOut.Count -gt 0) { [string]$romOut[0] } else { "" }
+    $romParts = @($romLine.Trim() -split '\s+')
+    $romCrc = if ($romParts.Count -ge 1 -and $romParts[0]) { $romParts[0] } else { "unknown" }
+    $romBodyCrc = if ($romParts.Count -ge 2 -and $romParts[1]) { $romParts[1] } else { "" }
+    $romSize = if ($romParts.Count -ge 3) { $romParts[2] } else { "unknown" }
+    $RomRev = if ($romParts.Count -ge 4 -and $romParts[3]) { $romParts[3] } else { "unknown" }
     if ($romRc -ne 0) {
-        $romLine = if ($romOut.Count -gt 0) { [string]$romOut[0] } else { "" }
-        $romParts = @($romLine.Trim() -split '\s+')
-        $romCrc = if ($romParts.Count -ge 1 -and $romParts[0]) { $romParts[0] } else { "unknown" }
-        $romSize = if ($romParts.Count -ge 3) { $romParts[2] } else { "unknown" }
-        $romBodyCrc = if ($romParts.Count -ge 2 -and $romParts[1]) { $romParts[1] } else { "" }
         $romHint = ""
-        if ($romBodyCrc -eq "5ed6f221") { $romHint = " (looks like USA Rev 1)" }
-        elseif ($romBodyCrc -eq "2c088dc5") { $romHint = " (looks like the Europe release)" }
-        elseif ($romCrc -eq "d7794afc") { $romHint = " (looks like a headerless PRG0 ROM missing the 16-byte iNES header)" }
-        $msg = "Error: unsupported ROM. Kirby's Adventure (USA) (PRG0) is required (CRC32 4f20b058). Detected CRC32 $romCrc, $romSize bytes$romHint. USA Rev 1, Europe, Japan, headerless or modified dumps are not supported."
+        if ($romBodyCrc -eq "2c088dc5") { $romHint = " (looks like the Europe release)" }
+        elseif ($romCrc -eq "d7794afc" -or $romCrc -eq "5ed6f221") { $romHint = " (looks like a headerless ROM missing the 16-byte iNES header)" }
+        $msg = "Error: unsupported ROM. Kirby's Adventure (USA) PRG0 (CRC32 4f20b058) or Rev 1 (CRC32 c68f0885) is required. Detected CRC32 $romCrc, $romSize bytes$romHint. Europe, Japan, headerless or modified dumps are not supported."
         Write-Log $msg
         [Console]::Error.WriteLine($msg)
         exit 4
     }
+    $GameTomlName = if ($RomRev -eq "rev1") { "game_rev1.toml" } else { "game.toml" }
+    Write-Log "Detected ROM revision: $RomRev -> $GameTomlName"
 
     if (-not $MakeBin) {
         $msg = "Error: GNU Make (mingw32-make or make) was not found. Enable 'Download portable C compiler & Make (w64devkit)' in Easy Setup (or pass --install-w64devkit), or install MSYS2 MinGW-w64 / w64devkit manually."
@@ -714,10 +716,10 @@ if ($Mode -eq "prepare") {
         if (Test-Path -LiteralPath $GenDir) {
             Remove-Item -LiteralPath $GenDir -Recurse -Force
         }
-        $GameToml = Join-Path $SafeInstallDir "game.toml"
+        $GameToml = Join-Path $SafeInstallDir $GameTomlName
         if (-not (Test-Path -LiteralPath $GameToml -PathType Leaf)) {
             Write-FailureDiagnostics "NESRecomp" $RecompilerBin @($RomPath, "--game", $GameToml) 1 (
-                [System.Collections.Generic.List[string]]@("Error: game.toml not found at $GameToml")
+                [System.Collections.Generic.List[string]]@("Error: $GameTomlName not found at $GameToml")
             )
             exit 1
         }
@@ -750,6 +752,7 @@ if ($Mode -eq "prepare") {
             "-j$Jobs",
             "TARGET_OS=windows",
             "CC=$CcMakeName",
+            "ROM_REV=$RomRev",
             "PYTHON=$PythonMakeArg",
             "SKIP_PATCHES=1",
             "GEN_DIR=$GenMakePath",

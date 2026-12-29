@@ -47,6 +47,7 @@ if [ -z "$DATA_DIR" ]; then
     DATA_DIR="$INSTALL_DIR/recompdata"
 fi
 mkdir -p "$DATA_DIR"
+DATA_DIR="$(cd "$DATA_DIR" && pwd)"
 
 BUILD_DIR="$DATA_DIR/build"
 BIN_PATH="$BUILD_DIR/kirby_recomp"
@@ -155,31 +156,43 @@ import sys, zlib
 d = open(sys.argv[1], 'rb').read()
 f = zlib.crc32(d) & 0xffffffff
 b = zlib.crc32(d[16:]) & 0xffffffff
-ok = d[:4] == b'NES\x1a' and len(d) == 786448 and (f == 0x4F20B058 or b == 0xD7794AFC)
-print('%08x %08x %d' % (f, b, len(d)))
-sys.exit(0 if ok else 4)
+rev = ''
+if d[:4] == b'NES\x1a' and len(d) == 786448:
+    if f == 0x4F20B058 or b == 0xD7794AFC:
+        rev = 'prg0'
+    elif f == 0xC68F0885 or b == 0x5ED6F221:
+        rev = 'rev1'
+print('%08x %08x %d %s' % (f, b, len(d), rev or 'unknown'))
+sys.exit(0 if rev else 4)
 PY
 )" || ROM_RC=$?
+    read -r ROM_CRC ROM_BODY_CRC ROM_SIZE ROM_REV <<< "$ROM_CHECK" || true
+    ROM_CRC="${ROM_CRC:-unknown}"
+    ROM_BODY_CRC="${ROM_BODY_CRC:-unknown}"
+    ROM_SIZE="${ROM_SIZE:-unknown}"
+    ROM_REV="${ROM_REV:-unknown}"
     if [ "$ROM_RC" -ne 0 ]; then
-        read -r ROM_CRC ROM_BODY_CRC ROM_SIZE <<< "$ROM_CHECK" || true
-        ROM_CRC="${ROM_CRC:-unknown}"
-        ROM_BODY_CRC="${ROM_BODY_CRC:-unknown}"
-        ROM_SIZE="${ROM_SIZE:-unknown}"
         case "$ROM_BODY_CRC" in
-            5ed6f221) ROM_HINT=" (looks like USA Rev 1)" ;;
             2c088dc5) ROM_HINT=" (looks like the Europe release)" ;;
             *)
-                if [ "$ROM_CRC" = "d7794afc" ]; then
-                    ROM_HINT=" (looks like a headerless PRG0 ROM missing the 16-byte iNES header)"
+                if [ "$ROM_CRC" = "d7794afc" ] || [ "$ROM_CRC" = "5ed6f221" ]; then
+                    ROM_HINT=" (looks like a headerless ROM missing the 16-byte iNES header)"
                 else
                     ROM_HINT=""
                 fi
                 ;;
         esac
-        ROM_MSG="Error: unsupported ROM. Kirby's Adventure (USA) (PRG0) is required (CRC32 4f20b058). Detected CRC32 $ROM_CRC, $ROM_SIZE bytes$ROM_HINT. USA Rev 1, Europe, Japan, headerless or modified dumps are not supported."
+        ROM_MSG="Error: unsupported ROM. Kirby's Adventure (USA) PRG0 (CRC32 4f20b058) or Rev 1 (CRC32 c68f0885) is required. Detected CRC32 $ROM_CRC, $ROM_SIZE bytes$ROM_HINT. Europe, Japan, headerless or modified dumps are not supported."
         log_line "$ROM_MSG"
         echo "$ROM_MSG" >&2
         exit 4
+    fi
+    if [ "$ROM_REV" = "rev1" ]; then
+        GAME_TOML="game_rev1.toml"
+        log_line "Detected ROM revision: USA (Rev 1 / PRG1) -> $GAME_TOML"
+    else
+        GAME_TOML="game.toml"
+        log_line "Detected ROM revision: USA (PRG0) -> $GAME_TOML"
     fi
 
     CC_BIN="${CC:-}"
@@ -251,10 +264,10 @@ PY
     fi
 
     emit_progress "0.30" "Recompiling 6502 ROM into C11 translation units..."
-    rm -rf "$BUILD_DIR/generated"
+    rm -rf "$BUILD_DIR/obj" "$BUILD_DIR/generated"
     (
         cd "$BUILD_DIR"
-        run_logged "NESRecomp" "$RECOMPILER_BIN" "$ROM_PATH" --game "$INSTALL_DIR/game.toml"
+        run_logged "NESRecomp" "$RECOMPILER_BIN" "$ROM_PATH" --game "$INSTALL_DIR/$GAME_TOML"
     )
 
     emit_progress "0.50" "Applying enhancement hooks (WideActors, Spatial SFX, Jump Assist)..."
@@ -286,6 +299,7 @@ PY
         set +e
         make -C "$INSTALL_DIR" -j"$JOBS" \
             CC="$CC_BIN" \
+            ROM_REV="$ROM_REV" \
             SKIP_PATCHES=1 \
             GEN_OPT_FLAGS="-O1" \
             GEN_DIR="$SAFE_BUILD/generated" \
@@ -298,7 +312,7 @@ PY
     MAKE_RC="$(cat "$WORK_LINK/make.rc" 2>/dev/null || echo 1)"
     if [ "$MAKE_RC" -ne 0 ]; then
         emit_failure_diagnostics "Compile kirby_recomp" "$MAKE_RC" "$MAKE_LOG" \
-            make -C "$INSTALL_DIR" -j"$JOBS" CC="$CC_BIN" GEN_OPT_FLAGS="-O1" \
+            make -C "$INSTALL_DIR" -j"$JOBS" CC="$CC_BIN" ROM_REV="$ROM_REV" GEN_OPT_FLAGS="-O1" \
             GEN_DIR="$SAFE_BUILD/generated" OBJ_DIR="$SAFE_BUILD/obj" \
             TARGET="$SAFE_BUILD/kirby_recomp" all
         if [ "$MAKE_RC" -eq 2 ] || [ "$MAKE_RC" -eq 3 ] || [ "$MAKE_RC" -eq 4 ]; then

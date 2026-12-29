@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Unit tests for Kirby's Adventure (USA) Rev 1 (PRG1) support:
+- game.toml & game_rev1.toml schema/address integrity
+- recomplauncher.json manifest & ROM CRC entries
+- kirby-recomp.sh ROM detection/rejection behavior (synthetic files, no ROM required)
+- patches/patch_generated.py Rev 1 hooks (bank17 $98E7 continuation + $98FB RTS pop,
+  D9Dx shared-body switch wrappers, func_CD24 direct body, bank16 label-based hooks)
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+import zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "patches"))
+import patch_generated as pg  # noqa: E402
+
+
+class TestRev1ConfigAndManifest(unittest.TestCase):
+    def test_toml_files_valid_and_consistent(self):
+        with open(os.path.join(ROOT, "game.toml"), "rb") as fp:
+            prg0 = tomllib.load(fp)
+        with open(os.path.join(ROOT, "game_rev1.toml"), "rb") as fp:
+            rev1 = tomllib.load(fp)
+
+        self.assertEqual(prg0["game"]["output_prefix"], "kirby")
+        self.assertEqual(rev1["game"]["output_prefix"], "kirby")
+        self.assertEqual(prg0["mapper"]["bank_switch"], rev1["mapper"]["bank_switch"])
+        self.assertEqual(prg0["trampoline"], rev1["trampoline"])
+        self.assertEqual(prg0["absorb_jsr_ret"], rev1["absorb_jsr_ret"])
+
+        # Rev 1 bank 17 has all 5 indirect continuations pointing to $98F0
+        conts = rev1["indirect_continuation"]
+        self.assertEqual(len(conts), 5)
+        self.assertEqual(
+            sorted(c["jmp_addr"] for c in conts),
+            [0x979C, 0x97DB, 0x986C, 0x98C9, 0x98E7],
+        )
+        for c in conts:
+            self.assertEqual(c["bank"], 17)
+            self.assertEqual(c["continuation"], 0x98F0)
+
+        # Fixed bank list is identical; bank21/bank30/bank17 have Rev 1 shifted addresses
+        self.assertEqual(prg0["functions"]["fixed"], rev1["functions"]["fixed"])
+        self.assertIn(0x9766, rev1["functions"]["bank17"])
+        self.assertIn(0x9C59, rev1["functions"]["bank17"])
+        self.assertIn(0xB065, rev1["functions"]["bank21"])
+        self.assertIn(0xA251, rev1["functions"]["bank21"])
+        self.assertIn(0xA3FC, rev1["functions"]["bank30"])
+
+    def test_recomplauncher_manifest_has_prg0_and_rev1(self):
+        with open(os.path.join(ROOT, "recomplauncher.json"), "r", encoding="utf-8") as fp:
+            cfg = json.load(fp)
+        roms = cfg["inputs"][0]["dumps"]
+        by_crc = {r["crc32"].lower(): r for r in roms}
+        self.assertIn("4f20b058", by_crc)
+        self.assertIn("c68f0885", by_crc)
+        self.assertEqual(by_crc["4f20b058"]["size"], 786448)
+        self.assertEqual(by_crc["c68f0885"]["size"], 786448)
+        self.assertIn("c68f0885", cfg["exit_codes"]["4"].lower())
+        self.assertIn("4f20b058", cfg["exit_codes"]["4"].lower())
+
+    def test_kirby_recomp_sh_rejects_bad_roms_and_mentions_rev1(self):
+        script = os.path.join(ROOT, "kirby-recomp.sh")
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_rom = os.path.join(tmp, "bad.nes")
+            with open(bad_rom, "wb") as fp:
+                fp.write(b"NES\x1a" + b"\x00" * (786448 - 4))
+            proc = subprocess.run(
+                [script, "--prepare", "--game", bad_rom, "--data", os.path.join(tmp, "data")],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 4, proc.stderr)
+            self.assertIn("4f20b058", proc.stderr.lower())
+            self.assertIn("c68f0885", proc.stderr.lower())
+
+
+class TestRev1PatcherHooks(unittest.TestCase):
+    def test_patch_rev1_bank17_continuation_applies_and_pops_rts(self):
+        sample = (
+            "void func_98D2_b17(void) {\n"
+            "#ifdef RECOMP_STACK_TRACKING\n"
+            '    recomp_stack_push("func_98D2_b17");\n'
+            "#endif\n"
+            "label_98E7:;\n"
+            "    /* $98E7: 6C */ nes_instruction_boundary(0x98E7, 5); { "
+            "uint16_t _jt = nes_read16_jmpbug(0x6038); "
+            "nes_cpu_instruction_boundary(_jt, 2); "
+            "call_by_address_tail(_jt, -1); return; }\n"
+            "}\n"
+        )
+        stats = {"rev1_b17_98e7_applied": 0}
+        patched = pg.patch_rev1_bank17_continuation(sample, stats)
+        self.assertEqual(stats["rev1_b17_98e7_applied"], 1)
+        self.assertIn("nes_dispatch_indirect_continuation(_jt, 17, 0x98EF)", patched)
+        self.assertIn("g_rts_target", patched)
+        self.assertIn("g_cpu.S++", patched)
+        self.assertIn("recomp_stack_pop();", patched)
+        self.assertNotIn("call_by_address_tail", patched)
+
+        # Idempotency check
+        stats2 = {"rev1_b17_98e7_applied": 0}
+        patched2 = pg.patch_rev1_bank17_continuation(patched, stats2)
+        self.assertEqual(stats2["rev1_b17_98e7_applied"], 0)
+        self.assertEqual(patched2, patched)
+
+        # Upgrades legacy WIP patch that lacked $98FB RTS pop
+        legacy = (
+            "void func_98D2_b17(void) {\n"
+            "label_98E7:;\n"
+            "    /* $98E7: 6C */ nes_instruction_boundary(0x98E7, 5); { "
+            "uint16_t _jt = nes_read16_jmpbug(0x6038); "
+            "nes_cpu_instruction_boundary(_jt, 2); "
+            "if (nes_dispatch_indirect_continuation(_jt, 17, 0x98EF)) { "
+            "g_cpu.X = nes_read(0x0A); "
+            "nes_write(0x00, nes_read((0x98FC + g_cpu.X) & 0xFFFF)); "
+            "} return; }\n"
+            "}\n"
+        )
+        stats3 = {"rev1_b17_98e7_applied": 0}
+        upgraded = pg.patch_rev1_bank17_continuation(legacy, stats3)
+        self.assertEqual(stats3["rev1_b17_98e7_applied"], 1)
+        self.assertIn("g_rts_target", upgraded)
+
+    def test_patch_wide_actors_d9dx_shared_body_wrapper(self):
+        sample = (
+            "static void func_CB9F_body(int _entry) {\n"
+            "    switch (_entry) {\n"
+            "    case 363: goto label_D9D0;\n"
+            "    }\n"
+            "label_D9D0:;\n"
+            "    return;\n"
+            "}\n"
+            "void func_D9D0(void) {\n"
+            "#ifdef RECOMP_STACK_TRACKING\n"
+            '    recomp_stack_push("func_D9D0");\n'
+            "#endif\n"
+            "    func_CB9F_body(363);\n"
+            "}\n"
+        )
+        stats = {k: 0 for k in (
+            "metasprites_applied", "tail_gotos_applied", "cull_d9c8_applied",
+            "cull_d9dx_applied", "b17_85c5_applied", "b17_a0ad_applied",
+            "b28_8162_applied", "stream_applied", "room_init_removed",
+            "room_init_applied", "room_load_applied", "e9bb_applied", "ea56_applied",
+        )}
+        patched = pg.patch_wide_actors_file(sample, stats)
+        self.assertEqual(stats["cull_d9dx_applied"], 1)
+        self.assertIn("kirby_wide_actors_get_cull_bounds(g_cpu.X, &_wa_min_x, &_wa_max_x)", patched)
+        # Idempotent
+        stats2 = dict.fromkeys(stats, 0)
+        patched2 = pg.patch_wide_actors_file(patched, stats2)
+        self.assertEqual(stats2["cull_d9dx_applied"], 0)
+        self.assertEqual(patched2, patched)
+
+    def test_patch_jump_assist_rev1_direct_cd24_and_bank16_labels(self):
+        b31_sample = (
+            "void func_CD24(void) {\n"
+            "#ifdef RECOMP_STACK_TRACKING\n"
+            '    recomp_stack_push("func_CD24");\n'
+            "#endif\n"
+            "label_CD24:;\n"
+            "label_CD7E:;\n"
+            "label_CD91:;\n"
+            "    /* $CD91: A6 */ nes_instruction_boundary(0xCD91, 3); g_cpu.X = nes_read(0x6E); FLAG_NZ(g_cpu.X);\n"
+            "}\n"
+        )
+        stats = {k: 0 for k in (
+            "ja_acee_applied", "ja_aae8_applied", "ja_ab06_applied",
+            "ja_a88f_applied", "ja_a9f9_applied", "ja_cce5_applied", "ja_cd91_applied",
+        )}
+        patched = pg.patch_jump_assist_file(b31_sample, stats)
+        self.assertEqual(stats["ja_cd91_applied"], 1)
+        self.assertIn("int _ja_post_script_ran = 0;", patched)
+        self.assertIn("kirby_jump_assist_post_script()", patched)
+        # Idempotent
+        stats2 = dict.fromkeys(stats, 0)
+        patched2 = pg.patch_jump_assist_file(patched, stats2)
+        self.assertEqual(stats2["ja_cd91_applied"], 0)
+        self.assertEqual(patched2, patched)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -12,6 +12,8 @@ set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/jni/SDL2 SDL2_build)
 
 # Definitions
+option(KIRBY_ROM_REV1 "Build for Kirby's Adventure (USA) (Rev 1 / PRG1)" OFF)
+
 add_definitions(
     -D_GNU_SOURCE
     -DNESRECOMP_SPLIT_PARTS_EXTERNAL
@@ -20,6 +22,9 @@ add_definitions(
     -DNESRECOMP_POSTMORTEM_RINGS=0
     -D__ANDROID__
 )
+if(KIRBY_ROM_REV1)
+    add_definitions(-DKIRBY_ROM_REV1=1)
+endif()
 
 add_compile_options(
     -O2

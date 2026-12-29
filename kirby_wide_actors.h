@@ -13,6 +13,8 @@ extern int g_wide_actors_render_enabled;
 extern int16_t g_ws_shadow_0300_x16[64];
 extern uint8_t g_ram[0x0800];
 
+#include "kirby_room_state.h"
+
 void kirby_wide_actors_init(void);
 void kirby_wide_actors_set_enabled(int enabled);
 int  kirby_wide_actors_is_enabled(void);
@@ -22,10 +24,10 @@ int  kirby_wide_actors_get_render_pad_px(void);
 
 /* Returns 1 and writes horizontal culling bounds [out_min_x, out_max_x] when
  * wide culling applies to `slot`; returns 0 to fall back to native 4:3 bounds
- * ([-16, 271]). In attract-mode demo ($07F4 != 0), only Kirby projectile slots
+ * ([-16, 271]). In attract-mode demo ($07F4 PRG0 / $07DD Rev 1 != 0), only Kirby projectile slots
  * (0x02..0x08) use tight widescreen bounds ([-16 - pad_px, 271 + pad_px]). */
 static inline int kirby_wide_actors_get_cull_bounds(uint8_t slot, int *out_min_x, int *out_max_x) {
-    if (g_wide_actors_enabled && g_ram[0x07F4] == 0) {
+    if (g_wide_actors_enabled && g_ram[KIRBY_DEMO_FLAG_ADDR] == 0) {
         int pad_px = kirby_wide_actors_get_pad_px();
         *out_min_x = -40 - pad_px;
         *out_max_x = 295 + pad_px;

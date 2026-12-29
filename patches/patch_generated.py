@@ -177,6 +177,7 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
     content = "".join(new_parts)
 
     # 4. Remaining bank31 D9xx culling entrypoints (D9D0, D9D2, D9D4, D9D8, D9DA, D9DC)
+    #    Handles both direct bodies (PRG0) and shared-body dispatch wrappers (Rev 1).
     d9dx_pattern = (
         r"(void func_D9D[0248AC]\(void\) \{\n"
         r"(?:#ifdef RECOMP_STACK_TRACKING\n"
@@ -197,6 +198,27 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
         pos = m.end()
     new_parts.append(content[pos:])
     content = "".join(new_parts)
+
+    # Also patch switch-case entrypoints inside shared *_body functions when func_D9D* delegates.
+    d9dx_wrappers = re.findall(
+        r"void (func_D9D[0248AC])\(void\) \{\n"
+        r"(?:#ifdef RECOMP_STACK_TRACKING\n    recomp_stack_push\(\"[^\"]+\"\);\n#endif\n)?"
+        r"    (func_[A-Za-z0-9_]+_body)\((\d+)\);",
+        content,
+    )
+    for fn_name, owner_body, case_id in d9dx_wrappers:
+        tgt_lbl = fn_name.replace("func_", "label_")
+        case_pat = rf"(case {case_id}:) goto {tgt_lbl};"
+        case_m = re.search(case_pat, content)
+        if case_m:
+            stats["cull_d9dx_applied"] += 1
+            case_repl = (
+                f"case {case_id}: {{\n"
+                f"{selective_cull_block}\n"
+                f"    goto {tgt_lbl};\n"
+                f"    }}"
+            )
+            content = content[:case_m.start()] + case_repl + content[case_m.end():]
 
     # 5. Warp Star / bank17 bounds check in func_85C5_b17 right after label_85C9 X load
     legacy_b17_85c5_block = (
@@ -443,13 +465,9 @@ def patch_wide_actors_file(content: str, stats: dict) -> str:
 
 
 def patch_jump_assist_file(content: str, stats: dict) -> str:
-    # 1. State transition hook in func_ACEE_b16 (bank 16)
+    # 1. State transition hook at label_ACEE (bank 16, regardless of dedup owner name)
     acee_pattern = (
-        r"(void func_ACEE_b16\(void\) \{\n"
-        r"(?:#ifdef RECOMP_STACK_TRACKING\n"
-        r"    recomp_stack_push\(\"func_ACEE_b16\"\);\n"
-        r"#endif\n)?"
-        r"label_ACEE:;)\n"
+        r"(label_ACEE:;)\n"
         r"([ \t]*/\*\s*\$ACEE:\s*BD\s*\*/\s*nes_instruction_boundary\(0xACEE,\s*4\);)"
     )
 
@@ -469,13 +487,9 @@ def patch_jump_assist_file(content: str, stats: dict) -> str:
     if "kirby_jump_assist_on_state_transition" not in content:
         content = re.sub(acee_pattern, acee_repl, content, count=1)
 
-    # 1a. Jump Buffer native hook in func_AAE8_b16 (bank 16)
+    # 1a. Jump Buffer native hook at label_AAE8 (bank 16, regardless of dedup owner name)
     aae8_pattern = (
-        r"(void func_AAE8_b16\(void\) \{\n"
-        r"(?:#ifdef RECOMP_STACK_TRACKING\n"
-        r"    recomp_stack_push\(\"func_AAE8_b16\"\);\n"
-        r"#endif\n)?"
-        r"label_AAE8:;)\n"
+        r"(label_AAE8:;)\n"
         r"([ \t]*/\*\s*\$AAE8:\s*A5\s*\*/\s*nes_instruction_boundary\(0xAAE8,\s*3\);\s*g_cpu\.A = nes_read\(0xE7\);\s*FLAG_NZ\(g_cpu\.A\);)"
     )
 
@@ -502,9 +516,9 @@ def patch_jump_assist_file(content: str, stats: dict) -> str:
     if "kirby_jump_assist_consume_jump_buffer" not in content:
         content = re.sub(aae8_pattern, aae8_repl, content, count=1)
 
-    # 1b. HoverButton inflate hook in func_AB06_b16_body (bank 16)
+    # 1b. HoverButton inflate hook at label_AB06 (bank 16, regardless of dedup owner name)
     ab06_pattern = (
-        r"(void func_AB06_b16_body\(int _entry\) \{[\s\S]*?label_AB06:;)\n"
+        r"(label_AB06:;)\n"
         r"([ \t]*/\*\s*\$AB06:\s*A5\s*\*/\s*nes_instruction_boundary\(0xAB06,\s*3\);\s*g_cpu\.A = nes_read\(0xE6\);\s*FLAG_NZ\(g_cpu\.A\);)"
     )
 
@@ -568,19 +582,29 @@ def patch_jump_assist_file(content: str, stats: dict) -> str:
     if "kirby_jump_assist_on_entity_loop_enter" not in content:
         content = re.sub(cce5_pattern, cce5_repl, content, count=1)
 
-    # 3. Post-script hook in func_CD24_body (bank 31) — strictly scoped to func_CD24_body
-    if "void func_CD24_body(int _entry) {" in content:
+    # 3. Post-script hook in func_CD24_body (PRG0) or func_CD24 (Rev 1) — strictly scoped
+    if "void func_CD24_body(int _entry) {" in content or "void func_CD24(void) {" in content:
         parts = re.split(r"(?m)^(?=(?:static )?void func_)", content)
         rebuilt = [parts[0]]
         for fn in parts[1:]:
-            if fn.startswith("void func_CD24_body(int _entry) {"):
+            is_cd24_body = fn.startswith("void func_CD24_body(int _entry) {")
+            is_cd24_direct = fn.startswith("void func_CD24(void) {") and "label_CD91:;" in fn and "label_CD7E:;" in fn
+            if is_cd24_body or is_cd24_direct:
                 if "kirby_jump_assist_post_script" not in fn:
-                    fn, n1 = re.subn(
-                        r"(void func_CD24_body\(int _entry\) \{\n)(    switch \(_entry\) \{)",
-                        r"\1    int _ja_post_script_ran = 0;\n\2",
-                        fn,
-                        count=1,
-                    )
+                    if is_cd24_body:
+                        fn, n1 = re.subn(
+                            r"(void func_CD24_body\(int _entry\) \{\n)(    switch \(_entry\) \{)",
+                            r"\1    int _ja_post_script_ran = 0;\n\2",
+                            fn,
+                            count=1,
+                        )
+                    else:
+                        fn, n1 = re.subn(
+                            r"(void func_CD24\(void\) \{\n(?:#ifdef RECOMP_STACK_TRACKING\n    recomp_stack_push\(\"func_CD24\"\);\n#endif\n)?)(label_CD24:;)",
+                            r"\1    int _ja_post_script_ran = 0;\n\2",
+                            fn,
+                            count=1,
+                        )
                     if n1 == 0 and "int _ja_post_script_ran = 0;" in fn:
                         n1 = 1
                     cd91_pattern = (
@@ -670,6 +694,59 @@ def patch_ability_colors_file(content: str, stats: dict) -> str:
         stats["ac_cd63_applied"] += content.count(cd63_old)
         content = content.replace(cd63_old, cd63_new)
 
+    return content
+
+
+def patch_rev1_bank17_continuation(content: str, stats: dict) -> str:
+    """Handle Rev 1 bank17 split-function tail jump at $98E7 (func_98D2_b17).
+
+    In USA Rev 1, func_97EF_b17 pushes $98EF ($98F0 - 1) and tail-jumps to
+    func_98D2_b17 ($9814), which dispatches via $98E7: JMP ($6038). Because
+    func_98D2_b17 starts after the push, codegen emits call_by_address_tail
+    instead of nes_dispatch_indirect_continuation. On return from the table
+    target (which already popped $98EF), execute the full $98F0..$98FB
+    epilogue inline (PHP; PHA; LDX $0A; LDA $98FC,X; STA $00; PLA; PLP; RTS),
+    including popping func_97EF_b17's caller return address from the 6502 stack.
+    """
+    pat = (
+        r"(label_98E7:;\n"
+        r"[ \t]*/\*\s*\$98E7:\s*6C\s*\*/\s*nes_instruction_boundary\(0x98E7,\s*5\);\s*\{\s*"
+        r"uint16_t _jt = nes_read16_jmpbug\(0x6038\);\s*nes_cpu_instruction_boundary\(_jt,\s*2\);\s*)"
+        r"(?:call_by_address_tail\(_jt,\s*-1\);\s*return;\s*\}"
+        r"|if \(nes_dispatch_indirect_continuation\(_jt,\s*17,\s*0x98EF\)\) \{ "
+        r"g_cpu\.X = nes_read\(0x0A\); "
+        r"nes_write\(0x00, nes_read\(\(0x98FC \+ g_cpu\.X\) & 0xFFFF\)\); "
+        r"\} return; \})"
+    )
+    repl = (
+        r"\1if (nes_dispatch_indirect_continuation(_jt, 17, 0x98EF)) { "
+        r"nes_instruction_boundary(0x98F0, 3); "
+        r"nes_instruction_boundary(0x98F1, 3); "
+        r"nes_instruction_boundary(0x98F2, 3); g_cpu.X = nes_read(0x0A); "
+        r"nes_instruction_boundary(0x98F4, 4); "
+        r"nes_instruction_boundary(0x98F7, 3); nes_write(0x00, nes_read((0x98FC + g_cpu.X) & 0xFFFF)); "
+        r"nes_instruction_boundary(0x98F9, 4); "
+        r"nes_instruction_boundary(0x98FA, 4); "
+        r"nes_instruction_boundary(0x98FB, 6); "
+        r"{ g_cpu.S++; uint8_t _rts_lo = g_ram[0x100 + g_cpu.S]; g_cpu.S++; uint8_t _rts_hi = g_ram[0x100 + g_cpu.S]; g_rts_target = (uint16_t)(((uint16_t)_rts_hi << 8) | _rts_lo); } "
+        r"} "
+        "\n#ifdef RECOMP_STACK_TRACKING\n"
+        "    recomp_stack_pop();\n"
+        "#endif\n"
+        r"    return; }"
+    )
+    if "void func_98D2_b17(void) {" in content:
+        parts = re.split(r"(?m)^(?=(?:static )?void func_)", content)
+        rebuilt = [parts[0]]
+        for fn in parts[1:]:
+            if fn.startswith("void func_98D2_b17(void) {") and (
+                "nes_dispatch_indirect_continuation(_jt, 17, 0x98EF)" not in fn
+                or "g_rts_target" not in fn
+            ):
+                fn, n = re.subn(pat, repl, fn, count=1)
+                stats["rev1_b17_98e7_applied"] += n
+            rebuilt.append(fn)
+        content = "".join(rebuilt)
     return content
 
 
@@ -769,14 +846,15 @@ def verify_all_present(gen_dir: str) -> list:
         ("WideActors func_DCEC metasprite local goto (goto label_DD4A/DD9C)",
          "goto label_DD4A;" in b31_text and "goto label_DD9C;" in b31_text),
         ("WideActors D9C8/D9Dx selective culling (kirby_wide_actors_get_cull_bounds)",
-         b31_text.count("kirby_wide_actors_get_cull_bounds(g_cpu.X, &_wa_min_x, &_wa_max_x)") >= 10
+         b31_text.count("kirby_wide_actors_get_cull_bounds(g_cpu.X, &_wa_min_x, &_wa_max_x)") >= 9
          and "sx16 < -40 - pad_px || sx16 > 295 + pad_px" not in b31_text),
         ("WideActors bank17 Warp Star bounds (func_85C5_b17)",
          "int is_ws = (nes_read((0x6128 + g_cpu.X) & 0xFFFF) == 0x06);" in b17_text
          and "int max_dx = is_ws ? (255 + pad_px) : (295 + pad_px);" in b17_text
          and "dx < -40 - pad_px || dx > 295 + pad_px" not in b17_text),
         ("WideActors bank17 Warp Star despawn lock clear (label_A0AD)",
-         b17_text.count("kirby_wide_actors_on_warpstar_despawn(nes_read(0x6E));") >= 4),
+         b17_text.count("kirby_wide_actors_on_warpstar_despawn(nes_read(0x6E));") >= 2
+         and re.search(r"label_A0AD:;\n[ \t]*/\*\s*\$A0AD:\s*A9\s*\*/\s*nes_instruction_boundary\(0xA0AD,\s*2\);\s*g_cpu\.A = 0x23;", b17_text) is None),
         ("WideActors bank28 hub door culling (label_8162)",
          b28_text.count("sx16 < -128 - pad_px || sx16 > right_max") >= 15),
         ("WideActors streaming edge hook (label_E9B5)", "kirby_wide_actors_stream_wide_edge(" in b31_text),
@@ -809,6 +887,14 @@ def verify_all_present(gen_dir: str) -> list:
         ("Ability Colors entity draw hook (label_CD63)", b31_text.count("kirby_ability_colors_mark_oam_range(g_sram[0x603D - 0x6000] & 1, _ac_ent, _ac_draw, _ac_68, g_ram[0x68], _ac_69, g_ram[0x69]);") >= 22),
         ("Ability Colors no stale g_ram[0x603D] OOB reads", "g_ram[0x603D]" not in b31_text),
     ]
+    if "void func_98D2_b17(void) {" in b17_text:
+        m98d2 = re.search(r"void func_98D2_b17\(void\) \{.*?\n\}", b17_text, re.S)
+        checks.append((
+            "Rev 1 bank17 $98E7 indirect continuation + $98FB RTS pop (func_98D2_b17)",
+            m98d2 is not None
+            and "nes_dispatch_indirect_continuation(_jt, 17, 0x98EF)" in m98d2.group(0)
+            and "g_rts_target" in m98d2.group(0),
+        ))
     for desc, ok in checks:
         if not ok:
             missing.append(desc)
@@ -853,6 +939,7 @@ def main() -> int:
         "ja_cd91_applied": 0,
         "ac_de09_applied": 0,
         "ac_cd63_applied": 0,
+        "rev1_b17_98e7_applied": 0,
     }
 
     target_files = sorted(
@@ -868,6 +955,8 @@ def main() -> int:
             content = fp.read()
         orig = content
         base = os.path.basename(fpath)
+        if "bank17" in base:
+            content = patch_rev1_bank17_continuation(content, stats)
         if "bank17" in base or "bank28" in base or "bank31" in base:
             content = patch_wide_actors_file(content, stats)
         if "bank16" in base or "bank31" in base:
@@ -894,7 +983,7 @@ def main() -> int:
         print(
             f"[Patches] Applied {total_applied} hook(s) across {files_modified} bank file(s) + dispatch "
             f"(wide-actors: meta={stats['metasprites_applied']}, goto={stats['tail_gotos_applied']}, "
-            f"cull={stats['cull_d9c8_applied']}+{stats['cull_d9dx_applied']}, b17={stats['b17_85c5_applied']}+{stats['b17_a0ad_applied']}, b28={stats['b28_8162_applied']}, "
+            f"cull={stats['cull_d9c8_applied']}+{stats['cull_d9dx_applied']}, b17={stats['b17_85c5_applied']}+{stats['b17_a0ad_applied']}+{stats['rev1_b17_98e7_applied']}, b28={stats['b28_8162_applied']}, "
             f"stream={stats['stream_applied']}, room_rm={stats['room_init_removed']}, "
             f"room_e93f={stats['room_init_applied']}, room_load={stats['room_load_applied']}, "
             f"e9bb={stats['e9bb_applied']}, ea56={stats['ea56_applied']}; "

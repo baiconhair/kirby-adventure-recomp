@@ -495,8 +495,8 @@ static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
 
     set_cam(0, 0);
 
-    /* 1. Normal gameplay ($07F4 == 0): WideActors fully active */
-    assert(g_ram[0x07F4] == 0);
+    /* 1. Normal gameplay (demo flag == 0): WideActors fully active */
+    assert(g_ram[KIRBY_DEMO_FLAG_ADDR] == 0);
     assert(kirby_wide_actors_is_enabled() == 1);
     assert(g_wide_actors_enabled == 1);
     assert(g_wide_actors_render_enabled == 1);
@@ -511,10 +511,10 @@ static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
         assert(min_x == -136 && max_x == 391);
     }
 
-    /* 2. Entering attract-mode demo ($07F4 = 1): enemy wide-spawning suspends
+    /* 2. Entering attract-mode demo (demo flag = 1): enemy wide-spawning suspends
      * immediately, while 16-bit sprites & Kirby projectile culling stay active */
-    g_ram[0x07F4] = 1;
-    /* Even BEFORE sync_effective_enabled() runs, fast-path must guard on $07F4 */
+    g_ram[KIRBY_DEMO_FLAG_ADDR] = 1;
+    /* Even BEFORE sync_effective_enabled() runs, fast-path must guard on KIRBY_DEMO_FLAG_ADDR */
     {
         int min_x = 0, max_x = 0;
         assert(kirby_wide_actors_get_cull_bounds(0x09, &min_x, &max_x) == 0);
@@ -557,8 +557,8 @@ static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
     assert(g_wide_actors_enabled == 0);
     assert(kirby_wide_actors_is_suspended_for_demo() == 1);
 
-    /* 3. Exiting attract-mode demo ($07F4 = 0): WideActors resumes automatically */
-    g_ram[0x07F4] = 0;
+    /* 3. Exiting attract-mode demo (demo flag = 0): WideActors resumes automatically */
+    g_ram[KIRBY_DEMO_FLAG_ADDR] = 0;
     kirby_wide_actors_update(11);
     assert(g_wide_actors_enabled == 1);
     assert(kirby_wide_actors_get_pad_px() == 96);
@@ -574,7 +574,7 @@ static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
     assert(kirby_wide_actors_allow_native_spawn() == 0);
 
     /* 4. Disabling WideActors during demo stays disabled after exiting demo */
-    g_ram[0x07F4] = 1;
+    g_ram[KIRBY_DEMO_FLAG_ADDR] = 1;
     kirby_wide_actors_update(12);
     assert(kirby_wide_actors_is_suspended_for_demo() == 1);
     kirby_wide_actors_set_enabled(0);
@@ -587,7 +587,7 @@ static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
         assert(kirby_wide_actors_get_cull_bounds(0x08, &min_x, &max_x) == 0);
         assert(kirby_wide_actors_get_cull_bounds(0x09, &min_x, &max_x) == 0);
     }
-    g_ram[0x07F4] = 0;
+    g_ram[KIRBY_DEMO_FLAG_ADDR] = 0;
     kirby_wide_actors_update(13);
     assert(g_wide_actors_enabled == 0);
     assert(g_wide_actors_render_enabled == 0);
@@ -605,16 +605,16 @@ static void test_attract_demo_suspends_and_resumes_wide_actors(void) {
     g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_cpu.Y = 2;
     assert(kirby_wide_actors_allow_native_spawn() == 0);
 
-    /* Savestate jump: gameplay (frame 14) -> attract demo (frame 120, $07F4 = 1) */
-    g_ram[0x07F4] = 1;
+    /* Savestate jump: gameplay (frame 14) -> attract demo (frame 120, demo flag = 1) */
+    g_ram[KIRBY_DEMO_FLAG_ADDR] = 1;
     kirby_wide_actors_update(120);
     assert(g_wide_actors_enabled == 0);
     assert(kirby_wide_actors_is_suspended_for_demo() == 1);
     g_ram[0x4B] = 1; g_ram[0x4C] = 0; g_cpu.Y = 2;
     assert(kirby_wide_actors_allow_native_spawn() == 1);
 
-    /* Savestate jump: attract demo (frame 120) -> gameplay (frame 500, $07F4 = 0) */
-    g_ram[0x07F4] = 0;
+    /* Savestate jump: attract demo (frame 120) -> gameplay (frame 500, demo flag = 0) */
+    g_ram[KIRBY_DEMO_FLAG_ADDR] = 0;
     kirby_wide_actors_update(500);
     assert(g_wide_actors_enabled == 1);
     assert(kirby_wide_actors_is_suspended_for_demo() == 0);
