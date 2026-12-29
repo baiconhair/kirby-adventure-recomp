@@ -261,6 +261,10 @@ void kirby_animated_stars_render(uint32_t *framebuf, int out_w, int out_h, int n
     int x_start = (out_w <= 256 && !(ppumask & 0x02)) ? 8 : 0;
     int x_end = (out_w < NES_MAX_RENDER_WIDTH) ? out_w : NES_MAX_RENDER_WIDTH;
 
+    int bg_snap_w = 0;
+    ppu_renderer_get_bg_opaque_snapshot(&bg_snap_w);
+    const int bg_snap_x0 = (bg_snap_w == out_w) ? 0 : native_x0;
+
     /* Quick viewport pre-check so we skip sprite rasterization if no current column is visible. */
     int any_col_visible = 0;
     int last_checked_mc = -1;
@@ -411,8 +415,10 @@ void kirby_animated_stars_render(uint32_t *framebuf, int out_w, int out_h, int n
             if (spr_tag == epoch_behind && ci == 0) continue;
 
             uint32_t star_c = colors[pal][ci];
-            /* Keep BG snapshots coherent for EmissiveLights (runs after us). */
-            ppu_renderer_set_bg_pixel_snapshot(fb_x, sy, star_c, ci != 0);
+            /* Keep BG snapshots coherent for EmissiveLights (runs after us).
+             * In custom-render widescreen, ppu_renderer's BG snapshot is 256-wide
+             * (indexed by fb_x - native_x0); in 4:3 or ppu_dot it has width out_w. */
+            ppu_renderer_set_bg_pixel_snapshot(fb_x - bg_snap_x0, sy, star_c, ci != 0);
             kirby_widescreen_set_bg_pixel(fb_x, sy, star_c, ci != 0);
 
             if (spr_tag == epoch_front && spr_alpha < 255) {

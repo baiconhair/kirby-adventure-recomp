@@ -65,14 +65,22 @@ Uint64 SDL_GetTicks64(void) {
 }
 
 void SDL_Delay(Uint32 ms) {
-    usleep((useconds_t)ms * 1000);
+    struct timespec ts;
+    ts.tv_sec = (time_t)(ms / 1000u);
+    ts.tv_nsec = (long)((ms % 1000u) * 1000000u);
+    nanosleep(&ts, NULL);
 }
 #endif
 
 /* Window & Display */
 int SDL_GetCurrentDisplayMode(int displayIndex, SDL_DisplayMode *mode) {
     (void)displayIndex;
-    if (mode) { mode->w = 1920; mode->h = 1080; mode->refresh_rate = 60; }
+    if (mode) {
+        memset(mode, 0, sizeof(*mode));
+        mode->w = 1920;
+        mode->h = 1080;
+        mode->refresh_rate = 60;
+    }
     return 0;
 }
 

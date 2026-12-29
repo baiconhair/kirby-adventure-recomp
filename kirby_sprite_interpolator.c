@@ -62,6 +62,7 @@ static float          s_slot_alpha[64];
 static uint16_t       s_prev_room_id = 0xFFFF;
 static uint8_t        s_prev_num_screens = 0;
 static int            s_first_room_frame = 4;
+static uint64_t       s_last_frame_count = 0;
 
 static int            s_kirby_last_x = 128;
 static int            s_kirby_last_y = 120;
@@ -81,11 +82,19 @@ void kirby_sprite_interpolator_init(void) {
     s_prev_room_id = 0xFFFF;
     s_prev_num_screens = 0;
     s_first_room_frame = 4;
+    s_last_frame_count = 0;
     ppu_renderer_set_sprite_alpha_hook(kirby_sprite_interpolator_get_alpha, NULL);
 }
 
 void kirby_sprite_interpolator_set_enabled(int enabled) {
-    s_enabled = enabled ? 1 : 0;
+    int next = enabled ? 1 : 0;
+    if (next == s_enabled) return;
+    s_enabled = next;
+    clear_all_state();
+    s_prev_room_id = 0xFFFF;
+    s_prev_num_screens = 0;
+    s_first_room_frame = 4;
+    s_last_frame_count = 0;
 }
 
 int kirby_sprite_interpolator_is_enabled(void) {
@@ -141,8 +150,12 @@ static void spawn_ghost_from_cluster(const TrackedCluster *cluster, int origin_c
 }
 
 void kirby_sprite_interpolator_update(uint64_t frame_count) {
-    (void)frame_count;
     if (!s_enabled) return;
+
+    int savestate_jump = (s_last_frame_count != 0 &&
+                          (frame_count < s_last_frame_count ||
+                           (frame_count - s_last_frame_count) > 30));
+    s_last_frame_count = frame_count;
 
     if (!is_in_stage()) {
         clear_all_state();
@@ -154,7 +167,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
 
     uint16_t room_id = kirby_current_room_id();
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
-    if (room_id != s_prev_room_id || num_screens != s_prev_num_screens) {
+    if (savestate_jump || room_id != s_prev_room_id || num_screens != s_prev_num_screens) {
         clear_all_state();
         s_prev_room_id = room_id;
         s_prev_num_screens = num_screens;
@@ -203,7 +216,7 @@ void kirby_sprite_interpolator_update(uint64_t frame_count) {
         }
         uint8_t y = g_ppu_oam[s * 4 + 0];
         if (y < 0xEF) {
-            int sx = (int)g_ppu_oam[s * 4 + 3];
+            int sx = get_oam_screen_x(s);
             int sy = (int)y + 1;
             if (!kirby_active) {
                 kirby_active = 1;
@@ -514,7 +527,7 @@ float kirby_sprite_interpolator_get_alpha(int oam_slot, int x, int y, void *user
 }
 
 void kirby_sprite_interpolator_render_ghosts(uint32_t *out, int out_w, int out_h, int native_x0) {
-    if (!s_enabled) return;
+    if (!s_enabled || !out || out_w <= 0 || out_h <= 0) return;
     if (!is_in_stage()) return;
 
     int cam_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
@@ -611,14 +624,14 @@ void kirby_sprite_interpolator_render_ghosts(uint32_t *out, int out_w, int out_h
                     uint32_t g_bg = (bgc >> 8) & 0xFF;
                     uint32_t b_bg = bgc & 0xFF;
 
-                    uint32_t r = (uint32_t)(alpha * r_sp + (1.0f - alpha) * r_bg + 0.5f);
-                    uint32_t g = (uint32_t)(alpha * g_sp + (1.0f - alpha) * g_bg + 0.5f);
-                    uint32_t b = (uint32_t)(alpha * b_sp + (1.0f - alpha) * b_bg + 0.5f);
-                    if (r > 255) r = 255;
-                    if (g > 255) g = 255;
-                    if (b > 255) b = 255;
+                    uint32_t r_out = (uint32_t)(alpha * r_sp + (1.0f - alpha) * r_bg + 0.5f);
+                    uint32_t g_out = (uint32_t)(alpha * g_sp + (1.0f - alpha) * g_bg + 0.5f);
+                    uint32_t b_out = (uint32_t)(alpha * b_sp + (1.0f - alpha) * b_bg + 0.5f);
+                    if (r_out > 255) r_out = 255;
+                    if (g_out > 255) g_out = 255;
+                    if (b_out > 255) b_out = 255;
 
-                    out[off] = 0xFF000000u | (r << 16) | (g << 8) | b;
+                    out[off] = 0xFF000000u | (r_out << 16) | (g_out << 8) | b_out;
                 }
             }
         }

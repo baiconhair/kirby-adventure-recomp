@@ -273,10 +273,10 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                 char *k = p;
                 char *v = eq + 1;
                 while (*v == ' ' || *v == '\t') v++;
-                char *end = k + strlen(k) - 1;
-                while (end > k && (*end == ' ' || *end == '\t')) *end-- = '\0';
-                char *vend = v + strlen(v) - 1;
-                while (vend > v && (*vend == ' ' || *vend == '\t' || *vend == '\r' || *vend == '\n')) *vend-- = '\0';
+                size_t klen = strlen(k);
+                while (klen > 0 && (k[klen - 1] == ' ' || k[klen - 1] == '\t')) k[--klen] = '\0';
+                size_t vlen = strlen(v);
+                while (vlen > 0 && (v[vlen - 1] == ' ' || v[vlen - 1] == '\t' || v[vlen - 1] == '\r' || v[vlen - 1] == '\n')) v[--vlen] = '\0';
                 int val = parse_bool_str(v, 0);
                 if (strcmp(k, "SmoothSprites") == 0 && smooth_out) {
                     *smooth_out = val;
@@ -352,10 +352,12 @@ static int s_cli_hover_button_set = 0;
 static void on_kirby_session_reset(void *user) {
     (void)user;
     kirby_ability_colors_reset_masks();
+    kirby_spatial_sfx_reset();
+    kirby_sprite_interpolator_init();
     kirby_env_effects_init();
-    kirby_animated_stars_init();
     kirby_reflections_init();
     kirby_emissive_lights_init();
+    kirby_animated_stars_init();
 }
 
 void game_on_init(void) {
@@ -617,6 +619,9 @@ void game_on_init(void) {
         nes_video_set_aspect_mode(mode);
         g_nes_config.aspect_mode = (int)mode;
         g_nes_config.widescreen = (mode != NES_ASPECT_STOCK) ? 1 : 0;
+    } else {
+        /* Re-apply CLI aspect mode after env/config crt_aspect and zoom_mode are finalized. */
+        nes_video_set_aspect_mode(nes_video_aspect_mode());
     }
 
 #if !defined(NESRECOMP_HEADLESS) || !NESRECOMP_HEADLESS
@@ -626,13 +631,13 @@ void game_on_init(void) {
 }
 
 int game_compose_zoom_frame(const uint32_t *src, uint32_t *dst, int width, int *out_present_h) {
-    if (!src || !dst || !out_present_h) return 0;
+    if (!src || !dst || !out_present_h || width <= 0) return 0;
     int vis_h = nes_video_visible_height();
     static float s_smooth_crop_y = 0.0f;
     static int s_in_zoom_stage = 0;
     static uint16_t s_last_room_id = 0xFFFF;
 
-    if (vis_h >= 240) {
+    if (vis_h >= 240 || vis_h <= 48) {
         s_in_zoom_stage = 0;
         return 0;
     }
@@ -907,6 +912,7 @@ int game_handle_arg(const char *key, const char *val) {
     if (strcmp(key, "--overclock") == 0) {
         if (!val) return 0;
         int pct = atoi(val);
+        if (pct < 0) pct = 0;
         g_nes_config.no_slowdown = (pct > 0) ? 1 : 0;
         g_nes_config.overclock_pct = pct;
         runtime_set_overclock_pct(g_nes_config.no_slowdown ? g_nes_config.overclock_pct : 0);
@@ -1033,7 +1039,7 @@ int game_handle_arg(const char *key, const char *val) {
         return 1;
     }
     if (strcmp(key, "--smooth-sprites") == 0) {
-        int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
+        int en = val ? parse_bool_str(val, 1) : 1;
         kirby_sprite_interpolator_set_enabled(en);
         g_nes_config.smooth_sprites = en ? 1 : 0;
         s_cli_smooth_sprites_set = 1;
@@ -1186,7 +1192,7 @@ int game_handle_arg(const char *key, const char *val) {
         return 1;
     }
     if (strcmp(key, "--wide-actors") == 0) {
-        int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
+        int en = val ? parse_bool_str(val, 1) : 1;
         kirby_wide_actors_set_enabled(en);
         g_nes_config.wide_actors = en ? 1 : 0;
         s_cli_wide_actors_set = 1;
@@ -1215,7 +1221,7 @@ int game_handle_arg(const char *key, const char *val) {
         return 1;
     }
     if (strcmp(key, "--fast-apu") == 0) {
-        int en = (val && strcmp(val, "0") == 0) ? 0 : 1;
+        int en = val ? parse_bool_str(val, 1) : 1;
         apu_set_fast_mode(en != 0);
         return 1;
     }

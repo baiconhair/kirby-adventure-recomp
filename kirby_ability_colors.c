@@ -328,6 +328,7 @@ static int kirby_in_elemental_damage(void) {
 int kirby_ability_colors_get_sprite_palette(int oam_slot, int spr_pal,
                                             uint32_t out_argb[3], void *user) {
     (void)user;
+    if (!out_argb) return 0;
     if (s_mode == KIRBY_ABILITY_COLORS_OFF) return 0;
     if (spr_pal != 4) return 0;
     if (oam_slot < 0 || oam_slot >= 64) return 0;

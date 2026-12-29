@@ -469,6 +469,7 @@ int kirby_jump_assist_post_script(void) {
 }
 
 void kirby_jump_assist_on_state_transition(uint8_t *state_reg) {
+    if (!state_reg) return;
     if (s_suppress_transition_hook) return;
     if (g_ram[0x6E] != 1) return;
     if (s_jump_buffer_frames == 0 && s_coyote_time_frames == 0 &&
@@ -605,6 +606,7 @@ int kirby_jump_assist_consume_jump_buffer(void) {
 }
 
 int kirby_jump_assist_on_interp_pc(uint16_t *ipc_inout) {
+    if (!ipc_inout) return 0;
     if (g_ram[0x6E] != 1) return 0;
     if (g_mmc3_win_bank8k[0] != 0x21) return 0;
 
