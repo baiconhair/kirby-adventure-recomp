@@ -424,10 +424,16 @@ test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/c
 	@./build/test_overlay_helpers
 
 .PHONY: test-audit-kirby
-test-audit-kirby: tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c
+test-audit-kirby: tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_env_effects.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -DNESRECOMP_HEADLESS=1 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c -lm -o build/test_audit_kirby_regressions
+	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -DNESRECOMP_HEADLESS=1 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_env_effects.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c -lm -o build/test_audit_kirby_regressions
 	@./build/test_audit_kirby_regressions
+
+.PHONY: test-audit-runner
+test-audit-runner: tests/test_audit_runner_regressions.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/save_ram.c nesrecomp/runner/src/apu.c nesrecomp/runner/src/savestate.c nesrecomp/runner/src/mod_savestate.c nesrecomp/runner/src/mapper.c nesrecomp/runner/src/keybinds.c nesrecomp/runner/src/input_script.c nesrecomp/runner/src/rollback/nes_rb_state.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -DNESRECOMP_ENABLE_MODS=0 -DNESRECOMP_TRACE=0 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_audit_runner_regressions.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/save_ram.c nesrecomp/runner/src/apu.c nesrecomp/runner/src/savestate.c nesrecomp/runner/src/mod_savestate.c nesrecomp/runner/src/mapper.c nesrecomp/runner/src/keybinds.c nesrecomp/runner/src/input_script.c nesrecomp/runner/src/rollback/nes_rb_state.c -lm -o build/test_audit_runner_regressions
+	@./build/test_audit_runner_regressions
 
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
