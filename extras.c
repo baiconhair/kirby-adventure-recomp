@@ -571,6 +571,33 @@ void game_on_init(void) {
     keybinds_register_hotkeys(s_kirby_hotkeys, KIRBY_HK_COUNT);
     memset(s_prev_hotkey_down, 0, sizeof(s_prev_hotkey_down));
 #endif
+
+    fprintf(stderr,
+            "[Kirby] ROM=%s (bodyCRC=0x%08X) | Aspect=%d CRT=%d Crop=%d Pal=%s Border=%s | "
+            "WideActors=%d Smooth=%d Refl=%d Trans=%d Emissive=%d Ability=%d Stars=%d | "
+            "JB=%d CT=%d Hover=%d NoSlow=%d\n",
+#ifdef KIRBY_ROM_REV1
+            "Rev 1",
+#else
+            "Rev 0",
+#endif
+            (unsigned)game_get_expected_crc32(),
+            g_nes_config.aspect_mode,
+            g_nes_config.crt_aspect,
+            g_nes_config.overscan_crop,
+            nes_palette_kind_name((NesPaletteKind)g_nes_config.palette),
+            pillarbox_border_name(g_nes_config.pillarbox_border),
+            g_nes_config.wide_actors,
+            g_nes_config.smooth_sprites,
+            g_nes_config.reflections,
+            g_nes_config.underwater_translucency,
+            g_nes_config.emissive_lights,
+            g_nes_config.ability_colors,
+            g_nes_config.animated_stars,
+            g_nes_config.jump_buffer_frames,
+            g_nes_config.coyote_time_frames,
+            g_nes_config.hover_button_mode,
+            g_nes_config.no_slowdown);
 }
 
 int game_compose_zoom_frame(const uint32_t *src, uint32_t *dst, int width, int *out_present_h) {
@@ -1276,6 +1303,14 @@ static int overlay_widescreen_enabled(void) {
 
 int game_get_max_players(void) {
     return 1;
+}
+
+const char *game_get_overlay_badge(void) {
+#ifdef KIRBY_ROM_REV1
+    return "Rev 1";
+#else
+    return "Rev 0";
+#endif
 }
 
 static const NesOverlayOption s_kirby_overlay_options[] = {
