@@ -55,6 +55,7 @@ int ppu_renderer_get_sprite_palette_override(int oam_slot, int spr_pal, uint32_t
 int kirby_reflections_is_enabled(void) { return 0; }
 int kirby_underwater_translucency_is_enabled(void) { return 0; }
 int kirby_emissive_lights_is_enabled(void) { return 0; }
+int kirby_env_effects_is_enabled(void) { return 0; }
 float kirby_sprite_interpolator_get_alpha(int oam_idx, int x, int y, void *user) {
     (void)oam_idx; (void)x; (void)y; (void)user;
     return 1.0f;
