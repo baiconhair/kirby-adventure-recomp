@@ -500,7 +500,16 @@ if ($Mode -eq "prepare") {
     try {
         Set-Content -LiteralPath $LogFile -Value "" -Encoding UTF8 -ErrorAction SilentlyContinue
     } catch {}
-    Write-Log "Starting Kirby's Adventure Recomp Windows prepare"
+    $AppVersion = "unknown"
+    try {
+        $manifestPath = Join-Path $InstallDir "recomplauncher.json"
+        if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+            $m = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+            if ($m -and $m.version) { $AppVersion = [string]$m.version }
+        }
+    } catch {}
+    Write-Log "Starting Kirby's Adventure Recomp Windows prepare (version=$AppVersion)"
+    Write-Log "OS=$([Environment]::OSVersion.VersionString) Arch=$env:PROCESSOR_ARCHITECTURE"
     Write-Log "InstallDir=$InstallDir"
     Write-Log "DataDir=$DataDir"
 
@@ -608,7 +617,7 @@ if ($Mode -eq "prepare") {
         exit 4
     }
     $GameTomlName = if ($RomRev -eq "rev1") { "game_rev1.toml" } else { "game.toml" }
-    Write-Log "Detected ROM revision: $RomRev -> $GameTomlName"
+    Write-Log "Detected ROM revision: $RomRev (crc=$romCrc, body=$romBodyCrc) -> $GameTomlName"
 
     if (-not $MakeBin) {
         $msg = "Error: GNU Make (mingw32-make or make) was not found. Enable 'Download portable C compiler & Make (w64devkit)' in Easy Setup (or pass --install-w64devkit), or install MSYS2 MinGW-w64 / w64devkit manually."
@@ -627,6 +636,12 @@ if ($Mode -eq "prepare") {
     Write-Log "PythonBin=$PythonBin"
     Write-Log "MakeBin=$MakeBin"
     Write-Log "CcBin=$CcBin"
+    try {
+        $ccVer = @(& $CcBin --version 2>$null)
+        if ($ccVer.Count -gt 0 -and $ccVer[0]) {
+            Write-Log "CcVersion=$([string]$ccVer[0])"
+        }
+    } catch {}
 
     # Prepend verified tool directories to PATH (compiler/make first so MinGW runtime DLLs
     # and binutils are always resolved; Python is pinned by full path below if shadowed) and pass

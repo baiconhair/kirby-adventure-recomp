@@ -129,7 +129,9 @@ run_logged() {
 
 if [ "$MODE" = "prepare" ]; then
     : > "$LOG_FILE" 2>/dev/null || true
-    log_line "Starting Kirby's Adventure Recomp Linux prepare"
+    APP_VERSION="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$INSTALL_DIR/recomplauncher.json" 2>/dev/null | head -n 1)"
+    log_line "Starting Kirby's Adventure Recomp Linux prepare (version=${APP_VERSION:-unknown})"
+    log_line "OS=$(uname -srm 2>/dev/null || echo unknown)"
     log_line "INSTALL_DIR=$INSTALL_DIR"
     log_line "DATA_DIR=$DATA_DIR"
 
@@ -189,10 +191,10 @@ PY
     fi
     if [ "$ROM_REV" = "rev1" ]; then
         GAME_TOML="game_rev1.toml"
-        log_line "Detected ROM revision: USA (Rev 1 / PRG1) -> $GAME_TOML"
+        log_line "Detected ROM revision: USA (Rev 1 / PRG1) (crc=$ROM_CRC, body=$ROM_BODY_CRC) -> $GAME_TOML"
     else
         GAME_TOML="game.toml"
-        log_line "Detected ROM revision: USA (PRG0) -> $GAME_TOML"
+        log_line "Detected ROM revision: USA (PRG0) (crc=$ROM_CRC, body=$ROM_BODY_CRC) -> $GAME_TOML"
     fi
 
     CC_BIN="${CC:-}"
@@ -213,6 +215,10 @@ PY
         exit 3
     fi
     log_line "CC_BIN=$CC_BIN"
+    CC_VER="$($CC_BIN --version 2>/dev/null | head -n 1 || true)"
+    if [ -n "$CC_VER" ]; then
+        log_line "CC_VERSION=$CC_VER"
+    fi
 
     unset MAKEFLAGS MFLAGS || true
     mkdir -p "$BUILD_DIR"
