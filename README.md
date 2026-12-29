@@ -84,7 +84,31 @@ The easiest way to install and play is with **[RecompLauncher](https://github.co
 
 You can adjust display, enhancements, audio, and controls anytime in RecompLauncher or directly inside the game by pressing **`Esc`** (or the gamepad **Guide** button).
 
-> **Android & Manual Compilation:** Android builds and manual compilation instructions are covered in [Building from Source](#building-from-source) in the Technical & Developer Guide below.
+### Alternative: Standalone Setup (Without RecompLauncher)
+
+If you downloaded a release archive from **[GitHub Releases](https://github.com/baiconhair/kirby-adventure-recomp/releases)** and prefer not to use RecompLauncher, extract it and use the included setup script directly. It validates your ROM, builds the game into `recompdata/build/`, and keeps all saves, savestates, and settings inside `recompdata/` (use `--data <dir>` to pick another folder).
+
+**Linux:**
+- **Prerequisites:** `gcc` (or `clang`), `make`, `python3`, and SDL2 (`apt install libsdl2-2.0-0` | `dnf install SDL2` | `pacman -S sdl2`).
+```bash
+# 1. One-time setup (builds the game from your ROM)
+./kirby-recomp.sh --prepare --game "Kirby's Adventure (USA).nes"
+
+# 2. Play (append any CLI flags from the table below, e.g. --widescreen)
+./kirby-recomp.sh --game "Kirby's Adventure (USA).nes"
+```
+
+**Windows:**
+- No manual toolchain install required — `--install-w64devkit --install-python` automatically downloads portable tools only if they are missing locally (no administrator rights needed):
+```cmd
+:: 1. One-time setup (builds the game from your ROM)
+kirby-recomp.cmd --prepare --install-w64devkit --install-python --game "Kirby's Adventure (USA).nes"
+
+:: 2. Play (append any CLI flags from the table below, e.g. --widescreen)
+kirby-recomp.cmd --game "Kirby's Adventure (USA).nes"
+```
+
+> **Troubleshooting:** Full build output is saved to `recompdata/prepare.log` (or `<data_dir>/prepare.log` if you passed `--data`). Android builds and manual compilation from git are covered in [Building from Source](#building-from-source) below.
 
 ---
 
