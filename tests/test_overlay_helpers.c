@@ -70,6 +70,7 @@ int keybinds_hotkey_format_by_key(const char *key, char *out, size_t out_len) {
 }
 
 int game_get_max_players(void) { return 1; }
+const char *game_get_overlay_badge(void) { return "Rev 0"; }
 const struct NesOverlayOption *game_get_overlay_options(int *out_count) {
     if (out_count) *out_count = 0;
     return NULL;

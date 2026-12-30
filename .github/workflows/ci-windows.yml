@@ -197,6 +197,134 @@ jobs:
               throw "NESRecomp unexpectedly printed usage help!"
             }
 
+            # Verify --help / -h exits 0 without creating RECOMPLAUNCHER_DATA.
+            $helpData = Join-Path $testRoot "HelpDataShouldNotExist"
+            foreach ($hFlag in @("--help", "-h")) {
+              $psiH = New-Object System.Diagnostics.ProcessStartInfo
+              $psiH.FileName = "cmd.exe"
+              $psiH.Arguments = "/c `"`"$cmdFile`" $hFlag`""
+              $psiH.EnvironmentVariables["RECOMPLAUNCHER_DATA"] = $helpData
+              $psiH.UseShellExecute = $false
+              $psiH.RedirectStandardInput = $true
+              $psiH.RedirectStandardOutput = $true
+              $psiH.RedirectStandardError = $true
+              $psiH.CreateNoWindow = $true
+              $procH = [System.Diagnostics.Process]::Start($psiH)
+              $outH = $procH.StandardOutput.ReadToEndAsync()
+              $errH = $procH.StandardError.ReadToEndAsync()
+              if (-not $procH.WaitForExit(30000)) {
+                $procH.Kill()
+                throw "kirby-recomp.cmd $hFlag hung for >30s!"
+              }
+              if ($procH.ExitCode -ne 0) {
+                throw "Expected exit code 0 for $hFlag, got $($procH.ExitCode). Stderr: $($errH.Result)"
+              }
+              $helpOut = $outH.Result
+              foreach ($tok in @("Usage:", "--prepare", "--game", "--data", "--install-w64devkit", "--install-python")) {
+                if ($helpOut -notmatch [regex]::Escape($tok)) {
+                  throw "Missing '$tok' in $hFlag output:`n$helpOut"
+                }
+              }
+              if (Test-Path -LiteralPath $helpData) {
+                throw "$hFlag unexpectedly created $helpData"
+              }
+            }
+
+            # Verify unknown flags in --prepare exit 1, list invalid and valid options, and log to prepare.log.
+            $dataDirBad = Join-Path $testRoot "Data Dir Bad Args"
+            $psiBad = New-Object System.Diagnostics.ProcessStartInfo
+            $psiBad.FileName = "cmd.exe"
+            $psiBad.Arguments = "/c `"`"$cmdFile`" --prepare --unknown-flag --another-bad --game `"$dummyRom`" --data `"$dataDirBad`"`""
+            $psiBad.UseShellExecute = $false
+            $psiBad.RedirectStandardInput = $true
+            $psiBad.RedirectStandardOutput = $true
+            $psiBad.RedirectStandardError = $true
+            $psiBad.CreateNoWindow = $true
+            $procBad = [System.Diagnostics.Process]::Start($psiBad)
+            $outBadTask = $procBad.StandardOutput.ReadToEndAsync()
+            $errBadTask = $procBad.StandardError.ReadToEndAsync()
+            if (-not $procBad.WaitForExit(30000)) {
+              $procBad.Kill()
+              throw "kirby-recomp.cmd hung on unknown --prepare flags!"
+            }
+            $errBad = $errBadTask.Result
+            if ($procBad.ExitCode -ne 1) {
+              throw "Expected exit code 1 for unknown --prepare flags, got $($procBad.ExitCode)"
+            }
+            if ($outBadTask.Result -match "progress ") {
+              throw "Unexpected progress line on stdout for unknown --prepare flags"
+            }
+            $badLog = Get-Content -LiteralPath (Join-Path $dataDirBad "prepare.log") -Raw
+            foreach ($tok in @("unrecognized argument(s) for --prepare:", "--unknown-flag", "--another-bad", "Valid --prepare options:")) {
+              if ($errBad -notmatch [regex]::Escape($tok)) { throw "Missing '$tok' in stderr:`n$errBad" }
+              if ($badLog -notmatch [regex]::Escape($tok)) { throw "Missing '$tok' in prepare.log:`n$badLog" }
+            }
+
+            # Verify missing value for --game in --prepare exits 1 and logs to prepare.log.
+            $dataDirMiss = Join-Path $testRoot "Data Dir Missing Val"
+            $psiMiss = New-Object System.Diagnostics.ProcessStartInfo
+            $psiMiss.FileName = "cmd.exe"
+            $psiMiss.Arguments = "/c `"`"$cmdFile`" --prepare --data `"$dataDirMiss`" --game`""
+            $psiMiss.UseShellExecute = $false
+            $psiMiss.RedirectStandardInput = $true
+            $psiMiss.RedirectStandardOutput = $true
+            $psiMiss.RedirectStandardError = $true
+            $psiMiss.CreateNoWindow = $true
+            $procMiss = [System.Diagnostics.Process]::Start($psiMiss)
+            $outMissTask = $procMiss.StandardOutput.ReadToEndAsync()
+            $errMissTask = $procMiss.StandardError.ReadToEndAsync()
+            if (-not $procMiss.WaitForExit(30000)) {
+              $procMiss.Kill()
+              throw "kirby-recomp.cmd hung on missing --game value!"
+            }
+            $errMiss = $errMissTask.Result
+            if ($procMiss.ExitCode -ne 1) {
+              throw "Expected exit code 1 for missing --game value, got $($procMiss.ExitCode)"
+            }
+            if ($outMissTask.Result -match "progress ") {
+              throw "Unexpected progress line on stdout for missing --game value"
+            }
+            if ($errMiss -notmatch "option '--game' requires a value\.") {
+              throw "Unexpected stderr for missing --game value:`n$errMiss"
+            }
+            $missLog = Get-Content -LiteralPath (Join-Path $dataDirMiss "prepare.log") -Raw
+            if ($missLog -notmatch "option '--game' requires a value\.") {
+              throw "Missing error line in prepare.log for missing --game value"
+            }
+
+            # Verify Start mode forwards extra arguments intact to kirby_recomp.exe.
+            $dataDirStart = Join-Path $testRoot "Data Dir Start"
+            $startBuildDir = Join-Path $dataDirStart "build"
+            New-Item -ItemType Directory -Force -Path $startBuildDir | Out-Null
+            $stubSrc = Join-Path $testRoot "argv_stub.c"
+            $stubExe = Join-Path $startBuildDir "kirby_recomp.exe"
+            Set-Content -LiteralPath $stubSrc -Value '#include <stdio.h>
+            int main(int argc, char **argv) { for (int i = 1; i < argc; i++) puts(argv[i]); return 0; }' -Encoding ASCII
+            & gcc $stubSrc -o $stubExe
+            if ($LASTEXITCODE -ne 0) { throw "Failed to compile argv stub" }
+            $psiStart = New-Object System.Diagnostics.ProcessStartInfo
+            $psiStart.FileName = "cmd.exe"
+            $psiStart.Arguments = "/c `"`"$cmdFile`" --game `"$dummyRom`" --data `"$dataDirStart`" --custom-flag `"hello world`"`""
+            $psiStart.UseShellExecute = $false
+            $psiStart.RedirectStandardInput = $true
+            $psiStart.RedirectStandardOutput = $true
+            $psiStart.RedirectStandardError = $true
+            $psiStart.CreateNoWindow = $true
+            $procStart = [System.Diagnostics.Process]::Start($psiStart)
+            $outStartTask = $procStart.StandardOutput.ReadToEndAsync()
+            $errStartTask = $procStart.StandardError.ReadToEndAsync()
+            if (-not $procStart.WaitForExit(30000)) {
+              $procStart.Kill()
+              throw "kirby-recomp.cmd hung during Start mode passthrough check!"
+            }
+            $startLines = ($outStartTask.Result -split "`r?`n") | Where-Object { $_ -ne "" }
+            if ($procStart.ExitCode -ne 0) {
+              throw "Start mode passthrough failed with exit $($procStart.ExitCode): $($errStartTask.Result)"
+            }
+            if ($startLines -notcontains $dummyRom -or $startLines -notcontains "--custom-flag" -or $startLines -notcontains "hello world") {
+              throw "Unexpected forwarded args in Start mode:`n$($outStartTask.Result)"
+            }
+
             # Verify kirby-recomp.ps1 parses cleanly under PowerShell 5.1.
             $ps1Path = Join-Path $installWithApostrophe "kirby-recomp.ps1"
             $tokens = $null

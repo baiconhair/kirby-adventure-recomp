@@ -29,8 +29,8 @@ Playable from start to finish with optional widescreen, visual enhancements, and
 > **Experimental / Work in Progress (Pre-Release):** This project is **experimental and actively in development (WiP)**, and all releases are currently **pre-releases**. Features, CLI flags, configuration keys, and save/savestate compatibility may change between releases, and visual or gameplay edge cases may still occur (especially with optional enhancements such as Widescreen, Wide Actors, Water Reflections, and Jump Assist).
 
 > [!IMPORTANT]
-> **Legal Disclaimer (ROM Required):** This repository does **not** include or distribute any copyrighted ROMs, BIOS files, or assets owned by Nintendo or HAL Laboratory. You must provide your own legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0) to set up and play.  
-> *(Expected file: `786,448` bytes, CRC32 `0x4F20B058`; headerless No-Intro CRC32 `0xD7794AFC`.)*
+> **Legal Disclaimer (ROM Required):** This repository does **not** include or distribute any copyrighted ROMs, BIOS files, or assets owned by Nintendo or HAL Laboratory. You must provide your own legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0 or Rev 1) to set up and play.  
+> *(Expected file: `786,448` bytes — PRG0: CRC32 `0x4F20B058`, headerless No-Intro `0xD7794AFC`; Rev 1 / PRG1: CRC32 `0xC68F0885`, headerless No-Intro `0x5ED6F221`.)*
 
 ---
 
@@ -76,7 +76,7 @@ Playable from start to finish with optional widescreen, visual enhancements, and
 The easiest way to install and play is with **[RecompLauncher](https://github.com/elripalda/RecompLauncher)**, which handles ROM verification, one-click setup, and all 29 game settings in a clean graphical UI:
 
 1. Install **[RecompLauncher](https://github.com/elripalda/RecompLauncher)** and download the latest pre-release package for your OS from **[GitHub Releases](https://github.com/baiconhair/kirby-adventure-recomp/releases)** (or add this repository in RecompLauncher).
-2. Select your legally dumped **Kirby's Adventure (USA).nes** (PRG0) ROM when prompted.
+2. Select your legally dumped **Kirby's Adventure (USA)** ROM (PRG0 or Rev 1) when prompted.
 3. Click **Prepare** to automatically build the native game from your ROM:
    - **Windows:** RecompLauncher can automatically download the lightweight portable build tools it needs (no administrator rights required).
    - **Linux:** Make sure standard build tools (`gcc`/`clang`, `make`, `python3`) and `SDL2` are installed.
@@ -266,7 +266,9 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
 - **GNU Make** (`make` on Linux, `mingw32-make` on Windows)
 - **Python 3** (used by `apply_patches.sh` / `patches/patch_generated.py`)
 - **SDL2 development libraries** (`libsdl2-dev` or `libSDL2-2.0.so.0` on Linux; Windows x64 `SDL2.lib` / `SDL2.dll` are bundled under `nesrecomp/runner/external/SDL2/`) — not required for `make headless`
-- A legally dumped copy of **Kirby's Adventure (USA).nes** (PRG0 — full iNES `.nes` file: `786,448` bytes, CRC32 `0x4F20B058`; headerless No-Intro CRC32 `0xD7794AFC`)
+- A legally dumped copy of **Kirby's Adventure (USA)** (full iNES `.nes` file: `786,448` bytes):
+  - **USA (PRG0):** CRC32 `0x4F20B058` (headerless No-Intro CRC32 `0xD7794AFC`)
+  - **USA (Rev 1 / PRG1):** CRC32 `0xC68F0885` (headerless No-Intro CRC32 `0x5ED6F221`)
 
 #### Build Steps
 
@@ -277,15 +279,23 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
    ```
    *(If you are only building on Linux, you only need the `nesrecomp` submodule: `git submodule update --init nesrecomp`.)*
 
-2. Place your legally dumped `Kirby's Adventure (USA).nes` in the project root (or pass `ROM=...`) and generate the recompiled C sources + apply all enhancement hooks:
+2. Place your legally dumped ROM in the project root (or pass `ROM=...`) and generate the recompiled C sources + apply all enhancement hooks:
    ```bash
+   # USA (PRG0):
    make generate ROM="Kirby's Adventure (USA).nes"
+
+   # USA (Rev 1 / PRG1):
+   make generate ROM="Kirby's Adventure (USA) (Rev 1).nes" ROM_REV=rev1
    ```
-   This compiles `nesrecomp/NESRecomp`, runs static recompilation using `game.toml`, and idempotently applies & verifies all enhancement hooks via `./apply_patches.sh` (`patches/patch_generated.py`).
+   This compiles `nesrecomp/NESRecomp`, runs static recompilation using `game.toml` (or `game_rev1.toml` for `ROM_REV=rev1`), and idempotently applies & verifies all enhancement hooks via `./apply_patches.sh` (`patches/patch_generated.py`).
 
 3. Build the native executable:
    ```bash
+   # USA (PRG0):
    make -j$(nproc)
+
+   # USA (Rev 1 / PRG1):
+   make -j$(nproc) ROM_REV=rev1
    ```
 
 4. Run the game using the helper script or directly:

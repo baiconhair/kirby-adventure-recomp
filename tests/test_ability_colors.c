@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "kirby_ability_colors.h"
+#include "kirby_room_state.h"
 #include "nes_runtime.h"
 #include "mod_savestate.h"
 
@@ -186,10 +187,10 @@ static void test_guards_and_originals(void) {
     EXPECT(!kirby_ability_colors_get_sprite_palette(0, 0, out, NULL), "spr_pal 0 (non-offset) ignored");
     EXPECT(!kirby_ability_colors_get_sprite_palette(1, 4, out, NULL), "non-Kirby slot ignored");
 
-    /* Credits / demo ($07F4 == 1) MUST apply */
-    g_ram[0x07F4] = 1;
+    /* Credits / demo (demo flag == 1) MUST apply */
+    g_ram[KIRBY_DEMO_FLAG_ADDR] = 1;
     EXPECT(kirby_ability_colors_get_sprite_palette(0, 4, out, NULL), "Applies during credits/demo");
-    g_ram[0x07F4] = 0;
+    g_ram[KIRBY_DEMO_FLAG_ADDR] = 0;
 
     /* Pause screen */
     g_ram[0x051E] = 0x07;

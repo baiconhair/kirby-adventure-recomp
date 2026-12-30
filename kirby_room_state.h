@@ -133,11 +133,19 @@ static inline int kirby_is_subgame_gameplay(void) {
            kirby_is_quick_draw();
 }
 
-/* Attract-mode title demo sets $07F4 = 1 (Bank 12 $822B) and clears it to 0
- * when exiting the demo (Bank 31 $E413/$E41E) or starting a normal game
- * (Bank 12 $87B6). */
+/* Attract-mode title demo flag:
+ * - USA (PRG0): $07F4 (Bank 12 $822B/$87B6, Bank 17 $A05F/$A20F, Bank 31 $E413/$E41E)
+ * - USA (Rev 1 / PRG1): $07DD (shifted -0x17 in the same instructions) */
+#ifndef KIRBY_DEMO_FLAG_ADDR
+#ifdef KIRBY_ROM_REV1
+#define KIRBY_DEMO_FLAG_ADDR 0x07DDu
+#else
+#define KIRBY_DEMO_FLAG_ADDR 0x07F4u
+#endif
+#endif
+
 static inline int kirby_is_attract_demo(void) {
-    return g_ram[0x07F4] != 0;
+    return g_ram[KIRBY_DEMO_FLAG_ADDR] != 0;
 }
 
 static inline int kirby_is_in_active_room(void) {

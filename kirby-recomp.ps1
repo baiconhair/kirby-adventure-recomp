@@ -2,9 +2,9 @@
 #
 # Modes:
 #   Prepare (Easy Setup):
-#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 --prepare --game <rom.nes> --data <data_dir>
+#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 --prepare --game <rom.nes> [--data <data_dir>]
 #   Play (Start):
-#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 --game <rom.nes> --data <data_dir> [extra args...]
+#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 [--game <rom.nes>] [--data <data_dir>] [extra args...]
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -15,7 +15,10 @@ $RomPath = ""
 $DataDir = if ($env:RECOMPLAUNCHER_DATA) { $env:RECOMPLAUNCHER_DATA } else { "" }
 $InstallW64DevKit = $false
 $InstallPython = $false
+$ShowHelp = $false
+$MissingValueFlag = ""
 $ExtraArgs = New-Object System.Collections.Generic.List[string]
+$ValidPrepareOptions = "--prepare, --game <path>, --data <dir>, --install-w64devkit, --install-python, --help, -h"
 
 $W64DevKitVersion = "2.12.1"
 $W64DevKitUrl = "https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe"
@@ -25,11 +28,42 @@ $PythonEmbedVersion = "3.12.10"
 $PythonEmbedUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
 $PythonEmbedSha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
 
+function Write-Usage {
+    [Console]::Out.WriteLine(@"
+Usage:
+  Prepare (Easy Setup):
+    kirby-recomp.cmd --prepare --game <rom.nes> [--data <data_dir>] [--install-w64devkit] [--install-python]
+  Play (Start):
+    kirby-recomp.cmd [--game <rom.nes>] [--data <data_dir>] [extra args...]
+
+Options:
+  --prepare             Build Kirby's Adventure Recomp from the ROM into <data_dir>\build.
+  --game <path>         Path to Kirby's Adventure (USA) PRG0 or Rev 1 ROM (.nes).
+  --data <dir>          Data directory (defaults to %RECOMPLAUNCHER_DATA% or .\recompdata).
+  --install-w64devkit   Download portable w64devkit if MinGW-w64 gcc/make is missing.
+  --install-python      Download portable Python 3 if Python 3 is missing.
+  -h, --help            Show this help message and exit.
+"@)
+}
+
+function Format-ArgForError([string]$Value) {
+    if ([string]::IsNullOrEmpty($Value)) {
+        return '""'
+    }
+    if ($Value -match '\s') {
+        return "'$Value'"
+    }
+    return $Value
+}
+
 $i = 0
 while ($i -lt $args.Count) {
     $arg = [string]$args[$i]
     if ($arg -eq "--prepare") {
         $Mode = "prepare"
+        $i += 1
+    } elseif ($arg -eq "--help" -or $arg -eq "-h") {
+        $ShowHelp = $true
         $i += 1
     } elseif ($arg -eq "--install-w64devkit") {
         $InstallW64DevKit = $true
@@ -38,14 +72,24 @@ while ($i -lt $args.Count) {
         $InstallPython = $true
         $i += 1
     } elseif ($arg -eq "--game") {
-        if ($i + 1 -lt $args.Count) { $RomPath = [string]$args[$i + 1] }
-        $i += 2
+        if ($i + 1 -lt $args.Count) {
+            $RomPath = [string]$args[$i + 1]
+            $i += 2
+        } else {
+            $MissingValueFlag = "--game"
+            $i += 1
+        }
     } elseif ($arg -like "--game=*") {
         $RomPath = $arg.Substring(7)
         $i += 1
     } elseif ($arg -eq "--data") {
-        if ($i + 1 -lt $args.Count) { $DataDir = [string]$args[$i + 1] }
-        $i += 2
+        if ($i + 1 -lt $args.Count) {
+            $DataDir = [string]$args[$i + 1]
+            $i += 2
+        } else {
+            $MissingValueFlag = "--data"
+            $i += 1
+        }
     } elseif ($arg -like "--data=*") {
         $DataDir = $arg.Substring(7)
         $i += 1
@@ -53,6 +97,17 @@ while ($i -lt $args.Count) {
         $ExtraArgs.Add($arg)
         $i += 1
     }
+}
+
+if ($ShowHelp) {
+    Write-Usage
+    exit 0
+}
+
+if ($MissingValueFlag -and $Mode -ne "prepare") {
+    [Console]::Error.WriteLine("Error: option '$MissingValueFlag' requires a value.")
+    [Console]::Error.WriteLine("Use --help for usage.")
+    exit 1
 }
 
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
@@ -496,13 +551,47 @@ function Invoke-LoggedProcess(
     return $code
 }
 
-if ($Mode -eq "prepare") {
+function Initialize-PrepareLog {
     try {
         Set-Content -LiteralPath $LogFile -Value "" -Encoding UTF8 -ErrorAction SilentlyContinue
     } catch {}
-    Write-Log "Starting Kirby's Adventure Recomp Windows prepare"
+    $appVersion = "unknown"
+    try {
+        $manifestPath = Join-Path $InstallDir "recomplauncher.json"
+        if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+            $m = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+            if ($m -and $m.version) { $appVersion = [string]$m.version }
+        }
+    } catch {}
+    Write-Log "Starting Kirby's Adventure Recomp Windows prepare (version=$appVersion)"
+    Write-Log "OS=$([Environment]::OSVersion.VersionString) Arch=$env:PROCESSOR_ARCHITECTURE"
     Write-Log "InstallDir=$InstallDir"
     Write-Log "DataDir=$DataDir"
+}
+
+if ($Mode -eq "prepare") {
+    Initialize-PrepareLog
+
+    if ($MissingValueFlag) {
+        $msg = "Error: option '$MissingValueFlag' requires a value."
+        $validMsg = "Valid --prepare options: $ValidPrepareOptions"
+        Write-Log $msg
+        Write-Log $validMsg
+        [Console]::Error.WriteLine($msg)
+        [Console]::Error.WriteLine($validMsg)
+        exit 1
+    }
+
+    if ($ExtraArgs.Count -gt 0) {
+        $badArgs = ($ExtraArgs | ForEach-Object { Format-ArgForError $_ }) -join " "
+        $msg = "Error: unrecognized argument(s) for --prepare: $badArgs"
+        $validMsg = "Valid --prepare options: $ValidPrepareOptions"
+        Write-Log $msg
+        Write-Log $validMsg
+        [Console]::Error.WriteLine($msg)
+        [Console]::Error.WriteLine($validMsg)
+        exit 1
+    }
 
     Write-ProgressLine "0.05" "Checking build tools and ROM..."
     if ([string]::IsNullOrWhiteSpace($RomPath) -or -not (Test-Path -LiteralPath $RomPath -PathType Leaf)) {
@@ -582,8 +671,8 @@ if ($Mode -eq "prepare") {
         exit 3
     }
 
-    # Validate ROM early: Kirby's Adventure (USA) (PRG0), iNES header + 786448 bytes.
-    $romCode = "import sys,zlib;d=open(sys.argv[1],'rb').read();f=zlib.crc32(d)&0xffffffff;b=zlib.crc32(d[16:])&0xffffffff;ok=d[:4]==b'NES\x1a' and len(d)==786448 and (f==0x4F20B058 or b==0xD7794AFC);print('%08x %08x %d'%(f,b,len(d)));sys.exit(0 if ok else 4)"
+    # Validate ROM early: Kirby's Adventure (USA) PRG0 or Rev 1, iNES header + 786448 bytes.
+    $romCode = "import sys,zlib;d=open(sys.argv[1],'rb').read();f=zlib.crc32(d)&0xffffffff;b=zlib.crc32(d[16:])&0xffffffff;rev=('prg0' if (f==0x4F20B058 or b==0xD7794AFC) else ('rev1' if (f==0xC68F0885 or b==0x5ED6F221) else '')) if (d[:4]==b'NES\x1a' and len(d)==786448) else '';print('%08x %08x %d %s'%(f,b,len(d),rev or 'unknown'));sys.exit(0 if rev else 4)"
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
@@ -592,21 +681,23 @@ if ($Mode -eq "prepare") {
     } finally {
         $ErrorActionPreference = $prevEap
     }
+    $romLine = if ($romOut.Count -gt 0) { [string]$romOut[0] } else { "" }
+    $romParts = @($romLine.Trim() -split '\s+')
+    $romCrc = if ($romParts.Count -ge 1 -and $romParts[0]) { $romParts[0] } else { "unknown" }
+    $romBodyCrc = if ($romParts.Count -ge 2 -and $romParts[1]) { $romParts[1] } else { "" }
+    $romSize = if ($romParts.Count -ge 3) { $romParts[2] } else { "unknown" }
+    $RomRev = if ($romParts.Count -ge 4 -and $romParts[3]) { $romParts[3] } else { "unknown" }
     if ($romRc -ne 0) {
-        $romLine = if ($romOut.Count -gt 0) { [string]$romOut[0] } else { "" }
-        $romParts = @($romLine.Trim() -split '\s+')
-        $romCrc = if ($romParts.Count -ge 1 -and $romParts[0]) { $romParts[0] } else { "unknown" }
-        $romSize = if ($romParts.Count -ge 3) { $romParts[2] } else { "unknown" }
-        $romBodyCrc = if ($romParts.Count -ge 2 -and $romParts[1]) { $romParts[1] } else { "" }
         $romHint = ""
-        if ($romBodyCrc -eq "5ed6f221") { $romHint = " (looks like USA Rev 1)" }
-        elseif ($romBodyCrc -eq "2c088dc5") { $romHint = " (looks like the Europe release)" }
-        elseif ($romCrc -eq "d7794afc") { $romHint = " (looks like a headerless PRG0 ROM missing the 16-byte iNES header)" }
-        $msg = "Error: unsupported ROM. Kirby's Adventure (USA) (PRG0) is required (CRC32 4f20b058). Detected CRC32 $romCrc, $romSize bytes$romHint. USA Rev 1, Europe, Japan, headerless or modified dumps are not supported."
+        if ($romBodyCrc -eq "2c088dc5") { $romHint = " (looks like the Europe release)" }
+        elseif ($romCrc -eq "d7794afc" -or $romCrc -eq "5ed6f221") { $romHint = " (looks like a headerless ROM missing the 16-byte iNES header)" }
+        $msg = "Error: unsupported ROM. Kirby's Adventure (USA) PRG0 (CRC32 4f20b058) or Rev 1 (CRC32 c68f0885) is required. Detected CRC32 $romCrc, $romSize bytes$romHint. Europe, Japan, headerless or modified dumps are not supported."
         Write-Log $msg
         [Console]::Error.WriteLine($msg)
         exit 4
     }
+    $GameTomlName = if ($RomRev -eq "rev1") { "game_rev1.toml" } else { "game.toml" }
+    Write-Log "Detected ROM revision: $RomRev (crc=$romCrc, body=$romBodyCrc) -> $GameTomlName"
 
     if (-not $MakeBin) {
         $msg = "Error: GNU Make (mingw32-make or make) was not found. Enable 'Download portable C compiler & Make (w64devkit)' in Easy Setup (or pass --install-w64devkit), or install MSYS2 MinGW-w64 / w64devkit manually."
@@ -625,6 +716,12 @@ if ($Mode -eq "prepare") {
     Write-Log "PythonBin=$PythonBin"
     Write-Log "MakeBin=$MakeBin"
     Write-Log "CcBin=$CcBin"
+    try {
+        $ccVer = @(& $CcBin --version 2>$null)
+        if ($ccVer.Count -gt 0 -and $ccVer[0]) {
+            Write-Log "CcVersion=$([string]$ccVer[0])"
+        }
+    } catch {}
 
     # Prepend verified tool directories to PATH (compiler/make first so MinGW runtime DLLs
     # and binutils are always resolved; Python is pinned by full path below if shadowed) and pass
@@ -714,10 +811,10 @@ if ($Mode -eq "prepare") {
         if (Test-Path -LiteralPath $GenDir) {
             Remove-Item -LiteralPath $GenDir -Recurse -Force
         }
-        $GameToml = Join-Path $SafeInstallDir "game.toml"
+        $GameToml = Join-Path $SafeInstallDir $GameTomlName
         if (-not (Test-Path -LiteralPath $GameToml -PathType Leaf)) {
             Write-FailureDiagnostics "NESRecomp" $RecompilerBin @($RomPath, "--game", $GameToml) 1 (
-                [System.Collections.Generic.List[string]]@("Error: game.toml not found at $GameToml")
+                [System.Collections.Generic.List[string]]@("Error: $GameTomlName not found at $GameToml")
             )
             exit 1
         }
@@ -750,6 +847,7 @@ if ($Mode -eq "prepare") {
             "-j$Jobs",
             "TARGET_OS=windows",
             "CC=$CcMakeName",
+            "ROM_REV=$RomRev",
             "PYTHON=$PythonMakeArg",
             "SKIP_PATCHES=1",
             "GEN_DIR=$GenMakePath",

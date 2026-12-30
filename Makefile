@@ -33,6 +33,15 @@ else
     RECOMPILER_LDFLAGS :=
 endif
 
+ROM_REV ?= prg0
+ifeq ($(ROM_REV),rev1)
+    GAME_TOML ?= game_rev1.toml
+    ROM_REV_CFLAGS := -DKIRBY_ROM_REV1=1
+else
+    GAME_TOML ?= game.toml
+    ROM_REV_CFLAGS :=
+endif
+
 CFLAGS ?= -O2 -std=c11 -D_GNU_SOURCE \
           -DNESRECOMP_ENABLE_MODS=0 \
           -DNESRECOMP_TRACE=0 \
@@ -45,8 +54,8 @@ GENERATED_CFLAGS := -Wno-implicit-function-declaration -Wno-implicit-int
 # to prevent linker RAM exhaustion and compilation blowup on the 102 bank object files.
 PGO_FLAGS ?=
 
-CFLAGS_LTO   := $(CFLAGS) $(PLATFORM_CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
-CFLAGS_NOLTO := $(CFLAGS) $(PLATFORM_CFLAGS) $(GENERATED_CFLAGS) $(GEN_OPT_FLAGS)
+CFLAGS_LTO   := $(CFLAGS) $(ROM_REV_CFLAGS) $(PLATFORM_CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
+CFLAGS_NOLTO := $(CFLAGS) $(ROM_REV_CFLAGS) $(PLATFORM_CFLAGS) $(GENERATED_CFLAGS) $(GEN_OPT_FLAGS)
 
 GEN_DIR ?= generated
 OBJ_DIR ?= build/obj
@@ -156,14 +165,14 @@ RECOMPILER_SRCS := \
 # Headless build definitions (stubs only, no libSDL2 dependency)
 HEADLESS_SRCS := $(RUNNER_SRCS) $(filter-out $(GEN_DIR)/%,$(GAME_SRCS)) kirby_headless_stubs.c
 HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(OBJ_DIR)/headless/generated/kirby_dispatch.o $(FULL_OBJ) $(BANK_OBJS)
-CFLAGS_HEADLESS := $(CFLAGS) $(PLATFORM_CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
+CFLAGS_HEADLESS := $(CFLAGS) $(ROM_REV_CFLAGS) $(PLATFORM_CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
 ifeq ($(TARGET_OS),windows)
     HEADLESS_LIBS := -static-libgcc -lcomdlg32 -ldbghelp -lm
 else
     HEADLESS_LIBS := -lm -lpthread
 endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-ability-colors test-re-wide-ability-fixes test-pillarbox-border test-water-reflections test-animated-stars test-env-effects test-emissive-lights test-overlay-helpers
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-ability-colors test-re-wide-ability-fixes test-pillarbox-border test-water-reflections test-animated-stars test-env-effects test-emissive-lights test-overlay-helpers test-rev1 test-launcher
 
 all: ensure-patches $(TARGET)
 
@@ -180,9 +189,9 @@ generate: $(RECOMPILER)
 		echo "Usage: make generate ROM=\"path/to/Kirby's Adventure (USA).nes\"" >&2; \
 		exit 1; \
 	fi
-	@echo "Regenerating generated/ from $(ROM)..."
+	@echo "Regenerating generated/ from $(ROM) (config: $(GAME_TOML))..."
 	@rm -rf generated
-	@"$(RECOMPILER)" "$(ROM)" --game game.toml
+	@"$(RECOMPILER)" "$(ROM)" --game "$(GAME_TOML)"
 	@$(MAKE) TARGET_OS=$(TARGET_OS) GEN_DIR=generated PYTHON="$(PYTHON)" apply-patches
 
 apply-patches:
@@ -300,7 +309,7 @@ package-linux: $(RECOMPILER)
 	@echo "Staging portable RecompLauncher package: $(PACKAGE_NAME)..."
 	@rm -rf "$(PACKAGE_STAGE)"
 	@mkdir -p "$(PACKAGE_STAGE)/patches" "$(PACKAGE_STAGE)/nesrecomp/runner" "$(PACKAGE_STAGE)/nesrecomp/recompiler/src"
-	@cp recomplauncher.json kirby-recomp.sh apply_patches.sh Makefile game.toml keybinds.ini LICENSE README.md CHANGELOG.md "$(PACKAGE_STAGE)/"
+	@cp recomplauncher.json kirby-recomp.sh apply_patches.sh Makefile game.toml game_rev1.toml keybinds.ini LICENSE README.md CHANGELOG.md "$(PACKAGE_STAGE)/"
 	@chmod +x "$(PACKAGE_STAGE)/kirby-recomp.sh" "$(PACKAGE_STAGE)/apply_patches.sh"
 	@cp extras.c kirby_*.c kirby_*.h "$(PACKAGE_STAGE)/"
 	@cp patches/patch_generated.py "$(PACKAGE_STAGE)/patches/"
@@ -325,7 +334,7 @@ package-windows: $(RECOMPILER)
 	@echo "Staging portable Windows RecompLauncher package: $(WIN_PACKAGE_NAME)..."
 	@rm -rf "$(WIN_PACKAGE_STAGE)"
 	@mkdir -p "$(WIN_PACKAGE_STAGE)/patches" "$(WIN_PACKAGE_STAGE)/nesrecomp/runner" "$(WIN_PACKAGE_STAGE)/nesrecomp/recompiler/src" "$(WIN_PACKAGE_STAGE)/nesrecomp/runner/external/SDL2/lib/x64"
-	@cp kirby-recomp.cmd kirby-recomp.ps1 Makefile game.toml keybinds.ini LICENSE README.md CHANGELOG.md "$(WIN_PACKAGE_STAGE)/"
+	@cp kirby-recomp.cmd kirby-recomp.ps1 Makefile game.toml game_rev1.toml keybinds.ini LICENSE README.md CHANGELOG.md "$(WIN_PACKAGE_STAGE)/"
 	@cp extras.c kirby_*.c kirby_*.h "$(WIN_PACKAGE_STAGE)/"
 	@cp patches/patch_generated.py "$(WIN_PACKAGE_STAGE)/patches/"
 	@cp "$(RECOMPILER)" "$(WIN_PACKAGE_STAGE)/nesrecomp/NESRecomp.exe"
@@ -380,18 +389,24 @@ endif
 
 test-wide-actors: kirby_wide_actors.c tests/test_wide_actors_locks.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_wide_actors_locks.c kirby_wide_actors.c -o build/test_wide_actors_locks
+	@$(CC) -O2 -std=c11 -Wall -Wextra $(ROM_REV_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_wide_actors_locks.c kirby_wide_actors.c -o build/test_wide_actors_locks
 	@./build/test_wide_actors_locks
 
 test-ability-colors: kirby_ability_colors.c tests/test_ability_colors.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_ability_colors.c kirby_ability_colors.c -o build/test_ability_colors
+	@$(CC) -O2 -std=c11 -Wall -Wextra $(ROM_REV_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_ability_colors.c kirby_ability_colors.c -o build/test_ability_colors
 	@./build/test_ability_colors
 
 test-re-wide-ability-fixes: kirby_widescreen_renderer.c kirby_column_oracle.c tests/test_re_wide_ability_fixes.c
 	@mkdir -p build
 	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_re_wide_ability_fixes.c kirby_widescreen_renderer.c kirby_column_oracle.c -o build/test_re_wide_ability_fixes
 	@./build/test_re_wide_ability_fixes
+
+test-rev1: patches/patch_generated.py game.toml game_rev1.toml recomplauncher.json kirby-recomp.sh tests/test_rev1_support.py
+	@"$(PYTHON)" tests/test_rev1_support.py
+
+test-launcher: kirby-recomp.sh kirby-recomp.ps1 recomplauncher.json tests/test_launcher_scripts.py
+	@"$(PYTHON)" tests/test_launcher_scripts.py
 
 test-pillarbox-border: nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c
 	@mkdir -p build
