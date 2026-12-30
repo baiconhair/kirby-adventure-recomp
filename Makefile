@@ -133,14 +133,21 @@ GAME_SRCS := \
     kirby_jump_assist.c \
     $(GEN_DIR)/kirby_dispatch.c
 
-BANK_SRCS := $(wildcard $(GEN_DIR)/kirby_full_bank*.c)
+# Schedule the largest bank TUs first (Longest-Processing-Time-First) so parallel
+# builds avoid idle cores waiting on bank31 stragglers at the end.
+BANK_SRCS_ALL   := $(wildcard $(GEN_DIR)/kirby_full_bank*.c)
+BANK_SRCS_HEAVY := $(filter $(GEN_DIR)/kirby_full_bank31%,$(BANK_SRCS_ALL)) \
+                   $(filter $(GEN_DIR)/kirby_full_bank09%,$(BANK_SRCS_ALL)) \
+                   $(filter $(GEN_DIR)/kirby_full_bank15%,$(BANK_SRCS_ALL)) \
+                   $(filter $(GEN_DIR)/kirby_full_bank16%,$(BANK_SRCS_ALL))
+BANK_SRCS       := $(BANK_SRCS_HEAVY) $(sort $(filter-out $(BANK_SRCS_HEAVY),$(BANK_SRCS_ALL)))
 
 RUNNER_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(RUNNER_SRCS))
 GAME_OBJS   := $(patsubst %.c,$(OBJ_DIR)/%.o,$(filter-out $(GEN_DIR)/%,$(GAME_SRCS))) $(OBJ_DIR)/generated/kirby_dispatch.o
 BANK_OBJS   := $(patsubst $(GEN_DIR)/%.c,$(OBJ_DIR)/generated/%.o,$(BANK_SRCS))
 FULL_OBJ    := $(OBJ_DIR)/generated/kirby_full.o
 
-ALL_OBJS    := $(RUNNER_OBJS) $(GAME_OBJS) $(FULL_OBJ) $(BANK_OBJS)
+ALL_OBJS    := $(BANK_OBJS) $(FULL_OBJ) $(RUNNER_OBJS) $(GAME_OBJS)
 
 ifeq ($(TARGET_OS),windows)
     TARGET ?= kirby_recomp.exe
@@ -169,7 +176,7 @@ RECOMPILER_SRCS := \
 
 # Headless build definitions (stubs only, no libSDL2 dependency)
 HEADLESS_SRCS := $(RUNNER_SRCS) $(filter-out $(GEN_DIR)/%,$(GAME_SRCS)) kirby_headless_stubs.c
-HEADLESS_OBJS := $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(OBJ_DIR)/headless/generated/kirby_dispatch.o $(FULL_OBJ) $(BANK_OBJS)
+HEADLESS_OBJS := $(BANK_OBJS) $(FULL_OBJ) $(patsubst %.c,$(OBJ_DIR)/headless/%.o,$(HEADLESS_SRCS)) $(OBJ_DIR)/headless/generated/kirby_dispatch.o
 CFLAGS_HEADLESS := $(CFLAGS) $(ROM_REV_CFLAGS) $(PLATFORM_CFLAGS) -DNESRECOMP_HEADLESS=1 $(LTO_FLAGS) $(PGO_FLAGS)
 ifeq ($(TARGET_OS),windows)
     HEADLESS_LIBS := -static-libgcc -lcomdlg32 -ldbghelp -lm
