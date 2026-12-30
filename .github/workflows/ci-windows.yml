@@ -40,6 +40,9 @@ jobs:
       - name: Compile runner and game sources (CI stub link check)
         run: mingw32-make -j$(nproc) TARGET_OS=windows ci-link-check
 
+      - name: Run manifest and script consistency checks
+        run: python3 tests/test_manifest_consistency.py
+
       - name: Verify binaries do not require external MinGW runtime DLLs
         run: |
           for bin in nesrecomp/NESRecomp.exe build/obj/kirby_recomp_ci.exe; do

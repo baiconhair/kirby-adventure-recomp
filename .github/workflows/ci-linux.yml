@@ -55,47 +55,11 @@ jobs:
       - name: Compile runner and game sources (CI stub link check)
         run: make -j"$(nproc)" ci-link-check
 
-      - name: Run unit tests
-        run: |
-          make test-wide-actors
-          make test-pillarbox-border
-          make test-water-reflections
-          make test-animated-stars
-          make test-env-effects
-          make test-rev1
-          make test-launcher
+      - name: Run unit tests and manifest consistency checks
+        run: make test-unit
 
       - name: Run unit tests with ASan and UBSan
-        env:
-          ASAN_OPTIONS: "detect_leaks=1:halt_on_error=1"
-          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
-        run: |
-          mkdir -p build/san
-          SAN_FLAGS=(-O1 -g -std=c11 -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer)
-          gcc "${SAN_FLAGS[@]}" -I. -Inesrecomp/runner/include -Inesrecomp/runner/src \
-            tests/test_wide_actors_locks.c kirby_wide_actors.c \
-            -o build/san/test_wide_actors_locks
-          ./build/san/test_wide_actors_locks
-
-          gcc "${SAN_FLAGS[@]}" -Inesrecomp/runner/include \
-            nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c -lm \
-            -o build/san/test_pillarbox_border
-          ./build/san/test_pillarbox_border
-
-          gcc "${SAN_FLAGS[@]}" -I. -Inesrecomp/runner/include -Inesrecomp/runner/src \
-            tests/test_water_reflections.c kirby_reflections.c -lm \
-            -o build/san/test_water_reflections
-          ./build/san/test_water_reflections
-
-          gcc "${SAN_FLAGS[@]}" -I. -Inesrecomp/runner/include -Inesrecomp/runner/src \
-            tests/test_animated_stars.c kirby_animated_stars.c \
-            -o build/san/test_animated_stars
-          ./build/san/test_animated_stars
-
-          gcc "${SAN_FLAGS[@]}" -Werror -I. -Inesrecomp/runner/include -Inesrecomp/runner/src \
-            tests/test_env_effects.c kirby_env_effects.c \
-            -o build/san/test_env_effects
-          ./build/san/test_env_effects
+        run: make test-san
 
       - name: Stage and verify Linux RecompLauncher package
         run: |

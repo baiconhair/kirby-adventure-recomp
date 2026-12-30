@@ -507,10 +507,15 @@ test-runner-savestate-video: nesrecomp/runner/src/savestate.c nesrecomp/runner/s
 	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_runner_savestate_video.c nesrecomp/runner/src/savestate.c nesrecomp/runner/src/mod_savestate.c nesrecomp/runner/src/save_ram.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c -lm -o build/test_runner_savestate_video
 	@./build/test_runner_savestate_video
 
-test-unit: test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-hover-button test-ability-colors test-re-wide-ability-fixes test-env-effects test-emissive-lights test-emissive-lights-expansion test-sprite-interpolator test-spatial-sfx test-column-oracle test-widescreen-renderer test-jump-assist test-cli-config test-audit-kirby test-audit-runner test-runner-config-keybinds test-runner-savestate-video test-rev1 test-launcher
+.PHONY: test-manifest test-san
 
-test-sanitizers:
-	@$(MAKE) test-unit TEST_OPT_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+test-manifest: tests/test_manifest_consistency.py recomplauncher.json keybinds.ini extras.c README.md patches/patch_generated.py
+	@"$(PYTHON)" tests/test_manifest_consistency.py
+
+test-unit: test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-hover-button test-ability-colors test-re-wide-ability-fixes test-env-effects test-emissive-lights test-emissive-lights-expansion test-sprite-interpolator test-spatial-sfx test-column-oracle test-widescreen-renderer test-jump-assist test-cli-config test-audit-kirby test-audit-runner test-runner-config-keybinds test-runner-savestate-video test-rev1 test-launcher test-manifest
+
+test-san test-sanitizers:
+	@ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" $(MAKE) test-unit TEST_OPT_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
 
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
