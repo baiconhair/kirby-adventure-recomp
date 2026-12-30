@@ -409,7 +409,7 @@ PY
             CC="$CC_BIN" \
             ROM_REV="$ROM_REV" \
             SKIP_PATCHES=1 \
-            GEN_OPT_FLAGS="-O1" \
+            GEN_OPT_FLAGS="${GEN_OPT_FLAGS:--O0}" \
             GEN_DIR="$SAFE_BUILD/generated" \
             OBJ_DIR="$SAFE_BUILD/obj" \
             TARGET="$SAFE_BUILD/kirby_recomp" \
@@ -420,7 +420,7 @@ PY
     MAKE_RC="$(cat "$WORK_LINK/make.rc" 2>/dev/null || echo 1)"
     if [ "$MAKE_RC" -ne 0 ]; then
         emit_failure_diagnostics "Compile kirby_recomp" "$MAKE_RC" "$MAKE_LOG" \
-            make -C "$INSTALL_DIR" -j"$JOBS" CC="$CC_BIN" ROM_REV="$ROM_REV" GEN_OPT_FLAGS="-O1" \
+            make -C "$INSTALL_DIR" -j"$JOBS" CC="$CC_BIN" ROM_REV="$ROM_REV" GEN_OPT_FLAGS="${GEN_OPT_FLAGS:--O0}" \
             GEN_DIR="$SAFE_BUILD/generated" OBJ_DIR="$SAFE_BUILD/obj" \
             TARGET="$SAFE_BUILD/kirby_recomp" all
         if [ "$MAKE_RC" -eq 2 ] || [ "$MAKE_RC" -eq 3 ] || [ "$MAKE_RC" -eq 4 ]; then
