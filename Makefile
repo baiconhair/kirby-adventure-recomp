@@ -172,7 +172,7 @@ else
     HEADLESS_LIBS := -lm -lpthread
 endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-ability-colors test-re-wide-ability-fixes test-pillarbox-border test-water-reflections test-animated-stars test-env-effects test-emissive-lights test-overlay-helpers test-rev1 test-launcher
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-ability-colors test-re-wide-ability-fixes test-pillarbox-border test-water-reflections test-animated-stars test-env-effects test-emissive-lights-expansion test-overlay-helpers test-rev1 test-launcher
 
 all: ensure-patches $(TARGET)
 
@@ -428,7 +428,7 @@ test-env-effects: kirby_env_effects.c tests/test_env_effects.c
 	@$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_env_effects.c kirby_env_effects.c -o build/test_env_effects
 	@./build/test_env_effects
 
-test-emissive-lights: kirby_emissive_lights.c tests/test_emissive_lights_expansion.c
+test-emissive-lights-expansion: kirby_emissive_lights.c tests/test_emissive_lights_expansion.c
 	@mkdir -p build
 	@$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_emissive_lights_expansion.c kirby_emissive_lights.c -o build/test_emissive_lights_expansion
 	@./build/test_emissive_lights_expansion
@@ -449,6 +449,28 @@ test-audit-runner: tests/test_audit_runner_regressions.c nesrecomp/runner/src/co
 	@mkdir -p build
 	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -DNESRECOMP_ENABLE_MODS=0 -DNESRECOMP_TRACE=0 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_audit_runner_regressions.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/save_ram.c nesrecomp/runner/src/apu.c nesrecomp/runner/src/savestate.c nesrecomp/runner/src/mod_savestate.c nesrecomp/runner/src/mapper.c nesrecomp/runner/src/keybinds.c nesrecomp/runner/src/input_script.c nesrecomp/runner/src/rollback/nes_rb_state.c -lm -o build/test_audit_runner_regressions
 	@./build/test_audit_runner_regressions
+
+.PHONY: test-emissive-lights test-sprite-interpolator test-spatial-sfx test-column-oracle
+
+test-emissive-lights: kirby_emissive_lights.c tests/test_emissive_lights.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_emissive_lights.c kirby_emissive_lights.c -o build/test_emissive_lights
+	@./build/test_emissive_lights
+
+test-sprite-interpolator: kirby_sprite_interpolator.c tests/test_sprite_interpolator.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_sprite_interpolator.c kirby_sprite_interpolator.c -lm -o build/test_sprite_interpolator
+	@./build/test_sprite_interpolator
+
+test-spatial-sfx: kirby_spatial_sfx.c tests/test_spatial_sfx.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_spatial_sfx.c kirby_spatial_sfx.c -lm -o build/test_spatial_sfx
+	@./build/test_spatial_sfx
+
+test-column-oracle: kirby_column_oracle.c tests/test_column_oracle.c
+	@mkdir -p build
+	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_column_oracle.c kirby_column_oracle.c -o build/test_column_oracle
+	@./build/test_column_oracle
 
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
