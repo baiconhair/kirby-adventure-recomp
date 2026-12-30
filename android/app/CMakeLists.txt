@@ -123,12 +123,17 @@ set(ALL_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main/jni/kirby_android_bridge.c
 )
 
-# Restrict permissive flags strictly to NESRecomp-generated C translation units
+# Restrict permissive flags strictly to NESRecomp-generated C translation units.
+# Generated bank bodies and cold interpreter wrappers (kirby_full.c) use -O0 for
+# fast builds with negligible runtime impact; hot rendering/runtime loops stay -O2/-O3.
 set_source_files_properties(
     ${KIRBY_ROOT}/generated/kirby_dispatch.c
+    PROPERTIES COMPILE_OPTIONS "-Wno-implicit-function-declaration;-Wno-implicit-int"
+)
+set_source_files_properties(
     ${KIRBY_ROOT}/generated/kirby_full.c
     ${BANK_SRCS}
-    PROPERTIES COMPILE_OPTIONS "-Wno-implicit-function-declaration;-Wno-implicit-int"
+    PROPERTIES COMPILE_OPTIONS "-O0;-Wno-implicit-function-declaration;-Wno-implicit-int"
 )
 
 execute_process(
