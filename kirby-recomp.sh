@@ -103,7 +103,7 @@ fi
 
 if [ -n "$MISSING_VALUE_FLAG" ] && [ "$MODE" != "prepare" ]; then
     echo "Error: option '$MISSING_VALUE_FLAG' requires a value." >&2
-    echo "Valid --prepare options: $VALID_PREPARE_OPTIONS" >&2
+    echo "Use --help for usage." >&2
     exit 1
 fi
 

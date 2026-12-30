@@ -112,6 +112,8 @@ class TestKirbyRecompShArgs(unittest.TestCase):
                 proc = self._run_sh([flag], env={"RECOMPLAUNCHER_DATA": data_dir})
                 self.assertEqual(proc.returncode, 1, proc.stderr)
                 self.assertIn(f"Error: option '{flag}' requires a value.", proc.stderr)
+                self.assertIn("Use --help for usage.", proc.stderr)
+                self.assertNotIn("Valid --prepare options:", proc.stderr)
                 self.assertFalse(os.path.exists(data_dir))
 
     def test_start_mode_forwards_extra_args_and_env(self):

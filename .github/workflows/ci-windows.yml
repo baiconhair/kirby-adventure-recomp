@@ -271,6 +271,7 @@ jobs:
             $psiMiss.RedirectStandardError = $true
             $psiMiss.CreateNoWindow = $true
             $procMiss = [System.Diagnostics.Process]::Start($psiMiss)
+            $outMissTask = $procMiss.StandardOutput.ReadToEndAsync()
             $errMissTask = $procMiss.StandardError.ReadToEndAsync()
             if (-not $procMiss.WaitForExit(30000)) {
               $procMiss.Kill()
@@ -279,6 +280,9 @@ jobs:
             $errMiss = $errMissTask.Result
             if ($procMiss.ExitCode -ne 1) {
               throw "Expected exit code 1 for missing --game value, got $($procMiss.ExitCode)"
+            }
+            if ($outMissTask.Result -match "progress ") {
+              throw "Unexpected progress line on stdout for missing --game value"
             }
             if ($errMiss -notmatch "option '--game' requires a value\.") {
               throw "Unexpected stderr for missing --game value:`n$errMiss"

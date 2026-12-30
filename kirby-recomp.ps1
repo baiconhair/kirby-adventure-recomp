@@ -29,7 +29,7 @@ $PythonEmbedUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embe
 $PythonEmbedSha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
 
 function Write-Usage {
-    @"
+    [Console]::Out.WriteLine(@"
 Usage:
   Prepare (Easy Setup):
     kirby-recomp.cmd --prepare --game <rom.nes> [--data <data_dir>] [--install-w64devkit] [--install-python]
@@ -43,7 +43,7 @@ Options:
   --install-w64devkit   Download portable w64devkit if MinGW-w64 gcc/make is missing.
   --install-python      Download portable Python 3 if Python 3 is missing.
   -h, --help            Show this help message and exit.
-"@ | Write-Host
+"@)
 }
 
 function Format-ArgForError([string]$Value) {
@@ -106,7 +106,7 @@ if ($ShowHelp) {
 
 if ($MissingValueFlag -and $Mode -ne "prepare") {
     [Console]::Error.WriteLine("Error: option '$MissingValueFlag' requires a value.")
-    [Console]::Error.WriteLine("Valid --prepare options: $ValidPrepareOptions")
+    [Console]::Error.WriteLine("Use --help for usage.")
     exit 1
 }
 
