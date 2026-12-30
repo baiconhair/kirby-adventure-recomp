@@ -58,7 +58,7 @@ def parse_config_c(text: str):
 
     # Extract written [Section] -> set(Key) from config_write_struct()
     write_match = re.search(
-        r"static\s+void\s+config_write_struct\s*\([^)]*\)\s*\{(?P<body>.*?)^\}",
+        r"static\s+(?:void|int)\s+config_write_struct\s*\([^)]*\)\s*\{(?P<body>.*?)^\}",
         text,
         re.MULTILINE | re.DOTALL,
     )

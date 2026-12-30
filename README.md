@@ -73,7 +73,7 @@ Playable from start to finish with optional widescreen, visual enhancements, and
 
 ### Recommended: Easy Setup with RecompLauncher (Windows & Linux)
 
-The easiest way to install and play is with **[RecompLauncher](https://github.com/elripalda/RecompLauncher)**, which handles ROM verification, one-click setup, and all 29 game settings in a clean graphical UI:
+The easiest way to install and play is with **[RecompLauncher](https://github.com/elripalda/RecompLauncher)**, which handles ROM verification, one-click setup, and all 34 game settings in a clean graphical UI:
 
 1. Install **[RecompLauncher](https://github.com/elripalda/RecompLauncher)** and download the latest pre-release package for your OS from **[GitHub Releases](https://github.com/baiconhair/kirby-adventure-recomp/releases)** (or add this repository in RecompLauncher).
 2. Select your legally dumped **Kirby's Adventure (USA)** ROM (PRG0 or Rev 1) when prompted.

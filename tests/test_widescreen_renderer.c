@@ -118,6 +118,7 @@ int ppu_renderer_get_scanline_scroll(int sy, PpuScanlineScroll *out) {
 int kirby_reflections_is_enabled(void) { return s_reflections_on; }
 int kirby_underwater_translucency_is_enabled(void) { return s_underwater_on; }
 int kirby_emissive_lights_is_enabled(void) { return s_emissive_on; }
+int kirby_env_effects_is_enabled(void) { return 0; }
 
 float kirby_sprite_interpolator_get_alpha(int oam_slot, int x, int y, void *user) {
     (void)x; (void)y; (void)user;
@@ -522,9 +523,10 @@ static void test_hud_expansion(void) {
     CHECK(s_fb[200 * 426 + 85] == HUD_LEFT && s_fb[200 * 426 + 85 + 10] == HUD_MID,
           "expand_hud=0 preserves native HUD pixels");
 
-    /* clip_over = 8 when !(g_ppumask & 0x02): left_src becomes native_x0 + 8 */
+    /* clip_over = 8 when !(play_mask & 0x02): left_src becomes native_x0 + 8 */
     g_frame_count++;
     g_ppumask = 0x1C; /* bit 1 = 0 -> clip_over = 8 */
+    g_render_irq_ppumask_before = 0x1C;
     for (int sy = 184; sy < 240; sy++) {
         s_fb[sy * 426 + 85 + 0] = 0xFF000000u; /* clipped column */
         s_fb[sy * 426 + 85 + 8] = HUD_LEFT;    /* first unclipped column */
@@ -537,6 +539,7 @@ static void test_hud_expansion(void) {
     /* Custom IRQ scanline split (e.g. scanline 175 -> hud_split_y = 176) vs no IRQ (default 184) */
     g_frame_count++;
     g_ppumask = 0x1E;
+    g_render_irq_ppumask_before = 0x1E;
     g_render_irq_fired = 1;
     g_render_irq_scanline = 175;
     s_fb[176 * 426 + 85] = HUD_LEFT;

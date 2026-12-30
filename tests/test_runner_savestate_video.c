@@ -94,6 +94,10 @@ int runtime_get_state_blob(uint8_t *buf, int cap) {
     return (int)sizeof(s_rt_blob);
 }
 
+int runtime_validate_state_blob(const uint8_t *buf, int len) {
+    return (buf != NULL && len == (int)sizeof(s_rt_blob)) ? 1 : 0;
+}
+
 int runtime_set_state_blob(const uint8_t *buf, int len) {
     if (!buf || len != (int)sizeof(s_rt_blob)) return 0;
     memcpy(s_rt_blob, buf, sizeof(s_rt_blob));
@@ -104,6 +108,10 @@ int apu_get_state_blob(uint8_t *buf, int cap) {
     if (!buf || cap < (int)sizeof(s_apu_blob)) return 0;
     memcpy(buf, s_apu_blob, sizeof(s_apu_blob));
     return (int)sizeof(s_apu_blob);
+}
+
+int apu_validate_state_blob(const uint8_t *buf, int len) {
+    return (buf != NULL && len == (int)sizeof(s_apu_blob)) ? 1 : 0;
 }
 
 int apu_set_state_blob(const uint8_t *buf, int len) {

@@ -268,8 +268,8 @@ static void test_init_disable_and_degenerate_inputs(void) {
 static void test_kirby_abilities_candy_and_elemental_damage(void) {
     g_tests_run++;
 
-    /* Normal Kirby & non-luminous abilities emit 0 lights */
-    const uint8_t non_lit[] = { 0xFF, 0x02, 0x03, 0x07, 0x08, 0x0C, 0x0D, 0x10 };
+    /* Normal Kirby & non-luminous abilities emit 0 lights (Ice 0x0C & Freeze 0x0D are luminous) */
+    const uint8_t non_lit[] = { 0xFF, 0x02, 0x03, 0x07, 0x08, 0x10 };
     for (size_t i = 0; i < sizeof(non_lit); i++) {
         setup_base_room(0x0010);
         g_ram[0x05E3] = non_lit[i];

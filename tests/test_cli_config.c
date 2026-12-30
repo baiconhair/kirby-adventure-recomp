@@ -148,6 +148,8 @@ int  ppu_renderer_set_custom_render(NesCustomRenderFn fn, void *u) { (void)fn; (
 const uint8_t *ppu_renderer_get_pre_irq_chr(void) { return g_chr_ram; }
 int  ppu_renderer_get_sprite_palette_override(int i, int p, uint32_t a[3]) { (void)i; (void)p; (void)a; return 0; }
 int  ppu_renderer_get_scanline_scroll(int sy, PpuScanlineScroll *o) { (void)sy; (void)o; return 0; }
+const uint8_t  *ppu_renderer_get_bg_opaque_snapshot(int *out_w) { if (out_w) *out_w = 0; return NULL; }
+const uint32_t *ppu_renderer_get_bg_color_snapshot(int *out_w) { if (out_w) *out_w = 0; return NULL; }
 void ppu_renderer_set_sprite_palette_hook(PpuSpritePaletteFn fn, void *u) { (void)fn; (void)u; }
 void runtime_set_oam_dma_hook(NesOamDmaFn fn, void *u) { (void)fn; (void)u; }
 void runtime_set_session_reset_hook(NesSessionResetFn fn, void *u) { (void)fn; (void)u; }
@@ -782,7 +784,7 @@ static void test_hotkeys_and_overlay_options(void) {
     /* Validate overlay options metadata table */
     int opt_count = 0;
     const NesOverlayOption *opts = game_get_overlay_options(&opt_count);
-    CHECK(opts != NULL && opt_count == 16, "game_get_overlay_options returns 16 options");
+    CHECK(opts != NULL && opt_count == 22, "game_get_overlay_options returns 22 options (incl. EnvEffects + 5 sub-options)");
     CHECK(game_get_max_players() == 1, "game_get_max_players == 1");
     CHECK(game_get_expected_crc32() == 0xD7794AFCu, "game_get_expected_crc32 matches USA PRG0");
     CHECK(game_arg_usage() != NULL && strstr(game_arg_usage(), "--widescreen") != NULL, "game_arg_usage non-empty");
