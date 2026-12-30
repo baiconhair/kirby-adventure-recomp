@@ -171,7 +171,7 @@ else
     HEADLESS_LIBS := -lm -lpthread
 endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-rev1
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-rev1 test-launcher
 
 all: ensure-patches $(TARGET)
 
@@ -393,6 +393,9 @@ test-wide-actors: kirby_wide_actors.c tests/test_wide_actors_locks.c
 
 test-rev1: patches/patch_generated.py game.toml game_rev1.toml recomplauncher.json kirby-recomp.sh tests/test_rev1_support.py
 	@"$(PYTHON)" tests/test_rev1_support.py
+
+test-launcher: kirby-recomp.sh kirby-recomp.ps1 recomplauncher.json tests/test_launcher_scripts.py
+	@"$(PYTHON)" tests/test_launcher_scripts.py
 
 test-pillarbox-border: nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c
 	@mkdir -p build
