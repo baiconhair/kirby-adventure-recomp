@@ -387,9 +387,12 @@ else
 endif
 	@echo "CI link check successful: $(CI_TARGET)"
 
+.PHONY: test-hover-button test-ability-colors test-widescreen-renderer test-jump-assist test-cli-config test-unit test-sanitizers
+TEST_OPT_FLAGS ?= -O2
+
 test-wide-actors: kirby_wide_actors.c tests/test_wide_actors_locks.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -Wall -Wextra $(ROM_REV_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_wide_actors_locks.c kirby_wide_actors.c -o build/test_wide_actors_locks
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra $(ROM_REV_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_wide_actors_locks.c kirby_wide_actors.c -o build/test_wide_actors_locks
 	@./build/test_wide_actors_locks
 
 test-ability-colors: kirby_ability_colors.c tests/test_ability_colors.c
@@ -410,17 +413,17 @@ test-launcher: kirby-recomp.sh kirby-recomp.ps1 recomplauncher.json tests/test_l
 
 test-pillarbox-border: nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -Wall -Wextra -Inesrecomp/runner/include nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c -lm -o build/test_pillarbox_border
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra -Inesrecomp/runner/include nesrecomp/runner/src/pillarbox_border.c tests/test_pillarbox_border.c -lm -o build/test_pillarbox_border
 	@./build/test_pillarbox_border
 
 test-water-reflections: kirby_reflections.c tests/test_water_reflections.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_water_reflections.c kirby_reflections.c -lm -o build/test_water_reflections
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_water_reflections.c kirby_reflections.c -lm -o build/test_water_reflections
 	@./build/test_water_reflections
 
 test-animated-stars: kirby_animated_stars.c tests/test_animated_stars.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_animated_stars.c kirby_animated_stars.c -o build/test_animated_stars
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_animated_stars.c kirby_animated_stars.c -o build/test_animated_stars
 	@./build/test_animated_stars
 
 test-env-effects: kirby_env_effects.c tests/test_env_effects.c
@@ -435,7 +438,7 @@ test-emissive-lights-expansion: kirby_emissive_lights.c tests/test_emissive_ligh
 
 test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c tests/test_overlay_helpers.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_overlay_helpers.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c -lm -o build/test_overlay_helpers
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_overlay_helpers.c nesrecomp/runner/src/config.c nesrecomp/runner/src/pillarbox_border.c -lm -o build/test_overlay_helpers
 	@./build/test_overlay_helpers
 
 .PHONY: test-audit-kirby
@@ -469,8 +472,33 @@ test-spatial-sfx: kirby_spatial_sfx.c tests/test_spatial_sfx.c
 
 test-column-oracle: kirby_column_oracle.c tests/test_column_oracle.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_column_oracle.c kirby_column_oracle.c -o build/test_column_oracle
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_column_oracle.c kirby_column_oracle.c -o build/test_column_oracle
 	@./build/test_column_oracle
+
+test-hover-button: kirby_jump_assist.c tests/test_hover_button.c
+	@mkdir -p build
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_hover_button.c kirby_jump_assist.c -o build/test_hover_button
+	@./build/test_hover_button
+
+test-widescreen-renderer: kirby_widescreen_renderer.c tests/test_widescreen_renderer.c
+	@mkdir -p build
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_widescreen_renderer.c kirby_widescreen_renderer.c -o build/test_widescreen_renderer
+	@./build/test_widescreen_renderer
+
+test-jump-assist: kirby_jump_assist.c tests/test_jump_assist.c
+	@mkdir -p build
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_jump_assist.c kirby_jump_assist.c -o build/test_jump_assist
+	@./build/test_jump_assist
+
+test-cli-config: extras.c nesrecomp/runner/src/config.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c kirby_widescreen_renderer.c kirby_jump_assist.c kirby_ability_colors.c kirby_env_effects.c tests/test_cli_config.c
+	@mkdir -p build
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_cli_config.c nesrecomp/runner/src/config.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c kirby_widescreen_renderer.c kirby_jump_assist.c kirby_ability_colors.c kirby_env_effects.c -lm -o build/test_cli_config
+	@./build/test_cli_config
+
+test-unit: test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-hover-button test-ability-colors test-re-wide-ability-fixes test-env-effects test-emissive-lights test-emissive-lights-expansion test-sprite-interpolator test-spatial-sfx test-column-oracle test-widescreen-renderer test-jump-assist test-cli-config test-audit-kirby test-audit-runner test-rev1 test-launcher
+
+test-sanitizers:
+	@$(MAKE) test-unit TEST_OPT_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
 
 clean:
 	rm -rf build $(TARGET) $(HEADLESS_TARGET) *.gcda
