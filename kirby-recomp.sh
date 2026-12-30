@@ -3,16 +3,55 @@
 #
 # Modes:
 #   Prepare (Easy Setup):
-#     ./kirby-recomp.sh --prepare --game <rom.nes> --data <data_dir>
+#     ./kirby-recomp.sh --prepare --game <rom.nes> [--data <data_dir>]
 #   Play (Start):
-#     ./kirby-recomp.sh --game <rom.nes> --data <data_dir> [extra args...]
+#     ./kirby-recomp.sh [--game <rom.nes>] [--data <data_dir>] [extra args...]
 set -euo pipefail
 
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE="start"
 ROM_PATH=""
 DATA_DIR="${RECOMPLAUNCHER_DATA:-}"
+SHOW_HELP=0
+MISSING_VALUE_FLAG=""
 EXTRA_ARGS=()
+VALID_PREPARE_OPTIONS="--prepare, --game <path>, --data <dir>, --help, -h"
+
+print_usage() {
+    cat <<'EOF'
+Usage:
+  Prepare (Easy Setup):
+    kirby-recomp.sh --prepare --game <rom.nes> [--data <data_dir>]
+  Play (Start):
+    kirby-recomp.sh [--game <rom.nes>] [--data <data_dir>] [extra args...]
+
+Options:
+  --prepare          Build Kirby's Adventure Recomp from the ROM into <data_dir>/build.
+  --game <path>      Path to Kirby's Adventure (USA) PRG0 or Rev 1 ROM (.nes).
+  --data <dir>       Data directory (defaults to $RECOMPLAUNCHER_DATA or ./recompdata).
+  -h, --help         Show this help message and exit.
+EOF
+}
+
+format_arg_list() {
+    local out=""
+    local a formatted
+    for a in "$@"; do
+        if [ -z "$a" ]; then
+            formatted='""'
+        elif [[ "$a" =~ [[:space:]] ]]; then
+            formatted="'$a'"
+        else
+            formatted="$a"
+        fi
+        if [ -z "$out" ]; then
+            out="$formatted"
+        else
+            out="$out $formatted"
+        fi
+    done
+    printf '%s' "$out"
+}
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -20,17 +59,31 @@ while [ $# -gt 0 ]; do
             MODE="prepare"
             shift
             ;;
+        -h|--help)
+            SHOW_HELP=1
+            shift
+            ;;
         --game)
-            ROM_PATH="${2:-}"
-            shift 2
+            if [ $# -lt 2 ]; then
+                MISSING_VALUE_FLAG="--game"
+                shift
+            else
+                ROM_PATH="$2"
+                shift 2
+            fi
             ;;
         --game=*)
             ROM_PATH="${1#--game=}"
             shift
             ;;
         --data)
-            DATA_DIR="${2:-}"
-            shift 2
+            if [ $# -lt 2 ]; then
+                MISSING_VALUE_FLAG="--data"
+                shift
+            else
+                DATA_DIR="$2"
+                shift 2
+            fi
             ;;
         --data=*)
             DATA_DIR="${1#--data=}"
@@ -42,6 +95,17 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+if [ "$SHOW_HELP" -eq 1 ]; then
+    print_usage
+    exit 0
+fi
+
+if [ -n "$MISSING_VALUE_FLAG" ] && [ "$MODE" != "prepare" ]; then
+    echo "Error: option '$MISSING_VALUE_FLAG' requires a value." >&2
+    echo "Valid --prepare options: $VALID_PREPARE_OPTIONS" >&2
+    exit 1
+fi
 
 if [ -z "$DATA_DIR" ]; then
     DATA_DIR="$INSTALL_DIR/recompdata"
@@ -127,13 +191,51 @@ run_logged() {
     fi
 }
 
-if [ "$MODE" = "prepare" ]; then
+init_prepare_log() {
     : > "$LOG_FILE" 2>/dev/null || true
     APP_VERSION="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$INSTALL_DIR/recomplauncher.json" 2>/dev/null | head -n 1)"
     log_line "Starting Kirby's Adventure Recomp Linux prepare (version=${APP_VERSION:-unknown})"
     log_line "OS=$(uname -srm 2>/dev/null || echo unknown)"
     log_line "INSTALL_DIR=$INSTALL_DIR"
     log_line "DATA_DIR=$DATA_DIR"
+}
+
+if [ "$MODE" = "prepare" ]; then
+    init_prepare_log
+
+    if [ -n "$MISSING_VALUE_FLAG" ]; then
+        MSG="Error: option '$MISSING_VALUE_FLAG' requires a value."
+        VALID_MSG="Valid --prepare options: $VALID_PREPARE_OPTIONS"
+        log_line "$MSG"
+        log_line "$VALID_MSG"
+        echo "$MSG" >&2
+        echo "$VALID_MSG" >&2
+        exit 1
+    fi
+
+    if [ "${#EXTRA_ARGS[@]}" -gt 0 ]; then
+        BAD_ARGS="$(format_arg_list "${EXTRA_ARGS[@]}")"
+        HAS_WIN_ONLY=0
+        for a in "${EXTRA_ARGS[@]}"; do
+            case "$a" in
+                --install-w64devkit|--install-python)
+                    HAS_WIN_ONLY=1
+                    ;;
+            esac
+        done
+        MSG="Error: unrecognized argument(s) for --prepare: $BAD_ARGS"
+        VALID_MSG="Valid --prepare options: $VALID_PREPARE_OPTIONS"
+        log_line "$MSG"
+        echo "$MSG" >&2
+        if [ "$HAS_WIN_ONLY" -eq 1 ]; then
+            NOTE_MSG="(note: --install-w64devkit / --install-python are Windows-only)"
+            log_line "$NOTE_MSG"
+            echo "$NOTE_MSG" >&2
+        fi
+        log_line "$VALID_MSG"
+        echo "$VALID_MSG" >&2
+        exit 1
+    fi
 
     emit_progress "0.05" "Checking build tools and ROM..."
     if [ -z "$ROM_PATH" ] || [ ! -f "$ROM_PATH" ]; then

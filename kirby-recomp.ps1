@@ -2,9 +2,9 @@
 #
 # Modes:
 #   Prepare (Easy Setup):
-#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 --prepare --game <rom.nes> --data <data_dir>
+#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 --prepare --game <rom.nes> [--data <data_dir>]
 #   Play (Start):
-#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 --game <rom.nes> --data <data_dir> [extra args...]
+#     powershell -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File kirby-recomp.ps1 [--game <rom.nes>] [--data <data_dir>] [extra args...]
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -15,7 +15,10 @@ $RomPath = ""
 $DataDir = if ($env:RECOMPLAUNCHER_DATA) { $env:RECOMPLAUNCHER_DATA } else { "" }
 $InstallW64DevKit = $false
 $InstallPython = $false
+$ShowHelp = $false
+$MissingValueFlag = ""
 $ExtraArgs = New-Object System.Collections.Generic.List[string]
+$ValidPrepareOptions = "--prepare, --game <path>, --data <dir>, --install-w64devkit, --install-python, --help, -h"
 
 $W64DevKitVersion = "2.12.1"
 $W64DevKitUrl = "https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe"
@@ -25,11 +28,42 @@ $PythonEmbedVersion = "3.12.10"
 $PythonEmbedUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
 $PythonEmbedSha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
 
+function Write-Usage {
+    @"
+Usage:
+  Prepare (Easy Setup):
+    kirby-recomp.cmd --prepare --game <rom.nes> [--data <data_dir>] [--install-w64devkit] [--install-python]
+  Play (Start):
+    kirby-recomp.cmd [--game <rom.nes>] [--data <data_dir>] [extra args...]
+
+Options:
+  --prepare             Build Kirby's Adventure Recomp from the ROM into <data_dir>\build.
+  --game <path>         Path to Kirby's Adventure (USA) PRG0 or Rev 1 ROM (.nes).
+  --data <dir>          Data directory (defaults to %RECOMPLAUNCHER_DATA% or .\recompdata).
+  --install-w64devkit   Download portable w64devkit if MinGW-w64 gcc/make is missing.
+  --install-python      Download portable Python 3 if Python 3 is missing.
+  -h, --help            Show this help message and exit.
+"@ | Write-Host
+}
+
+function Format-ArgForError([string]$Value) {
+    if ([string]::IsNullOrEmpty($Value)) {
+        return '""'
+    }
+    if ($Value -match '\s') {
+        return "'$Value'"
+    }
+    return $Value
+}
+
 $i = 0
 while ($i -lt $args.Count) {
     $arg = [string]$args[$i]
     if ($arg -eq "--prepare") {
         $Mode = "prepare"
+        $i += 1
+    } elseif ($arg -eq "--help" -or $arg -eq "-h") {
+        $ShowHelp = $true
         $i += 1
     } elseif ($arg -eq "--install-w64devkit") {
         $InstallW64DevKit = $true
@@ -38,14 +72,24 @@ while ($i -lt $args.Count) {
         $InstallPython = $true
         $i += 1
     } elseif ($arg -eq "--game") {
-        if ($i + 1 -lt $args.Count) { $RomPath = [string]$args[$i + 1] }
-        $i += 2
+        if ($i + 1 -lt $args.Count) {
+            $RomPath = [string]$args[$i + 1]
+            $i += 2
+        } else {
+            $MissingValueFlag = "--game"
+            $i += 1
+        }
     } elseif ($arg -like "--game=*") {
         $RomPath = $arg.Substring(7)
         $i += 1
     } elseif ($arg -eq "--data") {
-        if ($i + 1 -lt $args.Count) { $DataDir = [string]$args[$i + 1] }
-        $i += 2
+        if ($i + 1 -lt $args.Count) {
+            $DataDir = [string]$args[$i + 1]
+            $i += 2
+        } else {
+            $MissingValueFlag = "--data"
+            $i += 1
+        }
     } elseif ($arg -like "--data=*") {
         $DataDir = $arg.Substring(7)
         $i += 1
@@ -53,6 +97,17 @@ while ($i -lt $args.Count) {
         $ExtraArgs.Add($arg)
         $i += 1
     }
+}
+
+if ($ShowHelp) {
+    Write-Usage
+    exit 0
+}
+
+if ($MissingValueFlag -and $Mode -ne "prepare") {
+    [Console]::Error.WriteLine("Error: option '$MissingValueFlag' requires a value.")
+    [Console]::Error.WriteLine("Valid --prepare options: $ValidPrepareOptions")
+    exit 1
 }
 
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
@@ -496,22 +551,47 @@ function Invoke-LoggedProcess(
     return $code
 }
 
-if ($Mode -eq "prepare") {
+function Initialize-PrepareLog {
     try {
         Set-Content -LiteralPath $LogFile -Value "" -Encoding UTF8 -ErrorAction SilentlyContinue
     } catch {}
-    $AppVersion = "unknown"
+    $appVersion = "unknown"
     try {
         $manifestPath = Join-Path $InstallDir "recomplauncher.json"
         if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
             $m = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
-            if ($m -and $m.version) { $AppVersion = [string]$m.version }
+            if ($m -and $m.version) { $appVersion = [string]$m.version }
         }
     } catch {}
-    Write-Log "Starting Kirby's Adventure Recomp Windows prepare (version=$AppVersion)"
+    Write-Log "Starting Kirby's Adventure Recomp Windows prepare (version=$appVersion)"
     Write-Log "OS=$([Environment]::OSVersion.VersionString) Arch=$env:PROCESSOR_ARCHITECTURE"
     Write-Log "InstallDir=$InstallDir"
     Write-Log "DataDir=$DataDir"
+}
+
+if ($Mode -eq "prepare") {
+    Initialize-PrepareLog
+
+    if ($MissingValueFlag) {
+        $msg = "Error: option '$MissingValueFlag' requires a value."
+        $validMsg = "Valid --prepare options: $ValidPrepareOptions"
+        Write-Log $msg
+        Write-Log $validMsg
+        [Console]::Error.WriteLine($msg)
+        [Console]::Error.WriteLine($validMsg)
+        exit 1
+    }
+
+    if ($ExtraArgs.Count -gt 0) {
+        $badArgs = ($ExtraArgs | ForEach-Object { Format-ArgForError $_ }) -join " "
+        $msg = "Error: unrecognized argument(s) for --prepare: $badArgs"
+        $validMsg = "Valid --prepare options: $ValidPrepareOptions"
+        Write-Log $msg
+        Write-Log $validMsg
+        [Console]::Error.WriteLine($msg)
+        [Console]::Error.WriteLine($validMsg)
+        exit 1
+    }
 
     Write-ProgressLine "0.05" "Checking build tools and ROM..."
     if ([string]::IsNullOrWhiteSpace($RomPath) -or -not (Test-Path -LiteralPath $RomPath -PathType Leaf)) {
