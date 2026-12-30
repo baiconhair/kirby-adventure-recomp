@@ -61,6 +61,7 @@ jobs:
           make test-pillarbox-border
           make test-water-reflections
           make test-animated-stars
+          make test-launcher
 
       - name: Run unit tests with ASan and UBSan
         env:
@@ -178,4 +179,47 @@ jobs:
           test "$rc" -eq 1
           grep -qi "compiled binary not found" "$TMP_ROOT/err3.log"
 
-          echo "Verified kirby-recomp.sh exit codes (2, 4, 1), diagnostics, and paths with spaces."
+          # 4. --help / -h -> exit code 0 without creating data dir
+          DATA_HELP="$SPACE_DIR/data help should not exist"
+          for hflag in --help -h; do
+            out_h="$(RECOMPLAUNCHER_DATA="$DATA_HELP" "$PKG_DIR/kirby-recomp.sh" "$hflag")"
+            grep -q "Usage:" <<< "$out_h"
+            grep -q -- "--prepare" <<< "$out_h"
+            test ! -e "$DATA_HELP"
+          done
+
+          # 5. Unknown & Windows-only flags in --prepare -> exit code 1 + prepare.log
+          DATA4="$SPACE_DIR/data unknown args"
+          rc=0
+          out4="$("$PKG_DIR/kirby-recomp.sh" --prepare --unknown-flag --install-python --data "$DATA4" 2>"$TMP_ROOT/err4.log")" || rc=$?
+          test "$rc" -eq 1
+          test -z "$out4"
+          grep -q -- "--unknown-flag" "$TMP_ROOT/err4.log"
+          grep -q -- "--install-python" "$TMP_ROOT/err4.log"
+          grep -q "Windows-only" "$TMP_ROOT/err4.log"
+          grep -q "Valid --prepare options:" "$TMP_ROOT/err4.log"
+          grep -q -- "--unknown-flag" "$DATA4/prepare.log"
+          grep -q -- "--install-python" "$DATA4/prepare.log"
+
+          # 6. Missing value for --game in --prepare -> exit code 1
+          DATA5="$SPACE_DIR/data missing value"
+          rc=0
+          "$PKG_DIR/kirby-recomp.sh" --prepare --data "$DATA5" --game >"$TMP_ROOT/out5.log" 2>"$TMP_ROOT/err5.log" || rc=$?
+          test "$rc" -eq 1
+          grep -q "requires a value" "$TMP_ROOT/err5.log"
+          grep -q "requires a value" "$DATA5/prepare.log"
+
+          # 7. Start mode forwards extra args intact
+          DATA6="$SPACE_DIR/data passthrough"
+          mkdir -p "$DATA6/build"
+          cat > "$DATA6/build/kirby_recomp" <<'EOF'
+          #!/usr/bin/env bash
+          printf '%s\n' "$@"
+          EOF
+          chmod +x "$DATA6/build/kirby_recomp"
+          out6="$("$PKG_DIR/kirby-recomp.sh" --game "$DUMMY_ROM" --data "$DATA6" --custom-flag "hello world")"
+          grep -Fxq "$DUMMY_ROM" <<< "$out6"
+          grep -Fxq -- "--custom-flag" <<< "$out6"
+          grep -Fxq "hello world" <<< "$out6"
+
+          echo "Verified kirby-recomp.sh exit codes (2, 4, 1, 0), arg validation, passthrough, diagnostics, and paths with spaces."
