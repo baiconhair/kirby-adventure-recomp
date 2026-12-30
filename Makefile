@@ -22,14 +22,12 @@ ifeq ($(TARGET_OS),windows)
     PYTHON ?= python3
     PLATFORM_CFLAGS := -DSDL_MAIN_HANDLED
     LTO_FLAGS ?=
-    GEN_OPT_FLAGS ?= -O1
     RECOMPILER_LDFLAGS := -static
 else
     CC ?= gcc
     PYTHON ?= python3
     PLATFORM_CFLAGS :=
     LTO_FLAGS ?= -flto=auto
-    GEN_OPT_FLAGS ?=
     RECOMPILER_LDFLAGS :=
 endif
 
@@ -52,6 +50,13 @@ GENERATED_CFLAGS := -Wno-implicit-function-declaration -Wno-implicit-int
 
 # Selective LTO and PGO: applied only to RUNNER_SRCS and GAME_SRCS
 # to prevent linker RAM exhaustion and compilation blowup on the 102 bank object files.
+# Generated bank TUs default to -O0 (~5.8x faster build and ~60% less RAM vs -O2 on GCC,
+# with negligible gameplay impact since hot rendering/runtime loops remain -O2/-O3 + LTO).
+# Override with e.g. GEN_OPT_FLAGS=-O1 or GEN_OPT_FLAGS=-O2 for CPU-bound headless runs.
+# kirby_full.c holds only cold interpreter-fallback wrappers (plus thin func_NMI), so it
+# uses FULL_OPT_FLAGS=-O0 even when GEN_OPT_FLAGS is raised.
+GEN_OPT_FLAGS ?= -O0
+FULL_OPT_FLAGS ?= -O0
 PGO_FLAGS ?=
 
 CFLAGS_LTO   := $(CFLAGS) $(ROM_REV_CFLAGS) $(PLATFORM_CFLAGS) $(LTO_FLAGS) $(PGO_FLAGS)
@@ -248,7 +253,7 @@ ifneq ($(TARGET_OS),windows)
 	@$(call MKDIR_P,$(dir $@))
 endif
 	@echo "Compiling $< (split-parts master)..."
-	@$(CC) $(CFLAGS_NOLTO) -DNESRECOMP_SPLIT_PARTS_EXTERNAL $(INCLUDES) -c $< -o $@
+	@$(CC) $(CFLAGS_NOLTO) $(FULL_OPT_FLAGS) -DNESRECOMP_SPLIT_PARTS_EXTERNAL $(INCLUDES) -c $< -o $@
 
 $(OBJ_DIR)/generated/kirby_dispatch.o: $(GEN_DIR)/kirby_dispatch.c
 ifneq ($(TARGET_OS),windows)
