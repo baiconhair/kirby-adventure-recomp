@@ -99,13 +99,17 @@ set(GAME_SRCS
     ${KIRBY_ROOT}/generated/kirby_dispatch.c
 )
 
-# Aggressive per-file optimization for 240p software post-processing hot loops (LTO is off on Android)
+# Aggressive per-file optimization for hot CPU/APU/PPU and 240p post-processing loops (matches Makefile Stage 7 -O3)
 set_source_files_properties(
     ${KIRBY_ROOT}/kirby_emissive_lights.c
     ${KIRBY_ROOT}/kirby_env_effects.c
     ${KIRBY_ROOT}/kirby_ability_colors.c
     ${KIRBY_ROOT}/kirby_animated_stars.c
     ${KIRBY_ROOT}/kirby_widescreen_renderer.c
+    ${KIRBY_ROOT}/kirby_reflections.c
+    ${KIRBY_ROOT}/nesrecomp/runner/src/apu.c
+    ${KIRBY_ROOT}/nesrecomp/runner/src/runtime.c
+    ${KIRBY_ROOT}/nesrecomp/runner/src/ppu_renderer.c
     PROPERTIES COMPILE_OPTIONS "-O3"
 )
 
