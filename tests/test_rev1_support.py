@@ -9,24 +9,202 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 import zlib
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11 (e.g. Ubuntu 22.04 CI)
+    try:
+        import tomli as tomllib
+    except ModuleNotFoundError:
+        tomllib = None
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "patches"))
 import patch_generated as pg  # noqa: E402
 
 
+def _strip_toml_comment(line):
+    in_str = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if in_str:
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch == "#":
+            return line[:idx]
+    return line
+
+
+def _toml_bracket_delta(text):
+    delta = 0
+    in_str = False
+    escaped = False
+    for ch in text:
+        if escaped:
+            escaped = False
+            continue
+        if in_str:
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch == "[":
+            delta += 1
+        elif ch == "]":
+            delta -= 1
+    return delta
+
+
+def _parse_toml_value(raw):
+    raw = raw.strip()
+    if raw.startswith("["):
+        if not raw.endswith("]"):
+            raise ValueError(f"Unterminated TOML array: {raw!r}")
+        inner = raw[1:-1].strip()
+        if not inner:
+            return []
+        items = []
+        buf = []
+        depth = 0
+        in_str = False
+        escaped = False
+        for ch in inner:
+            if escaped:
+                buf.append(ch)
+                escaped = False
+                continue
+            if in_str:
+                buf.append(ch)
+                if ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+                buf.append(ch)
+            elif ch == "[":
+                depth += 1
+                buf.append(ch)
+            elif ch == "]":
+                depth -= 1
+                buf.append(ch)
+            elif ch == "," and depth == 0:
+                part = "".join(buf).strip()
+                if not part:
+                    raise ValueError(f"Empty element in TOML array: {raw!r}")
+                items.append(_parse_toml_value(part))
+                buf = []
+            else:
+                buf.append(ch)
+        tail = "".join(buf).strip()
+        if tail:
+            items.append(_parse_toml_value(tail))
+        return items
+    if raw.startswith('"'):
+        val = json.loads(raw)
+        if not isinstance(val, str):
+            raise ValueError(f"Invalid TOML string: {raw!r}")
+        return val
+    if raw == "true":
+        return True
+    if raw == "false":
+        return False
+    if re.fullmatch(r"[+-]?0x[0-9a-fA-F_]+", raw):
+        return int(raw.replace("_", ""), 16)
+    if re.fullmatch(r"[+-]?[0-9][0-9_]*", raw):
+        return int(raw.replace("_", ""), 10)
+    raise ValueError(f"Unsupported TOML value: {raw!r}")
+
+
+def _parse_toml_fallback(text):
+    """Minimal stdlib-only TOML parser for Python < 3.11 (supports game*.toml)."""
+    data = {}
+    current = data
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = _strip_toml_comment(lines[i]).strip()
+        i += 1
+        if not line:
+            continue
+        if line.startswith("[[") and line.endswith("]]"):
+            keys = [k.strip() for k in line[2:-2].split(".")]
+            if not all(re.fullmatch(r"[A-Za-z0-9_-]+", k) for k in keys):
+                raise ValueError(f"Invalid TOML table array header: {line!r}")
+            node = data
+            for k in keys[:-1]:
+                node = node.setdefault(k, {})
+            arr = node.setdefault(keys[-1], [])
+            if not isinstance(arr, list):
+                raise ValueError(f"TOML key {keys[-1]!r} is not an array of tables")
+            entry = {}
+            arr.append(entry)
+            current = entry
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            keys = [k.strip() for k in line[1:-1].split(".")]
+            if not all(re.fullmatch(r"[A-Za-z0-9_-]+", k) for k in keys):
+                raise ValueError(f"Invalid TOML table header: {line!r}")
+            node = data
+            for k in keys:
+                node = node.setdefault(k, {})
+                if not isinstance(node, dict):
+                    raise ValueError(f"TOML key {k!r} is not a table")
+            current = node
+            continue
+        if "=" not in line:
+            raise ValueError(f"Invalid TOML line: {line!r}")
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+            raise ValueError(f"Invalid TOML key: {key!r}")
+        if key in current:
+            raise ValueError(f"Duplicate TOML key: {key!r}")
+        if val.startswith("["):
+            balance = _toml_bracket_delta(val)
+            parts = [val]
+            while balance > 0:
+                if i >= len(lines):
+                    raise ValueError(f"Unterminated TOML array for key {key!r}")
+                nxt = _strip_toml_comment(lines[i]).strip()
+                i += 1
+                if nxt:
+                    parts.append(nxt)
+                    balance += _toml_bracket_delta(nxt)
+            val = " ".join(parts)
+        current[key] = _parse_toml_value(val)
+    return data
+
+
+def _load_toml(path):
+    if tomllib is not None:
+        with open(path, "rb") as fp:
+            return tomllib.load(fp)
+    with open(path, "r", encoding="utf-8") as fp:
+        return _parse_toml_fallback(fp.read())
+
+
 class TestRev1ConfigAndManifest(unittest.TestCase):
     def test_toml_files_valid_and_consistent(self):
-        with open(os.path.join(ROOT, "game.toml"), "rb") as fp:
-            prg0 = tomllib.load(fp)
-        with open(os.path.join(ROOT, "game_rev1.toml"), "rb") as fp:
-            rev1 = tomllib.load(fp)
+        prg0 = _load_toml(os.path.join(ROOT, "game.toml"))
+        rev1 = _load_toml(os.path.join(ROOT, "game_rev1.toml"))
 
         self.assertEqual(prg0["game"]["output_prefix"], "kirby")
         self.assertEqual(rev1["game"]["output_prefix"], "kirby")
