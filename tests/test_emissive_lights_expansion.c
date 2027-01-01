@@ -216,27 +216,122 @@ static void test_bug_e1_shotzo_vs_laser(void) {
     check(kirby_emissive_lights_active_sources() == 1, "E1: cls 0x53 Laser Beam with sub0=0x00 emits 1 source");
 }
 
-/* ---- Test 2: Bug E2 (Flying Warp Star cls 0x06 sub0=0x03) ---- */
+/* Sets metasprite table pointer ($62D8/$62EA) and 8K PRG bank ($62FC), matching VM opcode 0x1A. */
+static void set_slot_spr_tbl(int slot, uint8_t bank, uint16_t ptr) {
+    g_sram[(0x62FC - 0x6000) + slot] = bank;
+    g_sram[(0x62D8 - 0x6000) + slot] = (uint8_t)(ptr & 0xFFu);
+    g_sram[(0x62EA - 0x6000) + slot] = (uint8_t)((ptr >> 8) & 0xFFu);
+}
+
+/* ---- Test 2: Bug E2 (Flying Warp Star cls 0x06 sub0=0x03 lifecycle) ---- */
 static void test_bug_e2_flying_warp_star(void) {
-    /* Mounted flying Warp Star: Kirby slot 1 disabled, slot 10 = cls 0x06 sub0=0x03 */
+    /* Mounted flying Warp Star: Kirby slot 1 disabled, slot 10 = cls 0x06 sub0=0x03, b37:$841A */
     setup_base_room(0x002F, 0);
-    set_slot(10, 0x06, 0x03, 0x05, 128, 88);
+    set_slot(10, 0x06, 0x03, 0x42, 128, 88);
+    set_slot_spr_tbl(10, 0x37u, 0x841Au);
     fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
     kirby_emissive_lights_render(s_fb, 256, 240, 0);
     int fly_px = kirby_emissive_lights_rendered_pixels();
-    check(kirby_emissive_lights_active_sources() == 1, "E2: flying Warp Star sub0=0x03 emits 1 source");
-    check(fly_px > 1200, "E2: flying Warp Star illuminates wide golden radius");
+    check(kirby_emissive_lights_active_sources() == 1, "E2: mounted Warp Star (b37:$841A) emits 1 source");
+    check(fly_px > 1200, "E2: mounted Warp Star illuminates wide golden radius");
     uint32_t center = s_fb[88 * 256 + 128];
-    check(((center >> 16) & 0xFFu) > (center & 0xFFu), "E2: flying Warp Star tint is warm gold (R > B)");
+    check(((center >> 16) & 0xFFu) > (center & 0xFFu), "E2: mounted Warp Star tint is warm gold (R > B)");
 
-    /* Idle Warp Star sub0=0x00 frame=0x10 still works and has smaller radius than flight */
+    /* Idle Warp Star sub0=0x00 frame=0x10 still works and has smaller radius than mounted flight */
     setup_base_room(0x002F, 0);
     set_slot(10, 0x06, 0x00, 0x10, 128, 88);
     fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
     kirby_emissive_lights_render(s_fb, 256, 240, 0);
     int idle_px = kirby_emissive_lights_rendered_pixels();
     check(kirby_emissive_lights_active_sources() == 1, "E2: idle Warp Star sub0=0x00 emits 1 source");
-    check(fly_px > idle_px && idle_px > 500, "E2: flying Warp Star glows wider than idle Warp Star");
+    check(fly_px > idle_px && idle_px > 500, "E2: mounted Warp Star glows wider than idle Warp Star");
+
+    /* Empty Warp Star flying off alone (b1C:$9CCB and b1C:$94C2) uses idle-sized r=30 warm golden glow */
+    static const uint16_t empty_ptrs[2] = { 0x9CCBu, 0x94C2u };
+    for (int i = 0; i < 2; i++) {
+        setup_base_room(0x002F, 0);
+        set_slot(10, 0x06, 0x03, (i == 0) ? 0x11 : 0x0A, 128, 88);
+        set_slot_spr_tbl(10, 0x1Cu, empty_ptrs[i]);
+        fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+        kirby_emissive_lights_render(s_fb, 256, 240, 0);
+        int empty_px = kirby_emissive_lights_rendered_pixels();
+        uint32_t ec = s_fb[88 * 256 + 128];
+        check(kirby_emissive_lights_active_sources() == 1, "E2: empty flying Warp Star emits 1 source");
+        check(empty_px == idle_px && empty_px < fly_px, "E2: empty flying Warp Star matches r=30 idle glow");
+        check(((ec >> 16) & 0xFFu) > (ec & 0xFFu), "E2: empty flying Warp Star tint is warm gold (R > B)");
+    }
+
+    /* Post-crash Kirby tumbling (b1C:$8D9A) & landing (b1A:$8000): 0 sources for Normal or Cutter */
+    static const uint8_t non_emissive_ab[2] = { 0xFF, 0x02 /* Cutter, as in Slot 4 */ };
+    for (int i = 0; i < 2; i++) {
+        setup_base_room(0x012F, 0);
+        g_ram[0x05E3] = non_emissive_ab[i];
+        set_slot(14, 0x06, 0x03, 0x4C, 85, 104);
+        set_slot_spr_tbl(14, 0x1Cu, 0x8D9Au);
+        fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+        kirby_emissive_lights_render(s_fb, 256, 240, 0);
+        check(kirby_emissive_lights_active_sources() == 0, "E2: post-crash tumble (b1C:$8D9A) emits 0 for Normal/Cutter");
+        check(kirby_emissive_lights_rendered_pixels() == 0, "E2: post-crash tumble lights 0 pixels for Normal/Cutter");
+
+        setup_base_room(0x012F, 0);
+        g_ram[0x05E3] = non_emissive_ab[i];
+        set_slot(14, 0x06, 0x03, 0x24, 110, 150);
+        set_slot_spr_tbl(14, 0x1Au, 0x8000u);
+        fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+        kirby_emissive_lights_render(s_fb, 256, 240, 0);
+        check(kirby_emissive_lights_active_sources() == 0, "E2: post-crash landing (b1A:$8000) emits 0 for Normal/Cutter");
+    }
+
+    /* Post-crash tumble with emissive Copy Ability (Spark): forwards PASSIVE aura only (even if $05E1==0x0C) */
+    setup_base_room(0x012F, 0);
+    g_ram[0x05E3] = 0x01; /* Spark */
+    g_ram[0x05E1] = 0x0C; /* stale attack posture must NOT boost tumble aura */
+    set_slot(14, 0x06, 0x03, 0x4C, 128, 88);
+    set_slot_spr_tbl(14, 0x1Cu, 0x8D9Au);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int tumble_spark_px = kirby_emissive_lights_rendered_pixels();
+    uint32_t sc = s_fb[88 * 256 + 128];
+    check(kirby_emissive_lights_active_sources() == 1, "E2: post-crash tumble forwards Spark passive aura");
+    check(tumble_spark_px > 0 && tumble_spark_px < idle_px, "E2: forwarded Spark passive aura is smaller than Warp Star");
+    check((sc & 0xFFu) > ((sc >> 16) & 0xFFu), "E2: forwarded Spark passive aura tint is cyan (B > R)");
+
+    /* Compare against visible slot 1 with Spark passive ($05E1==0x00) -> exact pixel count match */
+    setup_base_room(0x012F, 0);
+    g_ram[0x05E3] = 0x01; /* Spark */
+    g_ram[0x05E1] = 0x00;
+    set_slot(1, 0x01, 0x1C, 0x00, 128, 88);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int passive_spark_px = kirby_emissive_lights_rendered_pixels();
+    check(tumble_spark_px == passive_spark_px, "E2: tumble Spark aura matches passive Spark (ignores stale $05E1==0x0C)");
+
+    /* Do NOT double-emit when slot 1 is already visible */
+    setup_base_room(0x012F, 0);
+    g_ram[0x05E3] = 0x01;
+    set_slot(1, 0x01, 0x1C, 0x00, 128, 88);
+    set_slot(14, 0x06, 0x03, 0x4C, 128, 88);
+    set_slot_spr_tbl(14, 0x1Cu, 0x8D9Au);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    check(kirby_emissive_lights_active_sources() == 1, "E2: tumble does not double-emit when slot 1 is visible");
+
+    /* Post-crash landing with Invincibility Candy ($05FB & 0x40) forwards Candy glow */
+    setup_base_room(0x012F, 0);
+    g_ram[0x05FB] = 0x40;
+    set_slot(14, 0x06, 0x03, 0x24, 128, 88);
+    set_slot_spr_tbl(14, 0x1Au, 0x8000u);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    check(kirby_emissive_lights_active_sources() == 1, "E2: post-crash landing forwards Invincibility Candy glow");
+    check(kirby_emissive_lights_rendered_pixels() > 700, "E2: forwarded Invincibility Candy lights terrain");
+
+    /* Unknown/zero metasprite table under sub0=0x03 must NOT emit */
+    setup_base_room(0x002F, 0);
+    set_slot(10, 0x06, 0x03, 0x05, 128, 88);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    check(kirby_emissive_lights_active_sources() == 0, "E2: sub0=0x03 with unknown/zero metasprite table emits 0");
 
     /* Post-flight landing state sub0=0x05 must NOT glow */
     setup_base_room(0x002F, 0);
@@ -565,7 +660,8 @@ static void test_priority_cap(void) {
         set_slot(s, 0x0F, 0x02, 0x00, (int16_t)(60 + (s - 9) * 16), 24);
     }
     /* Slot 17: Flying Warp Star (prio 210) at (232, 140) — submitted LAST, must evict low-prio light! */
-    set_slot(17, 0x06, 0x03, 0x04, 232, 140);
+    set_slot(17, 0x06, 0x03, 0x42, 232, 140);
+    set_slot_spr_tbl(17, 0x37u, 0x841Au);
 
     /* Total candidates = 1 (Kirby) + 7 (shots) + 8 (Waddle Doos) + 1 (Warp Star) + 4 (Goal Doors) = 21 */
     fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
@@ -636,7 +732,8 @@ static void test_43_and_169_bounds(void) {
     /* Left widescreen band INSIDE room (cam_x = 128 -> room_left_fb = 85 - 128 = -43) */
     g_ram[0xDD] = 128;
     g_ram[0xDE] = 0;
-    set_slot(10, 0x06, 0x03, 0x02, 60, 88); /* fb_x = 85 + 60 - 128 = 17 (in left WS band) */
+    set_slot(10, 0x06, 0x03, 0x42, 60, 88); /* fb_x = 85 + 60 - 128 = 17 (in left WS band) */
+    set_slot_spr_tbl(10, 0x37u, 0x841Au);
     g_sram[(0x6128 - 0x6000) + 11] = 0xFF;
     s_stub_oob_style = KIRBY_OOB_STYLE_OFF;
     fill_fb(s_fb, W, 240, COLOR_TERRAIN);

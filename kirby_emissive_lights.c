@@ -33,7 +33,7 @@
 #define ENT_CLASS_KIRBY_PROJ    0x03  /* sub0=0x03 Beam/UFO laser, 0x05 Fire, 0x0A Spit Star, 0x19 UFO charge (0x02 is Air Puff) */
 #define ENT_CLASS_GOAL_FX       0x04  /* sub0=0x04 frame=0x52/0x53: Goal Game launch stars */
 #define ENT_CLASS_ITEM          0x05  /* sub0=0x01 frame!=0x01: Ability Star (frame=0x01 is 1-UP); sub0=0x02 frame=0x03: Invincibility Candy */
-#define ENT_CLASS_WARP_STAR     0x06  /* sub0=0x00..0x02: idle Warp Star/Star Rod; sub0=0x03: mounted flying Warp Star; sub0=0x07: takeoff burst */
+#define ENT_CLASS_WARP_STAR     0x06  /* sub0=0x00..0x02: idle Warp Star/Star Rod; sub0=0x03: mounted/empty Warp Star or post-crash Kirby (disambiguated via $62FC/$62EA:$62D8); sub0=0x07: takeoff/crash burst */
 #define ENT_CLASS_MINI_FX       0x08  /* sub0=0x00/0x01: boss / mini-boss hit & defeat sparks */
 #define ENT_CLASS_CANNON        0x0B  /* Cannon / Fuse (active when timer $61EE+s > 0 or Kirby inside via draw_fn $DDAA) */
 #define ENT_CLASS_BOSS_FX       0x0D  /* sub0=0x0A/0x0B: cross-fire explosions (Bomber/Crash/Cannon); sub0=0x0C: boss defeat bursts */
@@ -384,12 +384,20 @@ static inline void candy_rainbow_rgb(uint64_t frame, uint8_t *r, uint8_t *g, uin
     *b = k_candy_rgb[ci][2];
 }
 
-static void collect_kirby_light(EmissiveLight *lights, int *count) {
-    if (!slot_is_visible(EMISSIVE_KIRBY_SLOT)) return;
+/* Metasprite table pointers (VM opcode 0x1A: SRAM $62FC 8K bank, $62EA:$62D8 ptr)
+ * used by cls=0x06 sub0=0x03 in ROM bank 0x23. */
+#define WARP_STAR_SPR_BANK_MOUNTED 0x37u
+#define WARP_STAR_SPR_PTR_MOUNTED  0x841Au /* Kirby riding the Warp Star */
+#define WARP_STAR_SPR_BANK_EMPTY   0x1Cu
+#define WARP_STAR_SPR_PTR_EMPTY1   0x9CCBu /* Warp Star morphing/flying off alone (frame 0x11) */
+#define WARP_STAR_SPR_PTR_EMPTY2   0x94C2u /* Empty Warp Star zipping away (frame 0x0A) */
+#define WARP_STAR_SPR_BANK_TUMBLE  0x1Cu
+#define WARP_STAR_SPR_PTR_TUMBLE   0x8D9Au /* Kirby tumbling alone after Warp Star crash */
+#define WARP_STAR_SPR_BANK_LAND    0x1Au
+#define WARP_STAR_SPR_PTR_LAND     0x8000u /* Kirby landing/posing alone after tumble */
 
-    int16_t kx = slot_world_x(EMISSIVE_KIRBY_SLOT);
-    int16_t ky = slot_world_y(EMISSIVE_KIRBY_SLOT);
-
+static void push_kirby_aura_at(EmissiveLight *lights, int *count,
+                               int16_t kx, int16_t ky, int allow_active_states) {
     /* Invincibility Candy ($05FB bit 6): NES-pastel rainbow lift on nearby surfaces. */
     if (g_ram[0x05FB] & 0x40) {
         uint8_t cr, cg, cb;
@@ -405,7 +413,7 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
      * - $A34A..$A429: Kirby on fire (burning hop loop)
      * - $A42A..$A458: Kirby electrocuted (electric shock)
      * Checked before Copy Ability because elemental hits strip Kirby's ability ($05E3=0xFF). */
-    if (g_ram[0x05F9] > 0) {
+    if (allow_active_states && g_ram[0x05F9] > 0) {
         uint8_t k_task = g_sram[(0x614C - 0x6000) + EMISSIVE_KIRBY_SLOT];
         if (k_task < 32u && g_sram[(0x63C0 - 0x6000) + k_task] == 0x14u) {
             uint16_t k_ip = (uint16_t)g_sram[(0x6380 - 0x6000) + k_task] |
@@ -431,7 +439,7 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
     int underwater = (g_ram[0x05F7] != 0);
     /* $05E1 == 0x0C is active Copy Ability attack (0x0A is Air Puff / Spit Star);
      * underwater ($05F7 != 0) B spits water using 0x0C rather than firing luminous abilities. */
-    int is_attack  = (g_ram[0x05E1] == 0x0C && !underwater);
+    int is_attack  = (allow_active_states && g_ram[0x05E1] == 0x0C && !underwater);
 
     /* NES-harmonic desaturated tints: brighten terrain naturally without neon cast.
      * Passive aura is subtle but perceptible even in daytime stages;
@@ -512,6 +520,13 @@ static void collect_kirby_light(EmissiveLight *lights, int *count) {
     if (inten > 255) inten = 255;
     push_light(lights, count, kx, ky, rad, r, g, b, (uint8_t)inten,
                is_attack ? 220 : 140);
+}
+
+static void collect_kirby_light(EmissiveLight *lights, int *count) {
+    if (!slot_is_visible(EMISSIVE_KIRBY_SLOT)) return;
+    push_kirby_aura_at(lights, count,
+                       slot_world_x(EMISSIVE_KIRBY_SLOT),
+                       slot_world_y(EMISSIVE_KIRBY_SLOT), 1);
 }
 
 static void collect_entity_lights(EmissiveLight *lights, int *count) {
@@ -630,10 +645,32 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                     break;
                 case ENT_CLASS_WARP_STAR:
                     if (sub0 == 0x03) {
-                        /* Mounted Warp Star in flight (func_A043_b17 $A084, slot 1 inactive) */
-                        int inten = 156 + pulse_tri16(g_frame_count, 14);
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 36,
-                                   0xFF, 0xF0, 0xB8, (uint8_t)inten, 210);
+                        /* Bank 0x23 keeps cls=0x06 sub0=0x03 alive across multiple visual phases,
+                         * switching the metasprite table via VM opcode 0x1A ($62FC bank, $62EA:$62D8 ptr). */
+                        uint8_t  spr_bank = g_sram[(0x62FC - 0x6000) + s];
+                        uint16_t spr_ptr  = (uint16_t)g_sram[(0x62D8 - 0x6000) + s] |
+                                            ((uint16_t)g_sram[(0x62EA - 0x6000) + s] << 8);
+                        if (spr_bank == WARP_STAR_SPR_BANK_MOUNTED &&
+                            spr_ptr  == WARP_STAR_SPR_PTR_MOUNTED) {
+                            /* Mounted Warp Star in flight (Kirby + Warp Star) */
+                            int inten = 156 + pulse_tri16(g_frame_count, 14);
+                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 36,
+                                       0xFF, 0xF0, 0xB8, (uint8_t)inten, 210);
+                        } else if (spr_bank == WARP_STAR_SPR_BANK_EMPTY &&
+                                   (spr_ptr == WARP_STAR_SPR_PTR_EMPTY1 ||
+                                    spr_ptr == WARP_STAR_SPR_PTR_EMPTY2)) {
+                            /* Empty Warp Star flying off on its own (matches idle Warp Star glow) */
+                            int inten = 136 + pulse_tri16(g_frame_count, 12);
+                            push_light(lights, count, slot_world_x(s), slot_world_y(s), 30,
+                                       0xFF, 0xF0, 0xB8, (uint8_t)inten, 195);
+                        } else if (((spr_bank == WARP_STAR_SPR_BANK_TUMBLE &&
+                                     spr_ptr  == WARP_STAR_SPR_PTR_TUMBLE) ||
+                                    (spr_bank == WARP_STAR_SPR_BANK_LAND &&
+                                     spr_ptr  == WARP_STAR_SPR_PTR_LAND)) &&
+                                   !slot_is_visible(EMISSIVE_KIRBY_SLOT)) {
+                            /* Post-crash Kirby tumbling/landing alone: forward passive aura / Candy */
+                            push_kirby_aura_at(lights, count, slot_world_x(s), slot_world_y(s), 0);
+                        }
                     } else if ((sub0 <= 0x02 && (frame == 0x10 || frame == 0x12)) ||
                                (sub0 == 0x02 && frame >= 0x20 && frame <= 0x2F) ||
                                sub0 == 0x07) {
