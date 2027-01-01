@@ -47,6 +47,7 @@ uint8_t kirby_jump_assist_hover_flap_mask(void);
 
 /* Hook called from interp_run_ex when g_game_interp_pc_hook_enabled != 0. */
 int  kirby_jump_assist_on_interp_pc(uint16_t *ipc_inout);
+int  kirby_jump_assist_needs_interp_hook(void);
 
 /* Telemetry helpers for automated verification. */
 void kirby_jump_assist_get_stats(uint32_t *jb_triggers,

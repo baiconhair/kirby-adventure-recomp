@@ -29,6 +29,7 @@
 #include "kirby_widescreen_renderer.h"
 #include "kirby_jump_assist.h"
 #include "kirby_ability_colors.h"
+#include "kirby_ability_retention.h"
 
 /* ---- Core runtime globals required by linked modules ---- */
 CPU6502State g_cpu;
@@ -231,6 +232,7 @@ static void clear_all_env_vars(void) {
         "NESRECOMP_EXPAND_HUD", "NESRECOMP_MARGIN_STYLE",
         "NESRECOMP_STEREO_SFX", "NESRECOMP_JUMP_BUFFER",
         "NESRECOMP_COYOTE_TIME", "NESRECOMP_HOVER_BUTTON",
+        "NESRECOMP_KEEP_ABILITY_ON_HIT",
         "NESRECOMP_CRT_ASPECT", "NESRECOMP_OVERSCAN_CROP",
         "NESRECOMP_PALETTE", "NESRECOMP_PILLARBOX_BORDER",
         "NESRECOMP_BORDER_INTENSITY", "NESRECOMP_WIDESCREEN",
@@ -268,6 +270,7 @@ static void reset_all(void) {
     s_cli_jump_buffer_set = 0;
     s_cli_coyote_time_set = 0;
     s_cli_hover_button_set = 0;
+    s_cli_keep_ability_set = 0;
 
     memset(s_prev_hotkey_down, 0, sizeof(s_prev_hotkey_down));
     memset(s_mock_keys, 0, sizeof(s_mock_keys));
@@ -297,6 +300,8 @@ static void reset_all(void) {
     kirby_widescreen_set_expand_hud(1);
     kirby_widescreen_set_oob_style(KIRBY_OOB_STYLE_FADE);
     kirby_ability_colors_set_mode(KIRBY_ABILITY_COLORS_OFF);
+    kirby_ability_retention_init();
+    kirby_ability_retention_set_mode(KIRBY_ABILITY_RETENTION_OFF);
     kirby_jump_assist_init();
 }
 
@@ -541,6 +546,22 @@ static void test_cli_flags_and_validation(void) {
     CHECK(game_handle_arg("--overclock", "0") == 1 && g_nes_config.no_slowdown == 0 && s_stub_overclock_pct == 0,
           "--overclock 0 disables");
 
+    CHECK(game_handle_arg("--keep-ability-on-hit=modern", NULL) == 1 &&
+          kirby_ability_retention_get_mode() == KIRBY_ABILITY_RETENTION_MODERN &&
+          g_nes_config.keep_ability_on_hit == KIRBY_ABILITY_RETENTION_MODERN,
+          "--keep-ability-on-hit=modern");
+    CHECK(game_handle_arg("--keep-ability-on-hit", "always") == 1 &&
+          kirby_ability_retention_get_mode() == KIRBY_ABILITY_RETENTION_ALWAYS &&
+          g_nes_config.keep_ability_on_hit == KIRBY_ABILITY_RETENTION_ALWAYS,
+          "--keep-ability-on-hit always");
+    CHECK(game_handle_arg("--keep-ability-on-hit", "invalid") == 1 &&
+          kirby_ability_retention_get_mode() == KIRBY_ABILITY_RETENTION_ALWAYS,
+          "--keep-ability-on-hit invalid preserves prior mode");
+    CHECK(game_handle_arg("--no-keep-ability-on-hit", NULL) == 1 &&
+          kirby_ability_retention_get_mode() == KIRBY_ABILITY_RETENTION_OFF &&
+          g_nes_config.keep_ability_on_hit == KIRBY_ABILITY_RETENTION_OFF,
+          "--no-keep-ability-on-hit");
+
     CHECK(game_handle_arg("--unknown-option", "123") == 0, "unknown flag returns 0");
 }
 
@@ -784,7 +805,7 @@ static void test_hotkeys_and_overlay_options(void) {
     /* Validate overlay options metadata table */
     int opt_count = 0;
     const NesOverlayOption *opts = game_get_overlay_options(&opt_count);
-    CHECK(opts != NULL && opt_count == 22, "game_get_overlay_options returns 22 options (incl. EnvEffects + 5 sub-options)");
+    CHECK(opts != NULL && opt_count == 23, "game_get_overlay_options returns 23 options (incl. KeepAbilityOnHit)");
     CHECK(game_get_max_players() == 1, "game_get_max_players == 1");
     CHECK(game_get_expected_crc32() == 0xD7794AFCu, "game_get_expected_crc32 matches USA PRG0");
     CHECK(game_arg_usage() != NULL && strstr(game_arg_usage(), "--widescreen") != NULL, "game_arg_usage non-empty");

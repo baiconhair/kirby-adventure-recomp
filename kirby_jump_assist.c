@@ -50,10 +50,17 @@ static int ci_eq(const char *a, const char *b) {
     return (*a == '\0' && *b == '\0');
 }
 
+int kirby_jump_assist_needs_interp_hook(void) {
+    return (s_jump_buffer_frames > 0 || s_coyote_time_frames > 0 ||
+            s_hover_button_mode != KIRBY_HOVER_BUTTON_UP) ? 1 : 0;
+}
+
+__attribute__((weak)) void kirby_sync_interp_pc_hook_gate(void) {
+    g_game_interp_pc_hook_enabled = kirby_jump_assist_needs_interp_hook();
+}
+
 static inline void update_interp_hook_gate(void) {
-    g_game_interp_pc_hook_enabled =
-        (s_jump_buffer_frames > 0 || s_coyote_time_frames > 0 ||
-         s_hover_button_mode != KIRBY_HOVER_BUTTON_UP) ? 1 : 0;
+    kirby_sync_interp_pc_hook_gate();
 }
 
 /* Authentic Kirby's Adventure Terrain Collision Table ($83D3 in 8KB PRG Bank 0x12).

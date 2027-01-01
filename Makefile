@@ -131,6 +131,7 @@ GAME_SRCS := \
     kirby_wide_actors.c \
     kirby_spatial_sfx.c \
     kirby_jump_assist.c \
+    kirby_ability_retention.c \
     $(GEN_DIR)/kirby_dispatch.c
 
 # Schedule the largest bank TUs first (Longest-Processing-Time-First) so parallel
@@ -184,7 +185,7 @@ else
     HEADLESS_LIBS := -lm -lpthread
 endif
 
-.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-ability-colors test-re-wide-ability-fixes test-pillarbox-border test-water-reflections test-animated-stars test-env-effects test-emissive-lights-expansion test-overlay-helpers test-rev1 test-launcher
+.PHONY: all clean headless pgo android apply-patches ensure-patches recompiler generate package-linux package-windows ci-link-check test-wide-actors test-ability-colors test-ability-retention test-re-wide-ability-fixes test-pillarbox-border test-water-reflections test-animated-stars test-env-effects test-emissive-lights-expansion test-overlay-helpers test-rev1 test-launcher
 
 all: ensure-patches $(TARGET)
 
@@ -412,6 +413,11 @@ test-ability-colors: kirby_ability_colors.c tests/test_ability_colors.c
 	@$(CC) -O2 -std=c11 -Wall -Wextra $(ROM_REV_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_ability_colors.c kirby_ability_colors.c -o build/test_ability_colors
 	@./build/test_ability_colors
 
+test-ability-retention: kirby_ability_retention.c tests/test_ability_retention.c
+	@mkdir -p build
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra $(ROM_REV_CFLAGS) -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_ability_retention.c kirby_ability_retention.c -o build/test_ability_retention
+	@./build/test_ability_retention
+
 test-re-wide-ability-fixes: kirby_widescreen_renderer.c kirby_column_oracle.c tests/test_re_wide_ability_fixes.c
 	@mkdir -p build
 	@$(CC) -O2 -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_re_wide_ability_fixes.c kirby_widescreen_renderer.c kirby_column_oracle.c -o build/test_re_wide_ability_fixes
@@ -454,9 +460,9 @@ test-overlay-helpers: nesrecomp/runner/src/overlay_menu.c nesrecomp/runner/src/c
 	@./build/test_overlay_helpers
 
 .PHONY: test-audit-kirby
-test-audit-kirby: tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_env_effects.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c
+test-audit-kirby: tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_ability_retention.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_env_effects.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c
 	@mkdir -p build
-	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -DNESRECOMP_HEADLESS=1 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_env_effects.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c -lm -o build/test_audit_kirby_regressions
+	@$(CC) -O2 -std=c11 -D_GNU_SOURCE -DNESRECOMP_HEADLESS=1 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_audit_kirby_regressions.c extras.c kirby_ability_colors.c kirby_ability_retention.c kirby_animated_stars.c kirby_column_oracle.c kirby_emissive_lights.c kirby_env_effects.c kirby_jump_assist.c kirby_reflections.c kirby_spatial_sfx.c kirby_sprite_interpolator.c kirby_wide_actors.c kirby_widescreen_renderer.c -lm -o build/test_audit_kirby_regressions
 	@./build/test_audit_kirby_regressions
 
 .PHONY: test-audit-runner
@@ -502,9 +508,9 @@ test-jump-assist: kirby_jump_assist.c tests/test_jump_assist.c
 	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_jump_assist.c kirby_jump_assist.c -o build/test_jump_assist
 	@./build/test_jump_assist
 
-test-cli-config: extras.c nesrecomp/runner/src/config.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c kirby_widescreen_renderer.c kirby_jump_assist.c kirby_ability_colors.c kirby_env_effects.c tests/test_cli_config.c
+test-cli-config: extras.c nesrecomp/runner/src/config.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c kirby_widescreen_renderer.c kirby_jump_assist.c kirby_ability_colors.c kirby_ability_retention.c kirby_env_effects.c tests/test_cli_config.c
 	@mkdir -p build
-	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_cli_config.c nesrecomp/runner/src/config.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c kirby_widescreen_renderer.c kirby_jump_assist.c kirby_ability_colors.c kirby_env_effects.c -lm -o build/test_cli_config
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_cli_config.c nesrecomp/runner/src/config.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c kirby_widescreen_renderer.c kirby_jump_assist.c kirby_ability_colors.c kirby_ability_retention.c kirby_env_effects.c -lm -o build/test_cli_config
 	@./build/test_cli_config
 
 .PHONY: test-runner-config-keybinds test-runner-savestate-video test-input-script
@@ -529,7 +535,7 @@ test-input-script: nesrecomp/runner/src/input_script.c tests/test_input_script.c
 test-manifest: tests/test_manifest_consistency.py recomplauncher.json keybinds.ini extras.c README.md patches/patch_generated.py
 	@"$(PYTHON)" tests/test_manifest_consistency.py
 
-test-unit: test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-hover-button test-ability-colors test-re-wide-ability-fixes test-env-effects test-emissive-lights test-emissive-lights-expansion test-sprite-interpolator test-spatial-sfx test-column-oracle test-widescreen-renderer test-jump-assist test-cli-config test-audit-kirby test-audit-runner test-runner-config-keybinds test-runner-savestate-video test-input-script test-rev1 test-launcher test-manifest
+test-unit: test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-hover-button test-ability-colors test-ability-retention test-re-wide-ability-fixes test-env-effects test-emissive-lights test-emissive-lights-expansion test-sprite-interpolator test-spatial-sfx test-column-oracle test-widescreen-renderer test-jump-assist test-cli-config test-audit-kirby test-audit-runner test-runner-config-keybinds test-runner-savestate-video test-input-script test-rev1 test-launcher test-manifest
 
 test-san test-sanitizers:
 	@ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" $(MAKE) test-unit TEST_OPT_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"

@@ -16,6 +16,7 @@
 #include "keybinds.h"
 #include "kirby_spatial_sfx.h"
 #include "kirby_jump_assist.h"
+#include "kirby_ability_retention.h"
 #include "kirby_room_state.h"
 #include <SDL.h>
 #include <stdio.h>
@@ -206,6 +207,12 @@ static void determinism_check_frame(uint64_t frame_count) {
         frame_state_crc = crc32_compute((const uint8_t *)pair, sizeof(pair));
     }
 
+    size_t ar_len = kirby_ability_retention_get_state_blob(s_det_sub_buf, sizeof(s_det_sub_buf));
+    if (ar_len > 0) {
+        uint32_t pair[2] = { frame_state_crc, crc32_compute(s_det_sub_buf, ar_len) };
+        frame_state_crc = crc32_compute((const uint8_t *)pair, sizeof(pair));
+    }
+
     s_last_sim_crc = frame_state_crc;
     uint32_t acc_pair[2] = { s_sim_state_crc, frame_state_crc };
     s_sim_state_crc = crc32_compute((const uint8_t *)acc_pair, sizeof(acc_pair));
@@ -259,7 +266,8 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                                      int *underwater_translucency_out, int *emissive_lights_out,
                                      int *env_effects_out,
                                      int *ability_colors_out, int *animated_stars_out,
-                                     int *jump_buffer_out, int *coyote_time_out, int *hover_button_out) {
+                                     int *jump_buffer_out, int *coyote_time_out, int *hover_button_out,
+                                     int *keep_ability_out) {
     const char *path = config_path();
     FILE *f = path ? fopen(path, "r") : NULL;
     if (!f && !getenv("RECOMPLAUNCHER_DATA")) f = fopen("config.ini", "r");
@@ -322,6 +330,11 @@ static void read_config_enhancements(int *smooth_out, int *wide_actors_out, int 
                     *coyote_time_out = parse_frames_str(v, 6);
                 } else if ((strcasecmp(k, "HoverButton") == 0 || strcasecmp(k, "hover_button") == 0) && hover_button_out) {
                     *hover_button_out = kirby_jump_assist_parse_hover_button_mode(v, *hover_button_out);
+                } else if ((strcasecmp(k, "KeepAbilityOnHit") == 0 || strcasecmp(k, "keep_ability_on_hit") == 0) && keep_ability_out) {
+                    int parsed = 0;
+                    if (kirby_ability_retention_parse_mode(v, &parsed)) {
+                        *keep_ability_out = parsed;
+                    }
                 }
             }
         }
@@ -356,6 +369,7 @@ static int s_cli_stereo_sfx_width_set = 0;
 static int s_cli_jump_buffer_set = 0;
 static int s_cli_coyote_time_set = 0;
 static int s_cli_hover_button_set = 0;
+static int s_cli_keep_ability_set = 0;
 
 static void on_kirby_session_reset(void *user) {
     (void)user;
@@ -366,6 +380,7 @@ static void on_kirby_session_reset(void *user) {
     kirby_reflections_init();
     kirby_emissive_lights_init();
     kirby_animated_stars_init();
+    kirby_ability_retention_reset_state();
 }
 
 void game_on_init(void) {
@@ -379,6 +394,7 @@ void game_on_init(void) {
     kirby_wide_actors_init();
     kirby_spatial_sfx_reset();
     kirby_jump_assist_init();
+    kirby_ability_retention_init();
     runtime_set_session_reset_hook(on_kirby_session_reset, NULL);
 
     int cfg_smooth = g_nes_config.smooth_sprites;
@@ -395,12 +411,14 @@ void game_on_init(void) {
     int cfg_jump_buffer = g_nes_config.jump_buffer_frames;
     int cfg_coyote_time = g_nes_config.coyote_time_frames;
     int cfg_hover_button = g_nes_config.hover_button_mode;
+    int cfg_keep_ability = g_nes_config.keep_ability_on_hit;
     read_config_enhancements(&cfg_smooth, &cfg_wide_actors, &cfg_clean_scrolling,
                              &cfg_expand_hud, &cfg_margin_style, &cfg_reflections,
                              &cfg_underwater_translucency, &cfg_emissive_lights,
                              &cfg_env_effects,
                              &cfg_ability_colors, &cfg_animated_stars,
-                             &cfg_jump_buffer, &cfg_coyote_time, &cfg_hover_button);
+                             &cfg_jump_buffer, &cfg_coyote_time, &cfg_hover_button,
+                             &cfg_keep_ability);
 
     if (!s_cli_reflections_set) {
         const char *refl_env = getenv("NESRECOMP_WATER_REFLECTIONS");
@@ -557,6 +575,19 @@ void game_on_init(void) {
             : cfg_hover_button;
         kirby_jump_assist_set_hover_button_mode(hb);
         g_nes_config.hover_button_mode = kirby_jump_assist_get_hover_button_mode();
+    }
+
+    if (!s_cli_keep_ability_set) {
+        const char *ka_env = getenv("NESRECOMP_KEEP_ABILITY_ON_HIT");
+        int ka = cfg_keep_ability;
+        if (ka_env && *ka_env) {
+            int parsed = 0;
+            if (kirby_ability_retention_parse_mode(ka_env, &parsed)) {
+                ka = parsed;
+            }
+        }
+        kirby_ability_retention_set_mode(ka);
+        g_nes_config.keep_ability_on_hit = kirby_ability_retention_get_mode();
     }
 
     if (!s_cli_crt_aspect_set) {
@@ -857,6 +888,7 @@ extern void runner_screenshot(const char *path);
 static int s_widescreen_shots = 0;
 
 void game_post_nmi(uint64_t frame_count) {
+    kirby_ability_retention_on_frame();
     kirby_sprite_interpolator_update(frame_count);
     kirby_wide_actors_update(frame_count);
     determinism_check_frame(frame_count);
@@ -1345,6 +1377,33 @@ int game_handle_arg(const char *key, const char *val) {
         s_cli_hover_button_set = 1;
         return 1;
     }
+    if (strncmp(key, "--keep-ability-on-hit=", 22) == 0) {
+        int mode = KIRBY_ABILITY_RETENTION_OFF;
+        if (kirby_ability_retention_parse_mode(key + 22, &mode)) {
+            kirby_ability_retention_set_mode(mode);
+            g_nes_config.keep_ability_on_hit = kirby_ability_retention_get_mode();
+            s_cli_keep_ability_set = 1;
+        }
+        return 1;
+    }
+    if (strcmp(key, "--keep-ability-on-hit") == 0) {
+        int mode = KIRBY_ABILITY_RETENTION_MODERN;
+        if (val) {
+            if (!kirby_ability_retention_parse_mode(val, &mode)) {
+                return 1;
+            }
+        }
+        kirby_ability_retention_set_mode(mode);
+        g_nes_config.keep_ability_on_hit = kirby_ability_retention_get_mode();
+        s_cli_keep_ability_set = 1;
+        return 1;
+    }
+    if (strcmp(key, "--no-keep-ability-on-hit") == 0) {
+        kirby_ability_retention_set_mode(KIRBY_ABILITY_RETENTION_OFF);
+        g_nes_config.keep_ability_on_hit = KIRBY_ABILITY_RETENTION_OFF;
+        s_cli_keep_ability_set = 1;
+        return 1;
+    }
     return 0;
 }
 
@@ -1384,6 +1443,8 @@ const char *game_arg_usage(void) {
            "  --no-coyote-time          Disable coyote time\n"
            "  --hover-button <mode>     Hover/fly button: up (stock NES), both (A in mid-air + Up), jump (A only)\n"
            "  --no-hover-button         Reset hover/fly button to stock NES (up)\n"
+           "  --keep-ability-on-hit <m> Keep copy ability on damage: off (stock NES), modern (chance), always (never lose)\n"
+           "  --no-keep-ability-on-hit  Reset keep ability on hit to stock NES (off)\n"
            "  --widescreen-shots        Capture milestone widescreen screenshots\n"
            "  --overclock <pct>         Set CPU overclock percentage (0 disables, default 100)\n"
            "  --lag-report <path>       Output JSON lag-frame report to path or '-' for stdout\n"
@@ -1432,7 +1493,14 @@ void game_fill_frame_record(void *record) {
     (void)record;
 }
 
+void kirby_sync_interp_pc_hook_gate(void) {
+    g_game_interp_pc_hook_enabled =
+        (kirby_jump_assist_needs_interp_hook() ||
+         kirby_ability_retention_needs_interp_hook()) ? 1 : 0;
+}
+
 int game_on_interp_pc(uint16_t *ipc_inout) {
+    if (kirby_ability_retention_on_interp_pc(ipc_inout)) return 1;
     return kirby_jump_assist_on_interp_pc(ipc_inout);
 }
 
@@ -1446,7 +1514,8 @@ int game_handle_debug_cmd(const char *cmd, int id, const char *json) {
 #if !defined(__ANDROID__) && (!defined(NESRECOMP_HEADLESS) || !NESRECOMP_HEADLESS)
 static const char *const s_kirby_ability_choices[] = { "Off", "NES", "RGB" };
 static const char *const s_kirby_margin_choices[]  = { "Off", "Fade", "Border", "Mist", "Raw" };
-static const char *const s_kirby_hover_choices[]   = { "Up", "Both", "Jump" };
+static const char *const s_kirby_hover_choices[]        = { "Up", "Both", "Jump" };
+static const char *const s_kirby_keep_ability_choices[] = { "Off", "Modern", "Always" };
 
 static void overlay_apply_no_slowdown(int enabled) {
     int pct = g_nes_config.overclock_pct > 0 ? g_nes_config.overclock_pct : 100;
@@ -1572,6 +1641,10 @@ static const NesOverlayOption s_kirby_overlay_options[] = {
       "Controls used to puff up and hover (Up / Both / Jump).",
       NES_OPT_ENUM, offsetof(NesConfig, hover_button_mode), 0, 2, 1, s_kirby_hover_choices, NULL, NULL,
       NES_OPT_FLAG_NONE, kirby_jump_assist_set_hover_button_mode, NULL, NULL },
+    { "keep_ability_on_hit", NES_OVERLAY_TAB_GAME, "Keep Ability on Hit",
+      "Prevent always losing copy abilities on damage (Off / Modern chance / Always).",
+      NES_OPT_ENUM, offsetof(NesConfig, keep_ability_on_hit), 0, 2, 1, s_kirby_keep_ability_choices, NULL, NULL,
+      NES_OPT_FLAG_NONE, kirby_ability_retention_set_mode, NULL, NULL },
 };
 
 const struct NesOverlayOption *game_get_overlay_options(int *out_count) {
