@@ -507,7 +507,7 @@ test-cli-config: extras.c nesrecomp/runner/src/config.c nesrecomp/runner/src/nes
 	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_cli_config.c nesrecomp/runner/src/config.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/pillarbox_border.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c kirby_widescreen_renderer.c kirby_jump_assist.c kirby_ability_colors.c kirby_env_effects.c -lm -o build/test_cli_config
 	@./build/test_cli_config
 
-.PHONY: test-runner-config-keybinds test-runner-savestate-video
+.PHONY: test-runner-config-keybinds test-runner-savestate-video test-input-script
 
 test-runner-config-keybinds: nesrecomp/runner/src/config.c nesrecomp/runner/src/keybinds.c nesrecomp/runner/src/pillarbox_border.c tests/test_runner_config_keybinds.c
 	@mkdir -p build
@@ -519,12 +519,17 @@ test-runner-savestate-video: nesrecomp/runner/src/savestate.c nesrecomp/runner/s
 	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src tests/test_runner_savestate_video.c nesrecomp/runner/src/savestate.c nesrecomp/runner/src/mod_savestate.c nesrecomp/runner/src/save_ram.c nesrecomp/runner/src/nes_video.c nesrecomp/runner/src/color_lut.c nesrecomp/runner/src/crc32.c -lm -o build/test_runner_savestate_video
 	@./build/test_runner_savestate_video
 
+test-input-script: nesrecomp/runner/src/input_script.c tests/test_input_script.c
+	@mkdir -p build
+	@$(CC) $(TEST_OPT_FLAGS) -std=c11 -D_GNU_SOURCE -Wall -Wextra -I. -Inesrecomp/runner/include -Inesrecomp/runner/src -Inesrecomp/runner/external/SDL2/include tests/test_input_script.c nesrecomp/runner/src/input_script.c -o build/test_input_script
+	@./build/test_input_script
+
 .PHONY: test-manifest test-san
 
 test-manifest: tests/test_manifest_consistency.py recomplauncher.json keybinds.ini extras.c README.md patches/patch_generated.py
 	@"$(PYTHON)" tests/test_manifest_consistency.py
 
-test-unit: test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-hover-button test-ability-colors test-re-wide-ability-fixes test-env-effects test-emissive-lights test-emissive-lights-expansion test-sprite-interpolator test-spatial-sfx test-column-oracle test-widescreen-renderer test-jump-assist test-cli-config test-audit-kirby test-audit-runner test-runner-config-keybinds test-runner-savestate-video test-rev1 test-launcher test-manifest
+test-unit: test-wide-actors test-pillarbox-border test-water-reflections test-animated-stars test-overlay-helpers test-hover-button test-ability-colors test-re-wide-ability-fixes test-env-effects test-emissive-lights test-emissive-lights-expansion test-sprite-interpolator test-spatial-sfx test-column-oracle test-widescreen-renderer test-jump-assist test-cli-config test-audit-kirby test-audit-runner test-runner-config-keybinds test-runner-savestate-video test-input-script test-rev1 test-launcher test-manifest
 
 test-san test-sanitizers:
 	@ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" $(MAKE) test-unit TEST_OPT_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"

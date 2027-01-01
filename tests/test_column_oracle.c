@@ -31,6 +31,7 @@ static int g_tests_run = 0;
 
 typedef struct {
     unsigned long long frames;
+    unsigned long long skipped_lag_frames;
     unsigned long long tiles;
     unsigned long long matched_tiles;
     unsigned long long mismatched_tiles;
@@ -81,6 +82,9 @@ static OracleStats capture_oracle_summary(void) {
     const char *p;
     if ((p = strstr(buf, "Tested Frames:")) != NULL) {
         sscanf(p, "Tested Frames: %llu", &st.frames);
+    }
+    if ((p = strstr(buf, "Skipped Lag Frames:")) != NULL) {
+        sscanf(p, "Skipped Lag Frames: %llu", &st.skipped_lag_frames);
     }
     if ((p = strstr(buf, "Tested Tiles:")) != NULL) {
         sscanf(p, "Tested Tiles: %llu", &st.tiles);
@@ -345,13 +349,14 @@ static void test_oracle_check_frame_scroll_wrap_fine_x_and_mismatches(void) {
            "fine_x incoming col + base_wt_col fallback + 0xFA wildcard all match cleanly");
 
     /* 4. Frame 4: Vertical scroll crossing BOTH screen_row 0->1 (tr 23->24) AND phys_nt 0->1 (tr 29->30)
-     * plus bg_mode = 1 reading $EB/$EC instead of $DD/$DE! */
-    g_ram[0x051E] = 0x01; /* bg_mode = 1 -> uses $EB/$EC */
+     * plus bg_mode = 1 reading $EB/$EC for X and $EA for nametable Y ($C3F1)! */
+    g_ram[0x051E] = 0x01; /* bg_mode = 1 -> uses $EB/$EC and $EA */
     g_ram[0xDD] = 0;      /* decoy in $DD/$DE */
     g_ram[0xEB] = 64;     /* actual world_x = 64 */
     g_ram[0xEC] = 0;
     g_ram[0xE0] = 160;    /* world_y = 160 -> base_tr = 20, tr = 20..41 (crosses 24 and 30!) */
     g_ram[0xE1] = 0;
+    g_ram[0xEA] = 160;    /* synced hardware scroll Y for bg_mode = 1 */
     populate_nametable_for_scroll(64, 160, 22);
     kirby_column_oracle_check_frame(4);
 
@@ -388,11 +393,96 @@ static void test_oracle_check_frame_scroll_wrap_fine_x_and_mismatches(void) {
     EXPECT((st6.tested_attrs - st6.matched_attrs) == 4, "4 intentional palette mismatches counted");
 }
 
+static void test_oracle_vertical_ea_col1_and_lag_skip(void) {
+    g_tests_run++;
+
+    /* 1. Reset state via inactive frame, then enter a 1x3 vertical room (bg_mode=1,
+     * world_y=392 -> sr=2, ltr=1..22). Populate NT0 rows 1..22 (NOT tr%30 = NT1 row 19)
+     * and set stale bit 1 in $35 (0xAA) to verify $C3F1 base NT 0 behavior. */
+    setup_multi_screen_room(1, 3);
+    g_ram[0x055F] = 0xFF;
+    kirby_column_oracle_check_frame(10);
+
+    g_ram[0x055E] = 0x30;
+    g_ram[0x055F] = 0x00;
+    g_ram[0x051E] = 0x01;
+    g_ram[0x35]   = 0xAA; /* stale bit 1 must be ignored in bg_mode 1..6 */
+    g_ram[0xE0]   = (uint8_t)(392 & 0xFF);
+    g_ram[0xE1]   = (uint8_t)(392 >> 8);
+    g_ram[0xEA]   = 0;    /* cold room-entry frame: lagged $EA */
+    g_render_irq_fired = 1;
+    g_render_irq_scanline = 175; /* max_r = 22 */
+
+    /* Populate NT0 rows 1..22 with screen_row=2, local_tr=1..22 */
+    memset(g_ppu_nt, 0, sizeof(g_ppu_nt));
+    uint8_t col_t[24], col_p[24];
+    for (int col = 0; col < 32; col++) {
+        EXPECT(kirby_decode_world_column_row(col, 2, col_t, col_p) == 1, "decode vertical sr=2 col");
+        for (int r = 0; r < 22; r++) {
+            int nr = 1 + r;
+            g_ppu_nt[nr * 32 + col] = col_t[1 + r];
+            int shift = (((nr >> 1) & 1) * 2 + ((col >> 1) & 1)) * 2;
+            uint8_t *attr = &g_ppu_nt[0x3C0 + (nr >> 2) * 8 + (col >> 2)];
+            *attr = (uint8_t)((*attr & ~(0x03u << shift)) | ((col_p[1 + r] & 0x03u) << shift));
+        }
+    }
+
+    OracleStats before = capture_oracle_summary();
+    /* Frame 11 (cold entry): skipped as lag */
+    kirby_column_oracle_check_frame(11);
+    /* Frame 12 ($EA jumps 0 -> 8 while world_y stays 392): skipped as transition lag */
+    g_ram[0xEA] = 8;
+    kirby_column_oracle_check_frame(12);
+    /* Frame 13 (synced $EA=8, world_y=392, stale $35=0xAA): must match 100% in NT0 */
+    kirby_column_oracle_check_frame(13);
+    /* Frame 14 (vertical step lag: world_y=393, $EA still 8): skipped */
+    g_ram[0xE0] = (uint8_t)(393 & 0xFF);
+    kirby_column_oracle_check_frame(14);
+
+    OracleStats after = capture_oracle_summary();
+    EXPECT(after.frames == before.frames + 1, "only synced vertical frame 13 counted");
+    EXPECT(after.skipped_lag_frames == before.skipped_lag_frames + 3, "3 lag frames skipped and reported");
+    EXPECT(after.mismatched_tiles == before.mismatched_tiles, "vertical $EA NT0 match has 0 tile mismatches");
+    EXPECT((after.tested_attrs - after.matched_attrs) == (before.tested_attrs - before.matched_attrs),
+           "vertical $EA NT0 match has 0 palette mismatches");
+
+    /* 2. fine_x > 0 in horizontal 2-screen room: col=1 accepts palette of wt=32 (2x2 attr block)
+     *    but MUST still flag a wrong tile on col=1. */
+    setup_multi_screen_room(2, 1);
+    g_ram[0x055F] = 0xFF;
+    kirby_column_oracle_check_frame(20);
+    g_ram[0x055F] = 0x00;
+    g_ram[0x051E] = 0x00;
+    g_ram[0xDD] = 2; /* fine_x = 2, base_wt_col = 0 */
+    populate_nametable_for_scroll(2, 0, 22);
+    /* Force incoming wt=32 palette onto the shared (col=0..1, row=0..1) attr nibble */
+    uint8_t t32[24], p32[24];
+    kirby_decode_world_column_row(32, 0, t32, p32);
+    {
+        uint8_t *attr = &g_ppu_nt[0x3C0];
+        *attr = (uint8_t)((*attr & ~0x03u) | (p32[0] & 0x03u));
+    }
+    OracleStats c1_before = capture_oracle_summary();
+    kirby_column_oracle_check_frame(21);
+    OracleStats c1_pal = capture_oracle_summary();
+    EXPECT(c1_pal.mismatched_tiles == c1_before.mismatched_tiles, "col=1 clean tile passes with incoming wt=32 attr");
+    EXPECT((c1_pal.tested_attrs - c1_pal.matched_attrs) == (c1_before.tested_attrs - c1_before.matched_attrs),
+           "col=1 accepts shared 2x2 palette nibble from incoming wt=32");
+
+    /* Corrupt col=1 row=0 tile -> MUST be flagged as tile mismatch (no tile grace on col=1) */
+    uint8_t orig = g_ppu_nt[1];
+    g_ppu_nt[1] = (orig == 0x44) ? 0x45 : 0x44;
+    kirby_column_oracle_check_frame(22);
+    OracleStats c1_tile = capture_oracle_summary();
+    EXPECT(c1_tile.mismatched_tiles == c1_pal.mismatched_tiles + 1, "col=1 tile mismatch is still rejected");
+}
+
 int main(void) {
     test_decode_invalid_and_uninitialized_states();
     test_decode_quadrants_palettes_and_null_outputs();
     test_oracle_check_frame_inactive_and_negative_scroll();
     test_oracle_check_frame_scroll_wrap_fine_x_and_mismatches();
+    test_oracle_vertical_ea_col1_and_lag_skip();
 
     if (g_failures != 0) {
         fprintf(stderr, "test_column_oracle: %d failure(s) across %d test groups\n",

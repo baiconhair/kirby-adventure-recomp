@@ -276,10 +276,49 @@ static void test_rotating_tower_total_v_screens_guard(void) {
     printf("PASS: test_rotating_tower_total_v_screens_guard\n");
 }
 
+/* Bug W4: In bg_mode 1..6 vertical rooms (e.g. world_y=392, $EA=8), CleanScrolling
+ * check_fa must index nametable rows from $EA with base NT 0 ($C3F1), not tr % 30. */
+static void test_vertical_room_check_fa_uses_ea(void) {
+    static uint32_t fb[426 * 240];
+    const int out_w = 426;
+    const int out_h = 240;
+    const int native_x0 = 85;
+    const uint32_t blue  = g_nes_palette[0x21]; /* SRAM tile 0x10 */
+    const uint32_t red   = g_nes_palette[0x26]; /* NT tile 0xFA */
+    const uint32_t green = g_nes_palette[0x2A]; /* NT tile 0xFE */
+
+    setup_stage(1, 3);
+    kirby_clean_scrolling_set_enabled(1);
+    g_ram[0x051E] = 0x01; /* bg_mode = 1 -> $C3F1 uses $EA and base NT 0 */
+    g_ram[0xEB]   = 0;
+    g_ram[0xEC]   = 0;
+    g_ram[0xE0]   = (uint8_t)(392 & 0xFF); /* sr=2, ltr=1..22; raw_base_tr=49 */
+    g_ram[0xE1]   = (uint8_t)(392 >> 8);
+    g_ram[0xEA]   = 8; /* hardware NT row 1 for sy=0..7 */
+    g_ram[0x35]   = 0xAA; /* stale bit 1 must be ignored */
+
+    /* Fill both NTs with 0x10, put real door tile 0xFA at NT0 row=1 col=1,
+     * and put decoy 0xFE at old buggy location NT1 row=(49%30=19) col=1. */
+    memset(g_ppu_nt, 0x10, sizeof(g_ppu_nt));
+    g_ppu_nt[0 * 0x400 + 1 * 32 + 1]  = 0xFA;
+    g_ppu_nt[1 * 0x400 + 19 * 32 + 1] = 0xFE;
+
+    memset(fb, 0, sizeof(fb));
+    assert(kirby_widescreen_render(fb, out_w, out_h, native_x0, NULL, NULL) == 1);
+    /* Left seam tile_x=1 (sx=8..15), sy=2 -> MUST show red 0xFA from NT0 row 1,
+     * not green 0xFE from NT1 row 19 and not blue 0x10. */
+    assert(fb[2 * out_w + native_x0 + 10] == red);
+    assert(fb[2 * out_w + native_x0 + 10] != green);
+    assert(fb[2 * out_w + native_x0 + 10] != blue);
+
+    printf("PASS: test_vertical_room_check_fa_uses_ea\n");
+}
+
 int main(void) {
     test_play_mask_vs_post_irq_ppumask();
     test_hub_door_0xfa_and_0xfe_preservation();
     test_rotating_tower_total_v_screens_guard();
+    test_vertical_room_check_fa_uses_ea();
     printf("All RE Widescreen & Column Oracle tests PASSED.\n");
     return 0;
 }

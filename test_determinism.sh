@@ -18,9 +18,12 @@ WA_MIN_WIDE_SPAWNS=5
 WA_MIN_ROOM_RESETS=2
 
 RUN_FULL=0
+RUN_WORLD1=0
 UPDATE_BASELINES=0
 BIN_PATH="./kirby_recomp"
 ROM_PATH="${KIRBY_ROM:-}"
+FALLBACK_ALLOWLIST="tests/interp_allowlist_prg0.txt"
+WORLD1_INPUT="tests/inputs/world1.inp"
 
 usage() {
     cat <<'EOF'
@@ -28,7 +31,11 @@ Usage: ./test_determinism.sh [options]
 
 Options:
   --full               Run extended matrix (FORCE_RENDER=1, 21:9, HUD/margin styles,
-                       JumpBuffer+CoyoteTime, FastAPU) in addition to the default suite.
+                       JumpBuffer+CoyoteTime, FastAPU, plus World 1 replay if
+                       tests/inputs/world1.inp exists) in addition to the default suite.
+  --world1             Run the World 1 replay checks (4:3, 16:9, column oracle,
+                       strict script assertions, and fallback audit) using
+                       tests/inputs/world1.inp from a clean empty save.
   --update-baselines   Regenerate tests/determinism_baselines.env after verifying all
                        structural invariants (requires --full).
   --rom <path>         Explicit path to Kirby's Adventure (USA).nes.
@@ -41,6 +48,10 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --full)
             RUN_FULL=1
+            shift
+            ;;
+        --world1)
+            RUN_WORLD1=1
             shift
             ;;
         --update-baselines)
@@ -129,6 +140,9 @@ declare -A CASE_F5600
 declare -A CASE_FINAL_CRC
 declare -A CASE_CUM_CRC
 declare -A CASE_LOG
+declare -A CASE_FRAMES_RUN
+declare -A CASE_FALLBACK_LOG
+WORLD1_RAN=0
 
 fail_case() {
     local id="$1"
@@ -169,16 +183,24 @@ assert_ge_float() {
     fi
 }
 
-# run_case <id> <extra_env_or_empty> <expect_determinism:0|1> <cli_args...>
-run_case() {
+# run_case_ex <id> <extra_env_or_empty> <expect_determinism:0|1> <input> <srm_or_empty> <max_frames> <exact_frames:0|1> <fallback_log:0|1> <strict_script:0|1> <cli_args...>
+run_case_ex() {
     local id="$1"
     local extra_env="$2"
     local expect_det="$3"
-    shift 3
+    local input_file="$4"
+    local srm_file="$5"
+    local max_frames="$6"
+    local exact_frames="$7"
+    local use_fallback_log="$8"
+    local strict_script="$9"
+    shift 9
 
     local run_dir="$SUITE_TMP/$id"
     mkdir -p "$run_dir/saves"
-    cp "$SRAM_FIXTURE" "$run_dir/saves/kirbys_adventure_usa.srm"
+    if [ -n "$srm_file" ]; then
+        cp "$srm_file" "$run_dir/saves/kirbys_adventure_usa.srm"
+    fi
     printf '%s\n' "$ROM_PATH" > "$run_dir/rom.cfg"
 
     local log_file="$run_dir/output.log"
@@ -194,17 +216,29 @@ run_case() {
     if [ -n "${LD_LIBRARY_PATH:-}" ]; then
         env_cmd+=("LD_LIBRARY_PATH=$LD_LIBRARY_PATH")
     fi
+    if [ "$use_fallback_log" -eq 1 ]; then
+        CASE_FALLBACK_LOG[$id]="$run_dir/fallback.jsonl"
+        env_cmd+=("NESRECOMP_FALLBACK_LOG=$run_dir/fallback.jsonl")
+    fi
+    if [ "$strict_script" -eq 1 ]; then
+        env_cmd+=("NESRECOMP_SCRIPT_STRICT=1")
+    fi
     if [ -n "$extra_env" ]; then
         env_cmd+=("$extra_env")
     fi
 
-    if ! "${env_cmd[@]}" "$BIN_PATH" --smoke "$FRAMES" --input "$INPUT_SCRIPT" "$@" >"$log_file" 2>&1; then
+    if ! "${env_cmd[@]}" "$BIN_PATH" --smoke "$max_frames" --input "$input_file" "$@" >"$log_file" 2>&1; then
         fail_case "$id" "process exited with non-zero status"
     fi
 
     local frames_run
     frames_run="$(grep -o '"frames_run": [0-9]*' "$log_file" | awk '{print $2}' | tail -n 1 || true)"
-    assert_eq "$id" "frames_run" "$frames_run" "$FRAMES"
+    if [ "$exact_frames" -eq 1 ]; then
+        assert_eq "$id" "frames_run" "$frames_run" "$max_frames"
+    else
+        assert_ge_int "$id" "frames_run" "$frames_run" 1
+    fi
+    CASE_FRAMES_RUN[$id]="$frames_run"
 
     local miss_count
     miss_count="$(grep -o '"dispatch_miss_count": [0-9]*' "$log_file" | awk '{print $2}' | tail -n 1 || true)"
@@ -214,18 +248,22 @@ run_case() {
     hash_lines="$(grep -E '^    "[0-9]+": "[0-9a-f]{8}"' "$log_file" | sed 's/,$//' || true)"
     local hash_count
     hash_count="$(printf '%s\n' "$hash_lines" | grep -c '^    "' || true)"
-    assert_eq "$id" "frame_hashes count" "$hash_count" "$EXPECTED_HASH_COUNT"
+    if [ "$exact_frames" -eq 1 ]; then
+        assert_eq "$id" "frame_hashes count" "$hash_count" "$EXPECTED_HASH_COUNT"
+    else
+        assert_ge_int "$id" "frame_hashes count" "$hash_count" 1
+    fi
 
     local fb_sha256
     fb_sha256="$(printf '%s\n' "$hash_lines" | sha256sum | awk '{print $1}')"
     local f5600
     f5600="$(printf '%s\n' "$hash_lines" | grep '"5600":' | cut -d'"' -f4 || true)"
-    if [ -z "$f5600" ]; then
+    if [ "$exact_frames" -eq 1 ] && [ -z "$f5600" ]; then
         fail_case "$id" "missing frame 5600 hash"
     fi
 
     CASE_FB_SHA256[$id]="$fb_sha256"
-    CASE_F5600[$id]="$f5600"
+    CASE_F5600[$id]="${f5600:-none}"
 
     if [ "$expect_det" -eq 1 ]; then
         local tested_frames snap_bytes snap_errors final_crc cum_crc
@@ -235,7 +273,14 @@ run_case() {
         final_crc="$(grep '^Final Frame State CRC:' "$log_file" | awk '{print $5}' | tail -n 1 || true)"
         cum_crc="$(grep '^Cumulative State CRC:' "$log_file" | awk '{print $4}' | tail -n 1 || true)"
 
-        assert_eq "$id" "Tested Frames" "$tested_frames" "$FRAMES"
+        if [ "$exact_frames" -eq 1 ]; then
+            assert_eq "$id" "Tested Frames" "$tested_frames" "$max_frames"
+        else
+            # Script EXIT fires before g_frame_count++, so frame 0..N inclusive counts N+1 frames.
+            if [ "$tested_frames" != "$frames_run" ] && [ "$tested_frames" != "$((frames_run + 1))" ]; then
+                fail_case "$id" "Tested Frames mismatch! Expected '$frames_run' or '$((frames_run + 1))', got '$tested_frames'"
+            fi
+        fi
         assert_eq "$id" "State Snapshot Errors" "$snap_errors" "0"
         assert_ge_int "$id" "State Snapshot Bytes" "$snap_bytes" 1024
         if [ -z "$final_crc" ] || [ -z "$cum_crc" ]; then
@@ -245,6 +290,15 @@ run_case() {
         CASE_FINAL_CRC[$id]="$final_crc"
         CASE_CUM_CRC[$id]="$cum_crc"
     fi
+}
+
+# run_case <id> <extra_env_or_empty> <expect_determinism:0|1> <cli_args...>
+run_case() {
+    local id="$1"
+    local extra_env="$2"
+    local expect_det="$3"
+    shift 3
+    run_case_ex "$id" "$extra_env" "$expect_det" "$INPUT_SCRIPT" "$SRAM_FIXTURE" "$FRAMES" 1 0 0 "$@"
 }
 
 check_baseline() {
@@ -289,9 +343,15 @@ echo ""
 # Default Suite
 # ---------------------------------------------------------------------------
 
-echo "1. Verifying 4:3 baseline & repeatability ($FRAMES frames, 60 frame hashes, full V7 state)..."
-run_case BASE_43 "" 1 --clean-scrolling 0 --test-determinism
+echo "1. Verifying 4:3 baseline, repeatability & fallback allowlist ($FRAMES frames, 60 frame hashes, full V7 state)..."
+run_case_ex BASE_43 "" 1 "$INPUT_SCRIPT" "$SRAM_FIXTURE" "$FRAMES" 1 1 1 --clean-scrolling 0 --test-determinism
 check_baseline BASE_43 1
+if [ ! -f "$FALLBACK_ALLOWLIST" ]; then
+    fail_case BASE_43 "missing fallback allowlist $FALLBACK_ALLOWLIST"
+fi
+if ! python3 tests/check_fallback_log.py "${CASE_FALLBACK_LOG[BASE_43]}" "$FALLBACK_ALLOWLIST"; then
+    fail_case BASE_43 "interpreter fallback audit failed"
+fi
 
 run_case BASE_43_REPEAT "" 1 --clean-scrolling 0 --test-determinism
 assert_eq BASE_43_REPEAT "Repeatability 60-frame SHA256" "${CASE_FB_SHA256[BASE_43_REPEAT]}" "${CASE_FB_SHA256[BASE_43]}"
@@ -418,6 +478,59 @@ if [ "$RUN_FULL" -eq 1 ]; then
     echo "PASS: FastAPU verified (4:3 == 16:9, Final=${CASE_FINAL_CRC[FA_43]}, Cum=${CASE_CUM_CRC[FA_43]})."
 fi
 
+if [ "$RUN_WORLD1" -eq 1 ] || { [ "$RUN_FULL" -eq 1 ] && [ -f "$WORLD1_INPUT" ]; }; then
+    if [ ! -f "$WORLD1_INPUT" ]; then
+        echo "Error: World 1 input script $WORLD1_INPUT not found!" >&2
+        exit 1
+    fi
+    WORLD1_RAN=1
+    W1_WAIT_FRAMES="$(python3 -c '
+import sys
+w = 0
+for raw in open(sys.argv[1], encoding="utf-8"):
+    s = raw.split("#", 1)[0].strip()
+    if not s:
+        continue
+    p = s.split()
+    if p[0].upper() == "WAIT" and len(p) > 1:
+        w += int(p[1])
+print(w + 600)
+' "$WORLD1_INPUT")"
+    echo ""
+    echo "--- Running World 1 Replay Suite (clean save, max=${W1_WAIT_FRAMES} frames) ---"
+
+    echo "W1.1. Verifying World 1 4:3 baseline, strict script assertions & fallback audit (report-only)..."
+    run_case_ex W1_43 "" 1 "$WORLD1_INPUT" "" "$W1_WAIT_FRAMES" 0 1 1 --clean-scrolling 0 --test-determinism
+    if ! python3 tests/check_fallback_log.py --report-only "${CASE_FALLBACK_LOG[W1_43]}" "$FALLBACK_ALLOWLIST"; then
+        fail_case W1_43 "World 1 interpreter fallback audit failed"
+    fi
+    if [ "$UPDATE_BASELINES" -eq 0 ] && [ -n "${W1_43_FB_SHA256:-}" ]; then
+        check_baseline W1_43 1
+    fi
+    echo "PASS: World 1 4:3 verified (frames=${CASE_FRAMES_RUN[W1_43]}, Final=${CASE_FINAL_CRC[W1_43]}, Cum=${CASE_CUM_CRC[W1_43]})."
+
+    echo "W1.2. Verifying World 1 16:9 Constraint 1 parity..."
+    run_case_ex W1_169 "" 1 "$WORLD1_INPUT" "" "$W1_WAIT_FRAMES" 0 0 1 --widescreen --clean-scrolling 0 --test-determinism
+    assert_eq W1_169 "Constraint 1 Final CRC (vs W1 4:3)"      "${CASE_FINAL_CRC[W1_169]}" "${CASE_FINAL_CRC[W1_43]}"
+    assert_eq W1_169 "Constraint 1 Cumulative CRC (vs W1 4:3)" "${CASE_CUM_CRC[W1_169]}"   "${CASE_CUM_CRC[W1_43]}"
+    if [ "$UPDATE_BASELINES" -eq 0 ] && [ -n "${W1_169_FB_SHA256:-}" ]; then
+        check_baseline W1_169 0
+    fi
+    echo "PASS: World 1 16:9 verified bit-exact."
+
+    echo "W1.3. Running World 1 column equivalence oracle (tiles + palette)..."
+    run_case_ex W1_ORACLE "" 0 "$WORLD1_INPUT" "" "$W1_WAIT_FRAMES" 0 0 1 --test-column-oracle
+    W1_ORACLE_LOG="${CASE_LOG[W1_ORACLE]}"
+    grep -A 6 "KIRBY COLUMN ORACLE SUMMARY" "$W1_ORACLE_LOG" || fail_case W1_ORACLE "missing KIRBY COLUMN ORACLE SUMMARY"
+    W1_ORACLE_FRAMES="$(grep '^Tested Frames:' "$W1_ORACLE_LOG" | awk '{print $3}' | tail -n 1 || true)"
+    W1_ORACLE_TILE_PCT="$(grep '^Equivalence Match:' "$W1_ORACLE_LOG" | awk '{print $3}' | tr -d '%' | tail -n 1 || true)"
+    W1_ORACLE_PAL_PCT="$(grep '^Palette Match:' "$W1_ORACLE_LOG" | awk '{print $3}' | tr -d '%' | tail -n 1 || true)"
+    assert_ge_int   W1_ORACLE "Tested Frames"     "$W1_ORACLE_FRAMES"   "$ORACLE_MIN_FRAMES"
+    assert_ge_float W1_ORACLE "Equivalence Match" "$W1_ORACLE_TILE_PCT" "$ORACLE_TILE_MIN"
+    assert_ge_float W1_ORACLE "Palette Match"     "$W1_ORACLE_PAL_PCT"  "$ORACLE_PAL_MIN"
+    echo "PASS: World 1 column oracle verified (Tiles=${W1_ORACLE_TILE_PCT}%, Palette=${W1_ORACLE_PAL_PCT}%, Frames=${W1_ORACLE_FRAMES})."
+fi
+
 if [ "$UPDATE_BASELINES" -eq 1 ]; then
     TMP_BASE="$(mktemp)"
     {
@@ -443,6 +556,16 @@ if [ "$UPDATE_BASELINES" -eq 1 ]; then
                 printf '%s_CUM_CRC="%s"\n'   "$id" "${CASE_CUM_CRC[$id]}"
             fi
         done
+        if [ "$WORLD1_RAN" -eq 1 ]; then
+            echo ""
+            echo "# --- World 1 Replay Suite (clean save) ---"
+            printf 'W1_43_FB_SHA256="%s"\n' "${CASE_FB_SHA256[W1_43]}"
+            printf 'W1_43_F5600="%s"\n'     "${CASE_F5600[W1_43]}"
+            printf 'W1_43_FINAL_CRC="%s"\n' "${CASE_FINAL_CRC[W1_43]}"
+            printf 'W1_43_CUM_CRC="%s"\n'   "${CASE_CUM_CRC[W1_43]}"
+            printf 'W1_169_FB_SHA256="%s"\n' "${CASE_FB_SHA256[W1_169]}"
+            printf 'W1_169_F5600="%s"\n'     "${CASE_F5600[W1_169]}"
+        fi
     } > "$TMP_BASE"
     mv "$TMP_BASE" "$BASELINES_FILE"
     echo ""

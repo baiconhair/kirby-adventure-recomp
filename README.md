@@ -339,11 +339,17 @@ Run the hermetic determinism & widescreen verification suite (4:3 baseline + rep
 ./test_determinism.sh
 ```
 
-Run the extended matrix (adds `NESRECOMP_FORCE_RENDER=1` parity, 21:9, HUD/margin styles, JumpBuffer + CoyoteTime, and FastAPU), or update `tests/determinism_baselines.env` after intentional changes:
+Run the extended matrix (adds `NESRECOMP_FORCE_RENDER=1` parity, 21:9, HUD/margin styles, JumpBuffer + CoyoteTime, FastAPU, plus the World 1 replay suite if `tests/inputs/world1.inp` exists), run World 1 standalone (`--world1`), or update `tests/determinism_baselines.env` after intentional changes:
 ```bash
 ./test_determinism.sh --full
+./test_determinism.sh --world1
 ./test_determinism.sh --full --update-baselines
 ./test_determinism.sh --bin ./kirby_recomp_headless
+```
+
+Audit interpreter fallback telemetry directly against the known PRG0 allowlist:
+```bash
+python3 tests/check_fallback_log.py /path/to/fallback.jsonl tests/interp_allowlist_prg0.txt
 ```
 
 Run a headless smoke test (600 frames):

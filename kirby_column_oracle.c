@@ -2,8 +2,13 @@
 #include "kirby_room_state.h"
 #include "nes_runtime.h"
 #include "mapper.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdint.h>
+
+static inline int oracle_floor_div8(int v) {
+    return (v >= 0) ? (v / 8) : ((v - 7) / 8);
+}
 
 int kirby_decode_world_column_row(int world_tile_col, int screen_row, uint8_t out_tiles[24], uint8_t out_palettes[24]) {
     if (screen_row < 0 || screen_row >= (0x68C8 - 0x67F6)) return 0;
@@ -60,6 +65,7 @@ int kirby_decode_world_column(int world_tile_col, uint8_t out_tiles[24], uint8_t
 }
 
 static uint64_t s_tested_frames = 0;
+static uint64_t s_skipped_lag_frames = 0;
 static uint64_t s_tested_tiles = 0;
 static uint64_t s_matched_tiles = 0;
 static uint64_t s_mismatched_tiles = 0;
@@ -67,11 +73,24 @@ static uint64_t s_tested_attrs = 0;
 static uint64_t s_matched_attrs = 0;
 static uint64_t s_mismatched_attrs = 0;
 
-void kirby_column_oracle_check_frame(uint64_t frame_count) {
-    if (!kirby_is_in_active_room()) return;
+static int      s_prev_world_y = INT_MIN;
+static int      s_prev_ea = -1;
+static int      s_prev_use_ea = 0;
+static uint16_t s_prev_room_id = 0xFFFF;
 
+void kirby_column_oracle_check_frame(uint64_t frame_count) {
+    if (!kirby_is_in_active_room()) {
+        s_prev_world_y = INT_MIN;
+        s_prev_ea = -1;
+        s_prev_use_ea = 0;
+        s_prev_room_id = 0xFFFF;
+        return;
+    }
+
+    uint16_t room_id = kirby_current_room_id();
     uint8_t bg_mode = g_ram[0x051E];
-    uint16_t world_x_raw = (bg_mode >= 1 && bg_mode <= 6)
+    int use_ea = (bg_mode >= 1 && bg_mode <= 6);
+    uint16_t world_x_raw = use_ea
         ? (uint16_t)(g_ram[0xEB] | (g_ram[0xEC] << 8))
         : (uint16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
     int world_x = (int)(int16_t)world_x_raw;
@@ -88,7 +107,26 @@ void kirby_column_oracle_check_frame(uint64_t frame_count) {
      * When fine_x > 0, the rightmost incoming column (base_wt_col + 32) has already
      * been streamed into the nametable slot (base_wt_col & 31). */
     int world_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8));
-    int base_tr = world_y >> 3;
+    int base_tr = oracle_floor_div8(world_y);
+    int ea = (int)g_ram[0xEA];
+
+    /* In bg_mode 1..6 (func_C391_body $C3DD..$C3F3), $EA can lag $E0/$E1 by 1 frame
+     * on room entry or vertical scroll transitions. Skip those transient frames explicitly. */
+    if (use_ea) {
+        int ea_lag = (s_prev_world_y == INT_MIN) ||
+                     ((world_y & 7) != (ea & 7)) ||
+                     (s_prev_use_ea && s_prev_room_id == room_id &&
+                      ((world_y != s_prev_world_y && ea == s_prev_ea) ||
+                       (world_y == s_prev_world_y && ea != s_prev_ea)));
+        if (ea_lag) {
+            s_skipped_lag_frames++;
+            s_prev_world_y = world_y;
+            s_prev_ea = ea;
+            s_prev_use_ea = use_ea;
+            s_prev_room_id = room_id;
+            return;
+        }
+    }
 
     extern int g_render_irq_scanline;
     extern int g_render_irq_fired;
@@ -120,17 +158,24 @@ void kirby_column_oracle_check_frame(uint64_t frame_count) {
             }
             if (!col_valid) continue;
 
-            if (fine_x > 0 && col == 0) {
+            /* When fine_x > 0, incoming col (base_wt_col + 32) overwrites nt_col 0 and shares
+             * its 2x2 (16x16px) attribute nibble with col 1 (attribute-only grace on col 1). */
+            if (fine_x > 0 && (col == 0 || col == 1)) {
+                int alt_wt_col = (col == 0) ? base_wt_col : (base_wt_col + 32);
                 if (screen_row != cur_screen_row_base) {
                     cur_screen_row_base = screen_row;
-                    has_base = kirby_decode_world_column_row(base_wt_col, screen_row, col_tiles_base, col_palettes_base);
+                    has_base = kirby_decode_world_column_row(alt_wt_col, screen_row, col_tiles_base, col_palettes_base);
                 }
             } else {
                 has_base = 0;
             }
 
-            int nt_row = tr % 30;
-            int phys_nt = (tr / 30) & 1;
+            /* Per func_C391_body ($C3DD..$C3F3), bg_mode 1..6 writes $EA to $2005 Y and masks
+             * $35 & 0xFC (forcing base NT 0) to $2000 regardless of stale bit 1 in $35. */
+            int nr0 = use_ea ? ((ea >> 3) + r) : tr;
+            if (nr0 < 0) continue;
+            int nt_row = nr0 % 30;
+            int phys_nt = (nr0 / 30) & 1;
             int nt_off = phys_nt * 0x400;
 
             uint8_t expected_tile = col_tiles[local_tr];
@@ -138,7 +183,7 @@ void kirby_column_oracle_check_frame(uint64_t frame_count) {
 
             int matched = (expected_tile == actual_tile);
             int matched_base = 0;
-            if (!matched && has_base && col_tiles_base[local_tr] == actual_tile) {
+            if (!matched && col == 0 && has_base && col_tiles_base[local_tr] == actual_tile) {
                 matched = 1;
                 matched_base = 1;
             }
@@ -178,13 +223,20 @@ void kirby_column_oracle_check_frame(uint64_t frame_count) {
             }
         }
     }
+    s_prev_world_y = world_y;
+    s_prev_ea = ea;
+    s_prev_use_ea = use_ea;
+    s_prev_room_id = room_id;
     s_tested_frames++;
 }
 
 void kirby_column_oracle_summary(void) {
-    if (s_tested_frames == 0) return;
+    if (s_tested_frames == 0 && s_skipped_lag_frames == 0) return;
     printf("\n=== KIRBY COLUMN ORACLE SUMMARY ===\n");
     printf("Tested Frames:       %llu\n", (unsigned long long)s_tested_frames);
+    if (s_skipped_lag_frames > 0) {
+        printf("Skipped Lag Frames:  %llu\n", (unsigned long long)s_skipped_lag_frames);
+    }
     printf("Tested Tiles:        %llu\n", (unsigned long long)s_tested_tiles);
     printf("Matched Tiles:       %llu\n", (unsigned long long)s_matched_tiles);
     printf("Mismatched Tiles:    %llu\n", (unsigned long long)s_mismatched_tiles);

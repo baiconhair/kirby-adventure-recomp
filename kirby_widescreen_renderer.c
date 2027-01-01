@@ -1169,7 +1169,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
         ? (uint16_t)(g_ram[0xEB] | (g_ram[0xEC] << 8))
         : (uint16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8));
     int world_x = (int)(int16_t)raw_bg_x + (int8_t)g_ram[0x01A3];
-    int world_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8)) + (int8_t)g_ram[0x01A4];
+    int raw_world_y = (int)(int16_t)(g_ram[0xE0] | (g_ram[0xE1] << 8));
+    int world_y = raw_world_y + (int8_t)g_ram[0x01A4];
+    int raw_base_tr = (raw_world_y >= 0) ? (raw_world_y / 8) : ((raw_world_y - 7) / 8);
     int total_world_width = (int)num_screens * 256;
 
     extern int g_render_irq_scanline;
@@ -1395,11 +1397,18 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
                         if (check_fa) {
                             int tr_global = screen_row * 24 + tr;
                             if (tr_global >= 0) {
-                                int nt_row = tr_global % 30;
-                                int phys_nt = (tr_global / 30) & 1;
-                                uint8_t nt_tile = g_ppu_nt[phys_nt * 0x400 + nt_row * 32 + nt_col];
-                                if (nt_tile == 0xFA || nt_tile == 0xFE) {
-                                    tile_id = nt_tile;
+                                /* Match func_C391_body ($C3DD..$C3F3): bg_mode 1..6 indexes
+                                 * nametable rows from $EA with base NT 0 instead of tr % 30. */
+                                int nr0 = (bg_mode >= 1 && bg_mode <= 6)
+                                    ? (((int)g_ram[0xEA] >> 3) + (tr_global - raw_base_tr))
+                                    : tr_global;
+                                if (nr0 >= 0) {
+                                    int nt_row = nr0 % 30;
+                                    int phys_nt = (nr0 / 30) & 1;
+                                    uint8_t nt_tile = g_ppu_nt[phys_nt * 0x400 + nt_row * 32 + nt_col];
+                                    if (nt_tile == 0xFA || nt_tile == 0xFE) {
+                                        tile_id = nt_tile;
+                                    }
                                 }
                             }
                         }

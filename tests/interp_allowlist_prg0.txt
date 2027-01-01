@@ -1,0 +1,45 @@
+# Known interpreter fallback entries for Kirby's Adventure (USA) PRG0
+# Baseline measured on tests/inputs/vv_gameplay.inp (5,950 frames).
+# Post-CMD_WAIT-fix BASE_43 run: 2,207,742 instrs, 40 entries (31 exact rules + 9 banks of $0029).
+# Pre-fix run: 1,622,038 instrs, 36 entries (26 exact rules + 10 banks of $0029).
+# Format: <bank|ANY> <$ADDR>  # optional comment
+
+# RAM IRQ trampoline executed dynamically across active banks (expected with fallback=0 too)
+ANY $0029  # MMC3 scanline IRQ RAM trampoline
+
+# Bank 31 entity bytecode VM entries ($CF2E..$D580)
+31 $CF2E  # bank31 entity bytecode VM
+31 $CF5F  # bank31 entity bytecode VM (first entry hit on frame 2)
+31 $D16F  # bank31 entity bytecode VM
+31 $D1CB  # bank31 entity bytecode VM
+31 $D1E0  # bank31 entity bytecode VM
+31 $D1EF  # bank31 entity bytecode VM
+31 $D26E  # bank31 entity bytecode VM
+31 $D35E  # bank31 entity bytecode VM
+31 $D396  # bank31 entity bytecode VM
+31 $D39E  # bank31 entity bytecode VM
+31 $D3C4  # bank31 entity bytecode VM
+31 $D3D8  # bank31 entity bytecode VM
+31 $D3E5  # bank31 entity bytecode VM
+31 $D3F2  # bank31 entity bytecode VM
+31 $D465  # bank31 entity bytecode VM
+31 $D473  # bank31 entity bytecode VM
+31 $D4BB  # bank31 entity bytecode VM
+31 $D54A  # bank31 entity bytecode VM
+31 $D563  # bank31 entity bytecode VM
+31 $D580  # bank31 entity bytecode VM
+
+# Other fixed-bank entry observed in vv_gameplay.inp
+31 $F32D  # bank31 non-VM entry observed in vv_gameplay.inp
+
+# Switchable-bank entries observed in vv_gameplay.inp
+10 $8E60  # bank10 entry observed in vv_gameplay.inp (post-CMD_WAIT-fix)
+10 $8E9C  # bank10 entry observed in vv_gameplay.inp (post-CMD_WAIT-fix)
+10 $8EEC  # bank10 entry observed in vv_gameplay.inp (post-CMD_WAIT-fix)
+10 $8FA9  # bank10 entry observed in vv_gameplay.inp (post-CMD_WAIT-fix)
+11 $988C  # bank11 entry observed in vv_gameplay.inp (post-CMD_WAIT-fix)
+16 $ACE8  # bank16 entry observed in vv_gameplay.inp
+16 $BC72  # bank16 entry observed in vv_gameplay.inp
+17 $886F  # bank17 entry observed in vv_gameplay.inp
+17 $96C5  # bank17 entry observed in vv_gameplay.inp
+17 $9798  # bank17 entry observed in vv_gameplay.inp
