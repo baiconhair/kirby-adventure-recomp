@@ -8,10 +8,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define EMISSIVE_MAX_LIGHTS     16
-#define EMISSIVE_MAX_RADIUS     40
-#define EMISSIVE_KIRBY_SLOT     1
-#define EMISSIVE_TOTAL_SLOTS    18
+#define EMISSIVE_MAX_LIGHTS          16
+#define EMISSIVE_MAX_RADIUS          40
+#define EMISSIVE_KIRBY_SLOT          1
+#define EMISSIVE_TOTAL_SLOTS         18
+#define EMISSIVE_MAX_AFTERGLOWS      16
+#define EMISSIVE_FADE_ATTACK_FRAMES  12
+#define EMISSIVE_FADE_FLASH_FRAMES   18
+#define EMISSIVE_FADE_BURST_FRAMES   12
+#define EMISSIVE_FADE_PROJ_FRAMES     8
 
 /* Copy Ability IDs in RAM $05E3 (0xFF = Normal / None). */
 #define ABILITY_FIRE            0x00
@@ -76,9 +81,55 @@ typedef struct {
     uint8_t  r;
     uint8_t  g;
     uint8_t  b;
-    uint8_t  intensity;  /* 0..255 base intensity before env_scale */
+    uint8_t  intensity;    /* 0..255 base intensity before env_scale */
     uint8_t  priority;
+    uint8_t  fade_target;  /* 0=normal live light, 1=decay to 0, 2=decay to passive */
+    uint8_t  target_rad;   /* passive radius when fade_target == 2 */
+    uint8_t  target_inten; /* passive intensity when fade_target == 2 */
+    uint16_t fade_ease;    /* Q8 (0..256) remaining ease factor */
 } EmissiveLight;
+
+typedef struct {
+    uint8_t  active;
+    uint8_t  fading;
+    uint8_t  ability;
+    uint8_t  r;
+    uint8_t  g;
+    uint8_t  b;
+    uint8_t  peak_rad;
+    uint8_t  peak_inten;
+    uint8_t  duration;
+    uint8_t  remaining;
+    int16_t  last_wx;
+    int16_t  last_wy;
+} KirbyAttackFadeState;
+
+typedef struct {
+    uint8_t  active;
+    uint8_t  cls;
+    uint8_t  sub0;
+    uint8_t  r;
+    uint8_t  g;
+    uint8_t  b;
+    uint8_t  radius;
+    uint8_t  intensity;
+    uint8_t  duration;
+    int16_t  wx;
+    int16_t  wy;
+} TrackedEmitterState;
+
+typedef struct {
+    uint8_t  active;
+    uint8_t  r;
+    uint8_t  g;
+    uint8_t  b;
+    uint8_t  start_rad;
+    uint8_t  start_inten;
+    uint8_t  duration;
+    uint8_t  remaining;
+    int16_t  wx;
+    int16_t  wy;
+} AfterglowEntry;
 
 #define EMISSIVE_MAX_GOAL_DOORS 4
 
@@ -99,6 +150,31 @@ static int s_enabled = 0;
 static int s_dump_enabled = -1;
 static int s_pixels_lit_this_frame = 0;
 static int s_sources_this_frame = 0;
+
+/* Temporal decay state (attack fade & projectile/explosion afterglows). */
+static int                  s_temporal_valid = 0;
+static uint64_t             s_last_frame_count = 0;
+static uint16_t             s_last_room_id = 0xFFFF;
+static KirbyAttackFadeState s_kirby_fade;
+static TrackedEmitterState  s_tracked[EMISSIVE_TOTAL_SLOTS];
+static AfterglowEntry       s_afterglows[EMISSIVE_MAX_AFTERGLOWS];
+
+static void reset_temporal_state(void) {
+    s_temporal_valid = 0;
+    s_last_frame_count = 0;
+    s_last_room_id = 0xFFFF;
+    memset(&s_kirby_fade, 0, sizeof(s_kirby_fade));
+    memset(s_tracked, 0, sizeof(s_tracked));
+    memset(s_afterglows, 0, sizeof(s_afterglows));
+}
+
+/* Quadratic ease-out factor in Q8 [0..256]: ((remaining / duration)^2) * 256. */
+static inline uint16_t fade_ease_q8(uint8_t remaining, uint8_t duration) {
+    if (remaining == 0 || duration == 0) return 0;
+    if (remaining >= duration) return 256;
+    uint32_t q = ((uint32_t)remaining << 8) / (uint32_t)duration;
+    return (uint16_t)((q * q) >> 8);
+}
 
 /* Change-tracking state for NESRECOMP_LIGHT_DUMP=1 so even 1-frame projectiles
  * are logged without spamming unchanged slots every frame. */
@@ -177,10 +253,14 @@ void kirby_emissive_lights_init(void) {
     s_goal_cache_ts = 0;
     s_goal_cache_sig = 0;
     s_goal_cache_count = 0;
+    reset_temporal_state();
 }
 
 void kirby_emissive_lights_set_enabled(int enabled) {
     s_enabled = enabled ? 1 : 0;
+    if (!s_enabled) {
+        reset_temporal_state();
+    }
 }
 
 int kirby_emissive_lights_is_enabled(void) {
@@ -333,10 +413,12 @@ static inline int16_t slot_world_y(int slot) {
                      (g_sram[(0x60AA - 0x6000) + slot] << 8));
 }
 
-static void push_light(EmissiveLight *lights, int *count,
-                       int16_t wx, int16_t wy, uint8_t radius,
-                       uint8_t r, uint8_t g, uint8_t b,
-                       uint8_t intensity, uint8_t priority) {
+static void push_light_ex(EmissiveLight *lights, int *count,
+                          int16_t wx, int16_t wy, uint8_t radius,
+                          uint8_t r, uint8_t g, uint8_t b,
+                          uint8_t intensity, uint8_t priority,
+                          uint8_t fade_target, uint8_t target_rad,
+                          uint8_t target_inten, uint16_t fade_ease) {
     if (radius == 0 || intensity == 0) return;
     if (radius > EMISSIVE_MAX_RADIUS) radius = EMISSIVE_MAX_RADIUS;
 
@@ -360,6 +442,119 @@ static void push_light(EmissiveLight *lights, int *count,
     lights[idx].b = b;
     lights[idx].intensity = intensity;
     lights[idx].priority = priority;
+    lights[idx].fade_target = fade_target;
+    lights[idx].target_rad = target_rad;
+    lights[idx].target_inten = target_inten;
+    lights[idx].fade_ease = fade_ease;
+}
+
+static void push_light(EmissiveLight *lights, int *count,
+                       int16_t wx, int16_t wy, uint8_t radius,
+                       uint8_t r, uint8_t g, uint8_t b,
+                       uint8_t intensity, uint8_t priority) {
+    push_light_ex(lights, count, wx, wy, radius, r, g, b, intensity, priority,
+                  0, 0, 0, 0);
+}
+
+static void spawn_afterglow(const TrackedEmitterState *src) {
+    if (!src || !src->active || src->radius == 0 || src->intensity == 0 || src->duration == 0) {
+        return;
+    }
+
+    /* Deduplicate nearby matching-color afterglows so rapid trails don't crowd the pool. */
+    for (int i = 0; i < EMISSIVE_MAX_AFTERGLOWS; i++) {
+        AfterglowEntry *ag = &s_afterglows[i];
+        if (!ag->active) continue;
+        if (ag->r == src->r && ag->g == src->g && ag->b == src->b) {
+            int dx = (int)ag->wx - (int)src->wx;
+            int dy = (int)ag->wy - (int)src->wy;
+            if (dx >= -6 && dx <= 6 && dy >= -6 && dy <= 6) {
+                uint32_t cur_eff = ((uint32_t)ag->start_inten *
+                                    (uint32_t)fade_ease_q8(ag->remaining, ag->duration)) >> 8;
+                if ((uint32_t)src->intensity >= cur_eff) {
+                    ag->wx = src->wx;
+                    ag->wy = src->wy;
+                    ag->start_rad = src->radius;
+                    ag->start_inten = src->intensity;
+                    ag->duration = src->duration;
+                    ag->remaining = src->duration;
+                }
+                return;
+            }
+        }
+    }
+
+    int idx = -1;
+    uint32_t worst_eff = 0xFFFFFFFFu;
+    for (int i = 0; i < EMISSIVE_MAX_AFTERGLOWS; i++) {
+        if (!s_afterglows[i].active) {
+            idx = i;
+            break;
+        }
+        uint32_t eff = ((uint32_t)s_afterglows[i].start_inten *
+                        (uint32_t)fade_ease_q8(s_afterglows[i].remaining, s_afterglows[i].duration)) >> 8;
+        if (eff < worst_eff) {
+            worst_eff = eff;
+            idx = i;
+        }
+    }
+
+    if (idx < 0) return;
+    if (s_afterglows[idx].active && (uint32_t)src->intensity <= worst_eff) return;
+
+    AfterglowEntry *dst = &s_afterglows[idx];
+    dst->active = 1;
+    dst->r = src->r;
+    dst->g = src->g;
+    dst->b = src->b;
+    dst->start_rad = src->radius;
+    dst->start_inten = src->intensity;
+    dst->duration = src->duration;
+    dst->remaining = src->duration;
+    dst->wx = src->wx;
+    dst->wy = src->wy;
+}
+
+static void push_tracked_light(int slot, uint8_t cls, uint8_t sub0, uint8_t duration,
+                               uint8_t *seen_this_frame, int advance,
+                               EmissiveLight *lights, int *count,
+                               int16_t wx, int16_t wy, uint8_t radius,
+                               uint8_t r, uint8_t g, uint8_t b,
+                               uint8_t intensity, uint8_t priority) {
+    if (slot >= 0 && slot < EMISSIVE_TOTAL_SLOTS) {
+        TrackedEmitterState *tr = &s_tracked[slot];
+        if (advance && tr->active &&
+            (tr->cls != cls || tr->sub0 != sub0 ||
+             tr->r != r || tr->g != g || tr->b != b)) {
+            spawn_afterglow(tr);
+        }
+        tr->active = 1;
+        tr->cls = cls;
+        tr->sub0 = sub0;
+        tr->r = r;
+        tr->g = g;
+        tr->b = b;
+        tr->radius = radius;
+        tr->intensity = intensity;
+        tr->duration = duration;
+        tr->wx = wx;
+        tr->wy = wy;
+        seen_this_frame[slot] = 1;
+    }
+    push_light(lights, count, wx, wy, radius, r, g, b, intensity, priority);
+}
+
+static inline void apply_torch_curve(int *rad, int *eff_intensity) {
+    if (*eff_intensity < 80) {
+        /* Passive luminous ability lantern glow */
+        *eff_intensity = 76 + (*eff_intensity >> 1); /* ~102..112 */
+    } else {
+        /* Active attack / projectile flare */
+        *eff_intensity = 104 + (*eff_intensity >> 1); /* ~148..184 */
+        if (*eff_intensity > 184) *eff_intensity = 184;
+    }
+    if (*rad < 28) *rad = 28;
+    else if (*rad + 6 <= EMISSIVE_MAX_RADIUS) *rad += 6;
 }
 
 /* Triangular pulse helper returning [-amp .. +amp] over a 16-frame period. */
@@ -396,67 +591,32 @@ static inline void candy_rainbow_rgb(uint64_t frame, uint8_t *r, uint8_t *g, uin
 #define WARP_STAR_SPR_BANK_LAND    0x1Au
 #define WARP_STAR_SPR_PTR_LAND     0x8000u /* Kirby landing/posing alone after tumble */
 
-static void push_kirby_aura_at(EmissiveLight *lights, int *count,
-                               int16_t kx, int16_t ky, int allow_active_states) {
-    /* Invincibility Candy ($05FB bit 6): NES-pastel rainbow lift on nearby surfaces. */
-    if (g_ram[0x05FB] & 0x40) {
-        uint8_t cr, cg, cb;
-        candy_rainbow_rgb(g_frame_count, &cr, &cg, &cb);
-        int inten = 152 + pulse_tri16(g_frame_count, 14);
-        if (inten > 255) inten = 255;
-        push_light(lights, count, kx, ky, 30, cr, cg, cb, (uint8_t)inten, 250);
-        return;
-    }
+static inline int is_dry_only_ability(uint8_t ability) {
+    return (ability == ABILITY_FIRE || ability == ABILITY_FIREBALL || ability == ABILITY_MIKE);
+}
 
-    /* Elemental damage states (bank 0x14 $A1C8 task coroutine in SRAM $6380/$63A0/$63C0
-     * indexed by Kirby's task slot in SRAM $614D):
-     * - $A34A..$A429: Kirby on fire (burning hop loop)
-     * - $A42A..$A458: Kirby electrocuted (electric shock)
-     * Checked before Copy Ability because elemental hits strip Kirby's ability ($05E3=0xFF). */
-    if (allow_active_states && g_ram[0x05F9] > 0) {
-        uint8_t k_task = g_sram[(0x614C - 0x6000) + EMISSIVE_KIRBY_SLOT];
-        if (k_task < 32u && g_sram[(0x63C0 - 0x6000) + k_task] == 0x14u) {
-            uint16_t k_ip = (uint16_t)g_sram[(0x6380 - 0x6000) + k_task] |
-                            ((uint16_t)g_sram[(0x63A0 - 0x6000) + k_task] << 8);
-            if (k_ip >= 0xA34Au && k_ip < 0xA42Au) {
-                int inten = 136 + pulse_tri16(g_frame_count, 12);
-                push_light(lights, count, kx, ky, 26,
-                           0xFF, 0xC4, 0x8C, (uint8_t)inten, 230);
-                return;
-            }
-            if (k_ip >= 0xA42Au && k_ip < 0xA459u) {
-                int inten = 136 + (((g_frame_count & 2u) != 0) ? 14 : -10);
-                push_light(lights, count, kx, ky, 26,
-                           0xBC, 0xEC, 0xFF, (uint8_t)inten, 230);
-                return;
-            }
-        }
-    }
+static inline int is_flash_ability(uint8_t ability) {
+    return (ability == ABILITY_CRASH || ability == ABILITY_MIKE || ability == ABILITY_LIGHT);
+}
 
-    uint8_t ability = g_ram[0x05E3];
-    if (ability == 0xFF) return; /* Normal Kirby has no passive aura */
-
-    int underwater = (g_ram[0x05F7] != 0);
-    /* $05E1 == 0x0C is active Copy Ability attack (0x0A is Air Puff / Spit Star);
-     * underwater ($05F7 != 0) B spits water using 0x0C rather than firing luminous abilities. */
-    int is_attack  = (allow_active_states && g_ram[0x05E1] == 0x0C && !underwater);
-
-    /* NES-harmonic desaturated tints: brighten terrain naturally without neon cast.
-     * Passive aura is subtle but perceptible even in daytime stages;
-     * attacks expand and brighten prominently. */
-    uint8_t r = 0, g = 0, b = 0;
-    uint8_t rad = 0;
+/* NES-harmonic desaturated tints: brighten terrain naturally without neon cast.
+ * Passive aura is subtle but perceptible even in daytime stages;
+ * attacks expand and brighten prominently. */
+static int ability_light_params(uint8_t ability, int is_attack, int underwater,
+                                uint8_t *out_r, uint8_t *out_g, uint8_t *out_b,
+                                uint8_t *out_rad, int *out_inten) {
+    uint8_t r = 0, g = 0, b = 0, rad = 0;
     int inten = 0;
 
     switch (ability) {
         case ABILITY_FIRE:
-            if (underwater) return;
+            if (underwater) return 0;
             r = 0xFF; g = 0xD4; b = 0x9C;
             rad   = is_attack ? 28 : 19;
             inten = is_attack ? (136 + pulse_tri16(g_frame_count, 10)) : 58;
             break;
         case ABILITY_FIREBALL:
-            if (underwater) return;
+            if (underwater) return 0;
             r = 0xFF; g = 0xC4; b = 0x90;
             rad   = is_attack ? 30 : 19;
             inten = is_attack ? (148 + pulse_tri16(g_frame_count, 12)) : 58;
@@ -487,7 +647,7 @@ static void push_kirby_aura_at(EmissiveLight *lights, int *count,
             inten = is_attack ? (136 + pulse_tri16(g_frame_count, 10)) : 44;
             break;
         case ABILITY_MIKE:
-            if (!is_attack) return;
+            if (underwater || !is_attack) return 0;
             r = 0xFF; g = 0xEC; b = 0xB0;
             rad   = 40;
             inten = 168 + pulse_tri16(g_frame_count, 12);
@@ -513,26 +673,209 @@ static void push_kirby_aura_at(EmissiveLight *lights, int *count,
             inten = is_attack ? (156 + pulse_tri16(g_frame_count, 10)) : 72;
             break;
         default:
-            return;
+            return 0;
     }
 
     if (inten < 0) inten = 0;
     if (inten > 255) inten = 255;
+    *out_r = r;
+    *out_g = g;
+    *out_b = b;
+    *out_rad = rad;
+    *out_inten = inten;
+    return 1;
+}
+
+static int kirby_has_elemental_damage(uint8_t *r, uint8_t *g, uint8_t *b, int *inten) {
+    if (g_ram[0x05F9] == 0) return 0;
+    uint8_t k_task = g_sram[(0x614C - 0x6000) + EMISSIVE_KIRBY_SLOT];
+    if (k_task >= 32u || g_sram[(0x63C0 - 0x6000) + k_task] != 0x14u) return 0;
+    uint16_t k_ip = (uint16_t)g_sram[(0x6380 - 0x6000) + k_task] |
+                    ((uint16_t)g_sram[(0x63A0 - 0x6000) + k_task] << 8);
+    if (k_ip >= 0xA34Au && k_ip < 0xA42Au) {
+        *r = 0xFF; *g = 0xC4; *b = 0x8C;
+        *inten = 136 + pulse_tri16(g_frame_count, 12);
+        return 1;
+    }
+    if (k_ip >= 0xA42Au && k_ip < 0xA459u) {
+        *r = 0xBC; *g = 0xEC; *b = 0xFF;
+        *inten = 136 + (((g_frame_count & 2u) != 0) ? 14 : -10);
+        return 1;
+    }
+    return 0;
+}
+
+static void push_kirby_aura_at(EmissiveLight *lights, int *count,
+                               int16_t kx, int16_t ky, int allow_active_states) {
+    /* Invincibility Candy ($05FB bit 6): NES-pastel rainbow lift on nearby surfaces. */
+    if (g_ram[0x05FB] & 0x40) {
+        uint8_t cr, cg, cb;
+        candy_rainbow_rgb(g_frame_count, &cr, &cg, &cb);
+        int inten = 152 + pulse_tri16(g_frame_count, 14);
+        if (inten > 255) inten = 255;
+        push_light(lights, count, kx, ky, 30, cr, cg, cb, (uint8_t)inten, 250);
+        return;
+    }
+
+    /* Elemental damage states (bank 0x14 $A1C8 task coroutine in SRAM $6380/$63A0/$63C0
+     * indexed by Kirby's task slot in SRAM $614D):
+     * - $A34A..$A429: Kirby on fire (burning hop loop)
+     * - $A42A..$A458: Kirby electrocuted (electric shock)
+     * Checked before Copy Ability because elemental hits strip Kirby's ability ($05E3=0xFF). */
+    if (allow_active_states) {
+        uint8_t er, eg, eb;
+        int einten = 0;
+        if (kirby_has_elemental_damage(&er, &eg, &eb, &einten)) {
+            if (einten > 255) einten = 255;
+            push_light(lights, count, kx, ky, 26, er, eg, eb, (uint8_t)einten, 230);
+            return;
+        }
+    }
+
+    uint8_t ability = g_ram[0x05E3];
+    if (ability == 0xFF) return; /* Normal Kirby has no passive aura */
+
+    int underwater = (g_ram[0x05F7] != 0);
+    /* $05E1 == 0x0C is active Copy Ability attack (0x0A is Air Puff / Spit Star);
+     * underwater ($05F7 != 0) B spits water using 0x0C rather than firing luminous abilities. */
+    int is_attack = (allow_active_states && g_ram[0x05E1] == 0x0C && !underwater);
+
+    uint8_t r = 0, g = 0, b = 0, rad = 0;
+    int inten = 0;
+    if (!ability_light_params(ability, is_attack, underwater, &r, &g, &b, &rad, &inten)) {
+        return;
+    }
     push_light(lights, count, kx, ky, rad, r, g, b, (uint8_t)inten,
                is_attack ? 220 : 140);
 }
 
-static void collect_kirby_light(EmissiveLight *lights, int *count) {
-    if (!slot_is_visible(EMISSIVE_KIRBY_SLOT)) return;
-    push_kirby_aura_at(lights, count,
-                       slot_world_x(EMISSIVE_KIRBY_SLOT),
-                       slot_world_y(EMISSIVE_KIRBY_SLOT), 1);
+static void collect_kirby_light(EmissiveLight *lights, int *count,
+                                int advance, uint64_t df, int mounted_warp_star) {
+    if (mounted_warp_star) {
+        memset(&s_kirby_fade, 0, sizeof(s_kirby_fade));
+        if (!slot_is_visible(EMISSIVE_KIRBY_SLOT)) return;
+    }
+
+    int visible = slot_is_visible(EMISSIVE_KIRBY_SLOT);
+    int16_t kx = visible ? slot_world_x(EMISSIVE_KIRBY_SLOT) : s_kirby_fade.last_wx;
+    int16_t ky = visible ? slot_world_y(EMISSIVE_KIRBY_SLOT) : s_kirby_fade.last_wy;
+
+    /* Higher-priority active states (Invincibility Candy / elemental damage) override attack fade. */
+    if (visible && (g_ram[0x05FB] & 0x40)) {
+        memset(&s_kirby_fade, 0, sizeof(s_kirby_fade));
+        push_kirby_aura_at(lights, count, kx, ky, 1);
+        return;
+    }
+    if (visible) {
+        uint8_t er, eg, eb;
+        int einten = 0;
+        if (kirby_has_elemental_damage(&er, &eg, &eb, &einten)) {
+            memset(&s_kirby_fade, 0, sizeof(s_kirby_fade));
+            if (einten > 255) einten = 255;
+            push_light(lights, count, kx, ky, 26, er, eg, eb, (uint8_t)einten, 230);
+            return;
+        }
+    }
+
+    uint8_t ability = g_ram[0x05E3];
+    int underwater = (g_ram[0x05F7] != 0);
+    int is_attack = (visible && g_ram[0x05E1] == 0x0C && !underwater);
+
+    if (is_attack) {
+        uint8_t r = 0, g = 0, b = 0, rad = 0;
+        int inten = 0;
+        if (ability_light_params(ability, 1, underwater, &r, &g, &b, &rad, &inten)) {
+            uint8_t dur = is_flash_ability(ability)
+                ? EMISSIVE_FADE_FLASH_FRAMES
+                : EMISSIVE_FADE_ATTACK_FRAMES;
+            s_kirby_fade.active = 1;
+            s_kirby_fade.fading = 0;
+            s_kirby_fade.ability = ability;
+            s_kirby_fade.r = r;
+            s_kirby_fade.g = g;
+            s_kirby_fade.b = b;
+            s_kirby_fade.peak_rad = rad;
+            s_kirby_fade.peak_inten = (uint8_t)inten;
+            s_kirby_fade.duration = dur;
+            s_kirby_fade.remaining = dur;
+            s_kirby_fade.last_wx = kx;
+            s_kirby_fade.last_wy = ky;
+            push_light(lights, count, kx, ky, rad, r, g, b, (uint8_t)inten, 220);
+            return;
+        }
+    }
+
+    /* Continue / start smooth decay when an attack ended. */
+    if (s_kirby_fade.active) {
+        /* Switching to a different Copy Ability cancels the previous color immediately;
+         * losing/consuming the ability (0xFF, e.g. Crash/Mike/Light) keeps fading to 0. */
+        if (ability != 0xFF && ability != s_kirby_fade.ability) {
+            memset(&s_kirby_fade, 0, sizeof(s_kirby_fade));
+        } else if (!s_kirby_fade.fading && !advance) {
+            /* Do not start a new fade transition on repeated renders within the same frame. */
+        } else {
+            if (!s_kirby_fade.fading) {
+                s_kirby_fade.fading = 1;
+                s_kirby_fade.remaining = s_kirby_fade.duration;
+            }
+            if (advance) {
+                if (df >= s_kirby_fade.remaining) {
+                    s_kirby_fade.remaining = 0;
+                } else {
+                    s_kirby_fade.remaining = (uint8_t)(s_kirby_fade.remaining - df);
+                }
+            }
+            if (s_kirby_fade.remaining == 0) {
+                memset(&s_kirby_fade, 0, sizeof(s_kirby_fade));
+            } else {
+                uint16_t ease = fade_ease_q8(s_kirby_fade.remaining, s_kirby_fade.duration);
+                if (ease == 0) {
+                    memset(&s_kirby_fade, 0, sizeof(s_kirby_fade));
+                } else {
+                    if (visible) {
+                        s_kirby_fade.last_wx = kx;
+                        s_kirby_fade.last_wy = ky;
+                    }
+                    uint8_t pr = 0, pg = 0, pb = 0, prad = 0;
+                    int pinten = 0;
+                    int has_passive = (visible &&
+                                       ability == s_kirby_fade.ability &&
+                                       !(underwater && is_dry_only_ability(ability)) &&
+                                       ability_light_params(ability, 0, underwater,
+                                                            &pr, &pg, &pb, &prad, &pinten));
+                    if (has_passive) {
+                        push_light_ex(lights, count,
+                                      s_kirby_fade.last_wx, s_kirby_fade.last_wy,
+                                      s_kirby_fade.peak_rad,
+                                      s_kirby_fade.r, s_kirby_fade.g, s_kirby_fade.b,
+                                      s_kirby_fade.peak_inten, 190,
+                                      2, prad, (uint8_t)pinten, ease);
+                    } else {
+                        push_light_ex(lights, count,
+                                      s_kirby_fade.last_wx, s_kirby_fade.last_wy,
+                                      s_kirby_fade.peak_rad,
+                                      s_kirby_fade.r, s_kirby_fade.g, s_kirby_fade.b,
+                                      s_kirby_fade.peak_inten, 190,
+                                      1, 0, 0, ease);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    if (!visible) return;
+    push_kirby_aura_at(lights, count, kx, ky, 1);
 }
 
-static void collect_entity_lights(EmissiveLight *lights, int *count) {
+static void collect_entity_lights(EmissiveLight *lights, int *count,
+                                  int advance, uint64_t df, int *out_mounted_warp_star) {
     const int do_dump = dump_enabled();
     uint8_t kirby_ab = g_ram[0x05E3];
     int boss_slot = (int)(g_ram[0x059A] & 0x7Fu);
+    uint8_t seen_this_frame[EMISSIVE_TOTAL_SLOTS];
+    memset(seen_this_frame, 0, sizeof(seen_this_frame));
+    if (out_mounted_warp_star) *out_mounted_warp_star = 0;
 
     for (int s = 2; s < EMISSIVE_TOTAL_SLOTS; s++) {
         if (!slot_is_visible(s)) {
@@ -563,52 +906,74 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                     /* Spit star / Star Rod ground shot (sub0 can tick down to 0x00 while still flying;
                      * excludes sub0=0x02 Air Puff and frame=0x2F Freeze ice block). */
                     int is_rod = (kirby_ab == ABILITY_STAR_ROD);
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s),
-                               is_rod ? 24 : 22,
-                               0xFF, is_rod ? 0xF2 : 0xEE, is_rod ? 0xBC : 0xB4,
-                               is_rod ? 132 : 114, is_rod ? 185 : 175);
+                    push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                       seen_this_frame, advance, lights, count,
+                                       slot_world_x(s), slot_world_y(s),
+                                       is_rod ? 24 : 22,
+                                       0xFF, is_rod ? 0xF2 : 0xEE, is_rod ? 0xBC : 0xB4,
+                                       is_rod ? 132 : 114, is_rod ? 185 : 175);
                 } else if (sub0 == 0x01 && frame >= 0x10 && frame <= 0x13 && kirby_ab == ABILITY_STAR_ROD) {
                     /* Star Rod flight-mode star shot (Nightmare Orb shooter battle) */
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 22,
-                               0xFF, 0xF2, 0xBC, 128, 185);
+                    push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                       seen_this_frame, advance, lights, count,
+                                       slot_world_x(s), slot_world_y(s), 22,
+                                       0xFF, 0xF2, 0xBC, 128, 185);
                 } else if (sub0 == 0x05) {
                     /* Fire breath flames */
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
-                               0xFF, 0xD0, 0x98, 120, 180);
+                    push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                       seen_this_frame, advance, lights, count,
+                                       slot_world_x(s), slot_world_y(s), 20,
+                                       0xFF, 0xD0, 0x98, 120, 180);
                 } else if (sub0 == 0x03) {
                     /* Beam whip segments (frame 0x2D/0x2E) or UFO/Laser shot (frame 0x20..0x29/0x2C) */
                     if (kirby_ab == ABILITY_UFO || kirby_ab == ABILITY_LASER) {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
-                                   0xC4, 0xF2, 0xFF, 118, 175);
+                        push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                           seen_this_frame, advance, lights, count,
+                                           slot_world_x(s), slot_world_y(s), 20,
+                                           0xC4, 0xF2, 0xFF, 118, 175);
                     } else {
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                                   0xFF, 0xF0, 0xB8, 104, 170);
+                        push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                           seen_this_frame, advance, lights, count,
+                                           slot_world_x(s), slot_world_y(s), 18,
+                                           0xFF, 0xF0, 0xB8, 104, 170);
                     }
                 } else if (sub0 == 0x19) {
                     /* UFO charged shot */
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
-                               0xC4, 0xF2, 0xFF, 144, 185);
+                    push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                       seen_this_frame, advance, lights, count,
+                                       slot_world_x(s), slot_world_y(s), 26,
+                                       0xC4, 0xF2, 0xFF, 144, 185);
                 }
             } else if (cls == ENT_CLASS_KIRBY_FX) {
                 /* Spark electric arcs (frame 0x56/0x57), Fireball dash trail (frame 0x06/0x07),
                  * enemy defeat star pop (frame 0x5A), or Kirby death burst stars (sub0=0x00 frame=0x11). */
                 if (sub0 == 0x01 && (frame == 0x56 || frame == 0x57)) {
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                               0xBC, 0xEC, 0xFF, 112, 175);
+                    push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                       seen_this_frame, advance, lights, count,
+                                       slot_world_x(s), slot_world_y(s), 18,
+                                       0xBC, 0xEC, 0xFF, 112, 175);
                 } else if (sub0 == 0x01 && (frame == 0x06 || frame == 0x07) && kirby_ab == ABILITY_FIREBALL) {
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                               0xFF, 0xC4, 0x90, 112, 175);
+                    push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                       seen_this_frame, advance, lights, count,
+                                       slot_world_x(s), slot_world_y(s), 18,
+                                       0xFF, 0xC4, 0x90, 112, 175);
                 } else if (frame == 0x5A) {
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
-                               0xFF, 0xF0, 0xB4, 112, 175);
+                    push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                       seen_this_frame, advance, lights, count,
+                                       slot_world_x(s), slot_world_y(s), 20,
+                                       0xFF, 0xF0, 0xB4, 112, 175);
                 } else if (sub0 == 0x00 && frame == 0x11) {
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                               0xFF, 0xEE, 0xB4, 104, 160);
+                    push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                       seen_this_frame, advance, lights, count,
+                                       slot_world_x(s), slot_world_y(s), 18,
+                                       0xFF, 0xEE, 0xB4, 104, 160);
                 }
             } else if (cls == ENT_CLASS_GOAL_FX) {
                 if (sub0 == 0x04 && (frame == 0x52 || frame == 0x53)) {
-                    push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
-                               0xFF, 0xF0, 0xB8, 112, 170);
+                    push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                       seen_this_frame, advance, lights, count,
+                                       slot_world_x(s), slot_world_y(s), 20,
+                                       0xFF, 0xF0, 0xB8, 112, 170);
                 }
             }
         } else {
@@ -617,15 +982,19 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                 case ENT_CLASS_KIRBY_FX:
                     if (sub0 == 0x00 && frame == 0x11) {
                         /* Kirby death 8-star burst (spawns across slots 2..17) */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 18,
-                                   0xFF, 0xEE, 0xB4, 104, 160);
+                        push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                           seen_this_frame, advance, lights, count,
+                                           slot_world_x(s), slot_world_y(s), 18,
+                                           0xFF, 0xEE, 0xB4, 104, 160);
                     }
                     break;
                 case ENT_CLASS_GOAL_FX:
                     if (sub0 == 0x04 && (frame == 0x52 || frame == 0x53)) {
                         /* Goal Game launch stars */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 20,
-                                   0xFF, 0xF0, 0xB8, 112, 170);
+                        push_tracked_light(s, cls, sub0, EMISSIVE_FADE_PROJ_FRAMES,
+                                           seen_this_frame, advance, lights, count,
+                                           slot_world_x(s), slot_world_y(s), 20,
+                                           0xFF, 0xF0, 0xB8, 112, 170);
                     }
                     break;
                 case ENT_CLASS_ITEM:
@@ -653,6 +1022,7 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                         if (spr_bank == WARP_STAR_SPR_BANK_MOUNTED &&
                             spr_ptr  == WARP_STAR_SPR_PTR_MOUNTED) {
                             /* Mounted Warp Star in flight (Kirby + Warp Star) */
+                            if (out_mounted_warp_star) *out_mounted_warp_star = 1;
                             int inten = 156 + pulse_tri16(g_frame_count, 14);
                             push_light(lights, count, slot_world_x(s), slot_world_y(s), 36,
                                        0xFF, 0xF0, 0xB8, (uint8_t)inten, 210);
@@ -704,12 +1074,16 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
                 case ENT_CLASS_BOSS_FX:
                     if (sub0 == 0x0A || sub0 == 0x0B) {
                         /* Cross-fire explosions (func_81A9_b17: 64x40 + 40x64 elem=1 Fire) */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 30,
-                                   0xFF, 0xCC, 0x90, 140, 170);
+                        push_tracked_light(s, cls, sub0, EMISSIVE_FADE_FLASH_FRAMES,
+                                           seen_this_frame, advance, lights, count,
+                                           slot_world_x(s), slot_world_y(s), 30,
+                                           0xFF, 0xCC, 0x90, 140, 170);
                     } else if (sub0 == 0x0C) {
                         /* Boss defeat explosion bursts */
-                        push_light(lights, count, slot_world_x(s), slot_world_y(s), 26,
-                                   0xFF, 0xDC, 0xA4, 128, 165);
+                        push_tracked_light(s, cls, sub0, EMISSIVE_FADE_BURST_FRAMES,
+                                           seen_this_frame, advance, lights, count,
+                                           slot_world_x(s), slot_world_y(s), 26,
+                                           0xFF, 0xDC, 0xA4, 128, 165);
                     }
                     break;
                 case ENT_CLASS_WADDLE_DOO:
@@ -1073,6 +1447,36 @@ static void collect_entity_lights(EmissiveLight *lights, int *count) {
             }
         }
     }
+
+    if (advance) {
+        for (int s = 2; s < EMISSIVE_TOTAL_SLOTS; s++) {
+            if (s_tracked[s].active && !seen_this_frame[s]) {
+                spawn_afterglow(&s_tracked[s]);
+                s_tracked[s].active = 0;
+            }
+        }
+    }
+
+    /* Advance and emit lingering afterglows at low priority so they never evict live lights. */
+    for (int i = 0; i < EMISSIVE_MAX_AFTERGLOWS; i++) {
+        AfterglowEntry *ag = &s_afterglows[i];
+        if (!ag->active) continue;
+        if (advance) {
+            if (df >= ag->remaining) {
+                ag->active = 0;
+                continue;
+            }
+            ag->remaining = (uint8_t)(ag->remaining - df);
+        }
+        uint16_t ease = fade_ease_q8(ag->remaining, ag->duration);
+        if (ease == 0) {
+            ag->active = 0;
+            continue;
+        }
+        push_light_ex(lights, count, ag->wx, ag->wy, ag->start_rad,
+                      ag->r, ag->g, ag->b, ag->start_inten, 95,
+                      1, 0, 0, ease);
+    }
 }
 
 /* Scans room metatiles once per room load for Stage Exit Goal Doors:
@@ -1169,28 +1573,54 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
     extern uint8_t g_render_irq_ppumask_before;
 
     /* Cheap early-outs before inspecting entities or palette. */
-    if (!s_enabled || !framebuf || out_w <= 0 || out_h != 240) return;
-    if (out_w > NES_MAX_RENDER_WIDTH) return;
+    if (!s_enabled || !framebuf || out_w <= 0 || out_h != 240 ||
+        out_w > NES_MAX_RENDER_WIDTH) {
+        reset_temporal_state();
+        return;
+    }
     uint8_t ppumask = g_render_irq_fired ? g_render_irq_ppumask_before : g_ppumask;
-    if (!(ppumask & 0x10)) return;
-    if (!kirby_is_in_active_room()) return;
-    if (g_ram[0x05FB] & 0x80) return; /* door transition / cutscene / frozen */
-
-    /* Collect light sources first so 0-light frames skip palette scanning & division. */
-    EmissiveLight lights[EMISSIVE_MAX_LIGHTS];
-    int num_lights = 0;
-    collect_kirby_light(lights, &num_lights);
-    collect_entity_lights(lights, &num_lights);
-    collect_goal_door_lights(lights, &num_lights);
-    if (num_lights == 0) return;
+    if (!(ppumask & 0x10) || !kirby_is_in_active_room() || (g_ram[0x05FB] & 0x80)) {
+        reset_temporal_state();
+        return;
+    }
 
     /* Palette-based ambient modulation + Torch mode detection for unlit dark rooms. */
     int dark_room = 0;
     int env_scale = compute_env_scale(&dark_room);
-    if (env_scale <= 0) return;
+    if (env_scale <= 0) {
+        reset_temporal_state();
+        return;
+    }
+
+    uint16_t room_id = kirby_current_room_id();
+    uint64_t df = 0;
+    int advance = 0;
+    if (!s_temporal_valid || room_id != s_last_room_id || g_frame_count < s_last_frame_count) {
+        reset_temporal_state();
+        s_temporal_valid = 1;
+    } else {
+        df = g_frame_count - s_last_frame_count;
+        if (df > 4) {
+            reset_temporal_state();
+            s_temporal_valid = 1;
+            df = 0;
+        } else if (df > 0) {
+            advance = 1;
+        }
+    }
+    s_last_frame_count = g_frame_count;
+    s_last_room_id = room_id;
+
+    EmissiveLight lights[EMISSIVE_MAX_LIGHTS];
+    int num_lights = 0;
+    int mounted_warp_star = 0;
+    collect_entity_lights(lights, &num_lights, advance, df, &mounted_warp_star);
+    collect_kirby_light(lights, &num_lights, advance, df, mounted_warp_star);
+    collect_goal_door_lights(lights, &num_lights);
+    if (num_lights == 0) return;
 
     ensure_luts();
-    s_sources_this_frame = num_lights;
+    int active_sources = 0;
 
     uint8_t num_screens = g_sram[0x67EE - 0x6000];
     int total_world_width = (int)num_screens * 256;
@@ -1260,21 +1690,33 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
         int eff_intensity = ((int)lt->intensity * env_scale) >> 8;
         int rad = (int)lt->radius;
         if (dark_room) {
-            /* Torch mode: reveal nearby dark-room terrain silhouettes (~40% passive,
-             * ~65% during attacks/projectiles) while keeping the rest of the room
-             * pitch-dark so Light remains rewarding. */
-            if (eff_intensity < 80) {
-                /* Passive luminous ability lantern glow */
-                eff_intensity = 76 + (eff_intensity >> 1); /* ~102..112 */
+            if (lt->fade_target == 1) {
+                /* Apply torch curve at peak first, then fade smoothly to (0, 0). */
+                apply_torch_curve(&rad, &eff_intensity);
+                rad = (rad * (int)lt->fade_ease + 128) >> 8;
+                eff_intensity = (eff_intensity * (int)lt->fade_ease + 128) >> 8;
+            } else if (lt->fade_target == 2) {
+                /* Interpolate between peak torch curve and passive torch curve. */
+                int b_rad = (int)lt->target_rad;
+                int b_int = ((int)lt->target_inten * env_scale) >> 8;
+                apply_torch_curve(&rad, &eff_intensity);
+                apply_torch_curve(&b_rad, &b_int);
+                rad = b_rad + (((rad - b_rad) * (int)lt->fade_ease + 128) >> 8);
+                eff_intensity = b_int + (((eff_intensity - b_int) * (int)lt->fade_ease + 128) >> 8);
             } else {
-                /* Active attack / projectile flare */
-                eff_intensity = 104 + (eff_intensity >> 1); /* ~148..184 */
-                if (eff_intensity > 184) eff_intensity = 184;
+                apply_torch_curve(&rad, &eff_intensity);
             }
-            if (rad < 28) rad = 28;
-            else if (rad + 6 <= EMISSIVE_MAX_RADIUS) rad += 6;
+        } else if (lt->fade_target == 1) {
+            rad = (rad * (int)lt->fade_ease + 128) >> 8;
+            eff_intensity = (eff_intensity * (int)lt->fade_ease + 128) >> 8;
+        } else if (lt->fade_target == 2) {
+            int b_rad = (int)lt->target_rad;
+            int b_int = ((int)lt->target_inten * env_scale) >> 8;
+            rad = b_rad + (((rad - b_rad) * (int)lt->fade_ease + 128) >> 8);
+            eff_intensity = b_int + (((eff_intensity - b_int) * (int)lt->fade_ease + 128) >> 8);
         }
-        if (eff_intensity <= 4) continue;
+        if (rad <= 0 || eff_intensity <= 4) continue;
+        active_sources++;
 
         if (rad > EMISSIVE_MAX_RADIUS) rad = EMISSIVE_MAX_RADIUS;
         int inv_r2 = (int)s_inv_r2_lut[rad];
@@ -1570,5 +2012,6 @@ void kirby_emissive_lights_render(uint32_t *framebuf, int out_w, int out_h, int 
         }
     }
 
+    s_sources_this_frame = active_sources;
     s_pixels_lit_this_frame = lit_pixels;
 }

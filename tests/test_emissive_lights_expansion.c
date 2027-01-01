@@ -760,6 +760,274 @@ static void test_guards(void) {
           "Guard: door transition ($05FB & 0x80) draws nothing");
 }
 
+/* ---- Test 11: Smooth decay for Kirby attacks, consumed abilities, projectiles, explosions & dark rooms ---- */
+static uint32_t px_luma(uint32_t c) {
+    uint32_t r = (c >> 16) & 0xFFu;
+    uint32_t g = (c >> 8)  & 0xFFu;
+    uint32_t b =  c        & 0xFFu;
+    return (r * 77u + g * 150u + b * 29u) >> 8;
+}
+
+static void test_attack_and_projectile_smooth_decay(void) {
+    /* 1. Fireball attack (12f) decays monotonically to passive while following Kirby */
+    setup_base_room(0x002F, 0);
+    g_frame_count = 10;
+    g_ram[0x05E3] = 0x04; /* Fireball */
+    g_ram[0x05E1] = 0x00; /* passive baseline */
+    set_slot(1, 0x01, 0x00, 0x00, 128, 88);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int passive_px = kirby_emissive_lights_rendered_pixels();
+    uint32_t passive_luma = px_luma(s_fb[88 * 256 + 128]);
+
+    /* Attack frame */
+    g_frame_count = 11;
+    g_ram[0x05E1] = 0x0C;
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int prev_px = kirby_emissive_lights_rendered_pixels();
+    uint32_t prev_luma = px_luma(s_fb[88 * 256 + 128]);
+    check(prev_px > passive_px * 2 && prev_luma > passive_luma, "Decay Fireball: attack brighter/wider than passive");
+
+    /* End attack and move Kirby right each frame: decay must follow Kirby and shrink monotonically */
+    g_ram[0x05E1] = 0x00;
+    int kx = 128;
+    for (int f = 1; f <= 12; f++) {
+        g_frame_count = (uint64_t)(11 + f);
+        kx += 2;
+        set_slot(1, 0x01, 0x00, 0x00, (int16_t)kx, 88);
+        fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+        kirby_emissive_lights_render(s_fb, 256, 240, 0);
+        int cur_px = kirby_emissive_lights_rendered_pixels();
+        uint32_t cur_luma = px_luma(s_fb[88 * 256 + kx]);
+        check(kirby_emissive_lights_active_sources() == 1, "Decay Fireball: single merged aura (no double-emit)");
+        check(cur_px <= prev_px && cur_luma <= prev_luma, "Decay Fireball: monotonic shrink & dim");
+        if (f == 1) {
+            check(cur_px > passive_px && cur_px < prev_px, "Decay Fireball: frame 1 begins contracting smoothly");
+        }
+        if (f == 12) {
+            check(cur_px == passive_px && cur_luma == passive_luma, "Decay Fireball: settles at exact passive at f=12");
+        }
+        prev_px = cur_px;
+        prev_luma = cur_luma;
+    }
+
+    /* Repeated render on same g_frame_count (df == 0) must not advance fade */
+    setup_base_room(0x002F, 0);
+    g_frame_count = 20;
+    g_ram[0x05E3] = 0x04;
+    g_ram[0x05E1] = 0x0C;
+    set_slot(1, 0x01, 0x00, 0x00, 128, 88);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    g_frame_count = 21;
+    g_ram[0x05E1] = 0x00;
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int df0_px_a = kirby_emissive_lights_rendered_pixels();
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int df0_px_b = kirby_emissive_lights_rendered_pixels();
+    check(df0_px_a == df0_px_b, "Decay: df==0 repeat render does not advance timer");
+
+    /* 2. Single-use ability consumed (Crash: $05E3 -> 0xFF, 18f) fades smoothly to 0 */
+    setup_base_room(0x002F, 0);
+    g_frame_count = 30;
+    g_ram[0x05E3] = 0x13; /* Crash */
+    g_ram[0x05E1] = 0x0C;
+    set_slot(1, 0x01, 0x00, 0x00, 128, 88);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    prev_px = kirby_emissive_lights_rendered_pixels();
+
+    g_ram[0x05E3] = 0xFF; /* consumed */
+    g_ram[0x05E1] = 0x00;
+    for (int f = 1; f <= 18; f++) {
+        g_frame_count = (uint64_t)(30 + f);
+        fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+        kirby_emissive_lights_render(s_fb, 256, 240, 0);
+        int cur_px = kirby_emissive_lights_rendered_pixels();
+        check(cur_px <= prev_px, "Decay Crash: monotonic shrink to 0");
+        if (f == 1) check(cur_px > 1000 && cur_px < prev_px, "Decay Crash: still bright on f=1 after consume");
+        if (f == 18) check(cur_px == 0 && kirby_emissive_lights_active_sources() == 0, "Decay Crash: fully gone at f=18");
+        prev_px = cur_px;
+    }
+
+    /* 3. Switching ability cancels previous color; re-attack restores peak immediately */
+    setup_base_room(0x002F, 0);
+    g_frame_count = 40;
+    g_ram[0x05E3] = 0x04; /* Fireball (warm orange) */
+    g_ram[0x05E1] = 0x0C;
+    set_slot(1, 0x01, 0x00, 0x00, 128, 88);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int fire_peak_px = kirby_emissive_lights_rendered_pixels();
+
+    g_frame_count = 41;
+    g_ram[0x05E1] = 0x00; /* fading */
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+
+    g_frame_count = 42;
+    g_ram[0x05E3] = 0x01; /* switch to Spark (cool cyan) */
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    uint32_t sc = s_fb[88 * 256 + 128];
+    check((sc & 0xFFu) > ((sc >> 16) & 0xFFu), "Decay: switching Fireball->Spark drops orange fade immediately");
+
+    g_frame_count = 43;
+    g_ram[0x05E3] = 0x04; /* re-test re-attack */
+    g_ram[0x05E1] = 0x0C;
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    g_frame_count = 44;
+    g_ram[0x05E1] = 0x00;
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    g_frame_count = 45;
+    g_ram[0x05E1] = 0x0C;
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    check(kirby_emissive_lights_rendered_pixels() >= fire_peak_px - 20, "Decay: re-attack mid-fade restores peak immediately");
+
+    /* 4. Entering water during Fireball fades smoothly to 0 */
+    g_frame_count = 46;
+    g_ram[0x05E1] = 0x00;
+    g_ram[0x05F7] = 1; /* underwater */
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int uw_f1 = kirby_emissive_lights_rendered_pixels();
+    check(uw_f1 > 0 && uw_f1 < fire_peak_px, "Decay underwater: Fireball fades instead of hard cut");
+
+    /* 5. Fireball trail (cls=0x02 frame=0x06) leaves fixed afterglow (8f) even if slot is reused */
+    setup_base_room(0x002F, 0);
+    g_frame_count = 50;
+    g_ram[0x05E3] = 0x04;
+    set_slot(3, 0x02, 0x01, 0x06, 96, 88); /* Fireball dash trail */
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    prev_px = kirby_emissive_lights_rendered_pixels();
+
+    /* Immediately reuse slot 3 for a different player shot (Beam whip at x=180) */
+    g_frame_count = 51;
+    set_slot(3, 0x03, 0x03, 0x2D, 180, 88);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    check(s_fb[88 * 256 + 96] != COLOR_TERRAIN, "Afterglow: slot reuse preserves Fireball trail glow at old (96,88)");
+    check(s_fb[88 * 256 + 180] != COLOR_TERRAIN, "Afterglow: new entity at (180,88) also emits live light");
+
+    /* Hide slot 3 -> trail afterglow finishes by f=8 from spawn (frame 58) */
+    g_sram[(0x6128 - 0x6000) + 3] = 0xFF;
+    g_frame_count = 58;
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    check(s_fb[88 * 256 + 96] == COLOR_TERRAIN, "Afterglow: Fireball trail fully expired at f=8");
+
+    /* 6. Cross-fire explosion (cls=0x0D sub0=0x0A) leaves fixed 18f afterglow */
+    setup_base_room(0x002F, 0);
+    g_frame_count = 60;
+    set_slot(10, 0x0D, 0x0A, 0x01, 128, 88);
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    prev_px = kirby_emissive_lights_rendered_pixels();
+
+    g_sram[(0x6128 - 0x6000) + 10] = 0xFF;
+    g_frame_count = 61;
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int ex_f1 = kirby_emissive_lights_rendered_pixels();
+    check(ex_f1 > 400 && ex_f1 < prev_px, "Afterglow: cross-fire explosion decays smoothly on f=1");
+    g_frame_count = 64; /* df = 3 (remaining 17 -> 14) */
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    int ex_f4 = kirby_emissive_lights_rendered_pixels();
+    check(ex_f4 > 0 && ex_f4 < ex_f1, "Afterglow: cross-fire explosion shrinks monotonically");
+    /* Jump > 4 frames resets temporal state cleanly */
+    g_frame_count = 75;
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    check(kirby_emissive_lights_rendered_pixels() == 0, "Decay reset: frame jump > 4 clears afterglows");
+
+    /* 7. Dark-room Torch mode: consumed Light fades monotonically with NO torch-floor jump */
+    setup_base_room(0x00EA, 1);
+    g_frame_count = 80;
+    g_ram[0x05E3] = 0x14; /* Light */
+    g_ram[0x05E1] = 0x0C;
+    set_slot(1, 0x01, 0x00, 0x00, 128, 88);
+    fill_fb(s_fb, 256, 240, COLOR_DARK_BG);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    prev_px = kirby_emissive_lights_rendered_pixels();
+
+    g_ram[0x05E3] = 0xFF; /* Light consumed */
+    g_ram[0x05E1] = 0x00;
+    for (int f = 1; f <= 18; f++) {
+        g_frame_count = (uint64_t)(80 + f);
+        fill_fb(s_fb, 256, 240, COLOR_DARK_BG);
+        kirby_emissive_lights_render(s_fb, 256, 240, 0);
+        int cur_px = kirby_emissive_lights_rendered_pixels();
+        check(cur_px <= prev_px, "DarkRoom Decay: Light shrinks monotonically with no torch floor jump");
+        if (f == 18) check(cur_px == 0, "DarkRoom Decay: Light reaches 0 at f=18");
+        prev_px = cur_px;
+    }
+
+    /* 8. Afterglows never evict live lights under 16-light cap */
+    setup_base_room(0x002F, 0);
+    g_frame_count = 100;
+    set_slot(2, 0x03, 0x05, 0x00, 40, 88); /* Fire flame -> will become afterglow */
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+
+    g_frame_count = 101;
+    /* Replace with 16 live emitters (slots 2..17) */
+    for (int s = 2; s <= 8; s++) {
+        set_slot(s, 0x03, 0x03, 0x2D, (int16_t)(80 + s * 10), 140);
+    }
+    for (int s = 9; s <= 17; s++) {
+        set_slot(s, 0x0F, 0x02, 0x00, (int16_t)(60 + (s - 9) * 18), 32);
+    }
+    fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+    kirby_emissive_lights_render(s_fb, 256, 240, 0);
+    check(kirby_emissive_lights_active_sources() == 16, "Afterglow cap: capped at 16");
+    check(s_fb[88 * 256 + 40] == COLOR_TERRAIN, "Afterglow cap: low-prio afterglow yields to 16 live lights");
+    check(s_fb[32 * 256 + 60] != COLOR_TERRAIN, "Afterglow cap: live Waddle Doo (prio 105) preserved");
+
+    /* 9. Room change, door transition, fade-out & disable all clear temporal state */
+    for (int mode = 0; mode < 4; mode++) {
+        setup_base_room(0x002F, 0);
+        g_frame_count = 120;
+        g_ram[0x05E3] = 0x13; /* Crash */
+        g_ram[0x05E1] = 0x0C;
+        set_slot(1, 0x01, 0x00, 0x00, 128, 88);
+        fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+        kirby_emissive_lights_render(s_fb, 256, 240, 0);
+
+        g_frame_count = 121;
+        g_ram[0x05E3] = 0xFF;
+        g_ram[0x05E1] = 0x00;
+        if (mode == 0) { /* room change */
+            g_ram[0x055E] = 0x30;
+        } else if (mode == 1) { /* door transition flag */
+            g_ram[0x05FB] = 0x80;
+            fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+            kirby_emissive_lights_render(s_fb, 256, 240, 0);
+            g_ram[0x05FB] = 0x00;
+            g_frame_count = 122;
+        } else if (mode == 2) { /* palette fade-out */
+            g_ppu_pal[13] = 0x17; g_ppu_pal[17] = 0x15;
+            fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+            kirby_emissive_lights_render(s_fb, 256, 240, 0);
+            g_ppu_pal[13] = 0x37; g_ppu_pal[17] = 0x35;
+            g_frame_count = 122;
+        } else { /* disabled then re-enabled */
+            kirby_emissive_lights_set_enabled(0);
+            kirby_emissive_lights_set_enabled(1);
+        }
+        fill_fb(s_fb, 256, 240, COLOR_TERRAIN);
+        kirby_emissive_lights_render(s_fb, 256, 240, 0);
+        check(kirby_emissive_lights_rendered_pixels() == 0, "Decay reset: room/door/fade/disable clears state");
+    }
+}
+
 int main(void) {
     test_guards();
     test_bug_e1_shotzo_vs_laser();
@@ -771,6 +1039,7 @@ int main(void) {
     test_dark_room_torch_mode();
     test_priority_cap();
     test_43_and_169_bounds();
+    test_attack_and_projectile_smooth_decay();
 
     if (g_failures > 0) {
         fprintf(stderr, "%d test(s) failed\n", g_failures);
