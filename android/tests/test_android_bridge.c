@@ -51,6 +51,12 @@ static int s_smooth_sprites = 0;
 static int s_reflections = 0;
 static int s_underwater_translucency = 0;
 static int s_emissive_lights = 0;
+static int s_env_effects = 0;
+static int s_env_wind_currents = 1;
+static int s_env_water_caustics = 1;
+static int s_env_snowfall = 1;
+static int s_env_ice_aurora = 1;
+static int s_env_starfield = 1;
 static int s_ability_colors = 0;
 static int s_animated_stars = 0;
 static int s_clean_scrolling = 1;
@@ -61,6 +67,7 @@ static int s_stereo_sfx_width = 75;
 static int s_jump_buffer = 0;
 static int s_coyote_time = 0;
 static int s_hover_button = 0;
+static int s_keep_ability = 0;
 static int s_last_saved_slot = 0;
 static int s_last_loaded_slot = 0;
 static int s_can_undo = 0;
@@ -103,6 +110,7 @@ void runner_import_srm_and_reset(const char *temp_path) {
 void runner_flush_sram(void) { s_flush_calls++; }
 const char *save_ram_path(void) { return "/tmp/kirby_test.srm"; }
 uint32_t crc32_compute(const uint8_t *buf, size_t len) { (void)buf; (void)len; return 0xD7794AFCu; }
+uint32_t game_get_expected_crc32(void) { return 0xD7794AFCu; }
 
 void kirby_wide_actors_set_enabled(int enabled) { s_wide_actors = enabled ? 1 : 0; }
 int  kirby_wide_actors_is_enabled(void) { return s_wide_actors; }
@@ -114,6 +122,17 @@ void kirby_underwater_translucency_set_enabled(int enabled) { s_underwater_trans
 int  kirby_underwater_translucency_is_enabled(void) { return s_underwater_translucency; }
 void kirby_emissive_lights_set_enabled(int enabled) { s_emissive_lights = enabled ? 1 : 0; }
 int  kirby_emissive_lights_is_enabled(void) { return s_emissive_lights; }
+void kirby_env_effects_set_enabled(int enabled) { s_env_effects = enabled ? 1 : 0; }
+void kirby_env_effects_set_wind_currents(int enabled) { s_env_wind_currents = enabled ? 1 : 0; }
+int  kirby_env_effects_get_wind_currents(void) { return s_env_wind_currents; }
+void kirby_env_effects_set_water_caustics(int enabled) { s_env_water_caustics = enabled ? 1 : 0; }
+int  kirby_env_effects_get_water_caustics(void) { return s_env_water_caustics; }
+void kirby_env_effects_set_snowfall(int enabled) { s_env_snowfall = enabled ? 1 : 0; }
+int  kirby_env_effects_get_snowfall(void) { return s_env_snowfall; }
+void kirby_env_effects_set_ice_aurora(int enabled) { s_env_ice_aurora = enabled ? 1 : 0; }
+int  kirby_env_effects_get_ice_aurora(void) { return s_env_ice_aurora; }
+void kirby_env_effects_set_starfield(int enabled) { s_env_starfield = enabled ? 1 : 0; }
+int  kirby_env_effects_get_starfield(void) { return s_env_starfield; }
 void kirby_ability_colors_set_mode(int mode) {
     if (mode < 0 || mode > 2) mode = 0;
     s_ability_colors = mode;
@@ -156,6 +175,11 @@ void kirby_jump_assist_set_hover_button_mode(int mode) {
     s_hover_button = mode;
 }
 int  kirby_jump_assist_get_hover_button_mode(void) { return s_hover_button; }
+void kirby_ability_retention_set_mode(int mode) {
+    if (mode < 0 || mode > 2) mode = 0;
+    s_keep_ability = mode;
+}
+int  kirby_ability_retention_get_mode(void) { return s_keep_ability; }
 
 /* ---- Forward declarations of JNI exports under test ---- */
 extern void     kirby_android_request_quit(void);
@@ -190,6 +214,16 @@ extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetUnderwaterTransluc
 extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeGetUnderwaterTranslucency(JNIEnv *, jclass);
 extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEmissiveLights(JNIEnv *, jclass, jboolean);
 extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEmissiveLights(JNIEnv *, jclass);
+extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvWindCurrents(JNIEnv *, jclass, jboolean);
+extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWindCurrents(JNIEnv *, jclass);
+extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvWaterCaustics(JNIEnv *, jclass, jboolean);
+extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWaterCaustics(JNIEnv *, jclass);
+extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvSnowfall(JNIEnv *, jclass, jboolean);
+extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvSnowfall(JNIEnv *, jclass);
+extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvIceAurora(JNIEnv *, jclass, jboolean);
+extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvIceAurora(JNIEnv *, jclass);
+extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvStarfield(JNIEnv *, jclass, jboolean);
+extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvStarfield(JNIEnv *, jclass);
 extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetAbilityColors(JNIEnv *, jclass, jint);
 extern jint     Java_org_nesrecomp_kirby_KirbyBridge_nativeGetAbilityColors(JNIEnv *, jclass);
 extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetAnimatedStars(JNIEnv *, jclass, jboolean);
@@ -214,6 +248,8 @@ extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetCoyoteTime(JNIEnv 
 extern jint     Java_org_nesrecomp_kirby_KirbyBridge_nativeGetCoyoteTime(JNIEnv *, jclass);
 extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetHoverButton(JNIEnv *, jclass, jint);
 extern jint     Java_org_nesrecomp_kirby_KirbyBridge_nativeGetHoverButton(JNIEnv *, jclass);
+extern void     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetKeepAbilityOnHit(JNIEnv *, jclass, jint);
+extern jint     Java_org_nesrecomp_kirby_KirbyBridge_nativeGetKeepAbilityOnHit(JNIEnv *, jclass);
 extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeSavestate(JNIEnv *, jclass, jint, jboolean);
 extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeCanUndoSavestate(JNIEnv *, jclass);
 extern jboolean Java_org_nesrecomp_kirby_KirbyBridge_nativeUndoSavestate(JNIEnv *, jclass);
@@ -238,10 +274,73 @@ static void test_overclock_default_and_toggle(void) {
     CHECK(g_nes_config.overclock_pct == 100); /* preserves configured pct like desktop */
 }
 
+static void test_env_effects_masterless_android_flow(void) {
+    config_set_defaults(&g_nes_config);
+    s_env_effects = 0;
+    s_env_wind_currents = 1;
+    s_env_water_caustics = 1;
+    s_env_snowfall = 1;
+    s_env_ice_aurora = 1;
+    s_env_starfield = 1;
+
+    /* With master OFF (default config.ini), all 5 getters must report FALSE. */
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWindCurrents(NULL, NULL) == JNI_FALSE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWaterCaustics(NULL, NULL) == JNI_FALSE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvSnowfall(NULL, NULL) == JNI_FALSE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvIceAurora(NULL, NULL) == JNI_FALSE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvStarfield(NULL, NULL) == JNI_FALSE);
+
+    /* Turning an already-off effect OFF while master is OFF must not flip master ON. */
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvSnowfall(NULL, NULL, JNI_FALSE);
+    kirby_android_frame_sync();
+    CHECK(g_nes_config.env_effects == 0);
+    CHECK(s_env_effects == 0);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWindCurrents(NULL, NULL) == JNI_FALSE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvSnowfall(NULL, NULL) == JNI_FALSE);
+
+    /* Turning only Wind ON from master-off must isolate Wind and clear the other 4. */
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvWindCurrents(NULL, NULL, JNI_TRUE);
+    kirby_android_frame_sync();
+    CHECK(g_nes_config.env_effects == 1);
+    CHECK(s_env_effects == 1);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWindCurrents(NULL, NULL) == JNI_TRUE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWaterCaustics(NULL, NULL) == JNI_FALSE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvSnowfall(NULL, NULL) == JNI_FALSE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvIceAurora(NULL, NULL) == JNI_FALSE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvStarfield(NULL, NULL) == JNI_FALSE);
+
+    /* Turning Snowfall ON while master is ON keeps Wind enabled. */
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvSnowfall(NULL, NULL, JNI_TRUE);
+    kirby_android_frame_sync();
+    CHECK(g_nes_config.env_effects == 1);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWindCurrents(NULL, NULL) == JNI_TRUE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvSnowfall(NULL, NULL) == JNI_TRUE);
+
+    /* Turning Wind OFF leaves Snowfall and master ON. */
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvWindCurrents(NULL, NULL, JNI_FALSE);
+    kirby_android_frame_sync();
+    CHECK(g_nes_config.env_effects == 1);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWindCurrents(NULL, NULL) == JNI_FALSE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvSnowfall(NULL, NULL) == JNI_TRUE);
+
+    /* Turning the last active effect OFF turns master back OFF. */
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvSnowfall(NULL, NULL, JNI_FALSE);
+    kirby_android_frame_sync();
+    CHECK(g_nes_config.env_effects == 0);
+    CHECK(s_env_effects == 0);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvSnowfall(NULL, NULL) == JNI_FALSE);
+}
+
 static void test_v060_settings_and_config_roundtrip(void) {
     config_set_defaults(&g_nes_config);
+    s_env_effects = 0;
+    s_env_wind_currents = 1;
+    s_env_water_caustics = 1;
+    s_env_snowfall = 1;
+    s_env_ice_aurora = 1;
+    s_env_starfield = 1;
 
-    /* Enqueue >16 commands in one batch to exercise MAX_CMDS=32 queue capacity */
+    /* Enqueue 31 commands in one batch to exercise MAX_CMDS=64 queue capacity */
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetAspectMode(NULL, NULL, 2); /* 21:9 */
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetZoomMode(NULL, NULL, 2);   /* 125% */
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetCrtAspect(NULL, NULL, JNI_TRUE);
@@ -256,6 +355,11 @@ static void test_v060_settings_and_config_roundtrip(void) {
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetWaterReflections(NULL, NULL, JNI_TRUE);
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetUnderwaterTranslucency(NULL, NULL, JNI_TRUE);
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEmissiveLights(NULL, NULL, JNI_TRUE);
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvWindCurrents(NULL, NULL, JNI_TRUE);
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvWaterCaustics(NULL, NULL, JNI_TRUE);
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvSnowfall(NULL, NULL, JNI_TRUE);
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvIceAurora(NULL, NULL, JNI_TRUE);
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvStarfield(NULL, NULL, JNI_TRUE);
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetAbilityColors(NULL, NULL, 2); /* RGB */
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetAnimatedStars(NULL, NULL, JNI_TRUE);
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetCleanScrolling(NULL, NULL, JNI_FALSE);
@@ -268,6 +372,7 @@ static void test_v060_settings_and_config_roundtrip(void) {
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetJumpBuffer(NULL, NULL, 6);
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetCoyoteTime(NULL, NULL, 4);
     Java_org_nesrecomp_kirby_KirbyBridge_nativeSetHoverButton(NULL, NULL, 2); /* Jump Only */
+    Java_org_nesrecomp_kirby_KirbyBridge_nativeSetKeepAbilityOnHit(NULL, NULL, 1); /* Modern */
 
     kirby_android_frame_sync();
 
@@ -286,6 +391,11 @@ static void test_v060_settings_and_config_roundtrip(void) {
     CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetWaterReflections(NULL, NULL) == JNI_TRUE);
     CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetUnderwaterTranslucency(NULL, NULL) == JNI_TRUE);
     CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEmissiveLights(NULL, NULL) == JNI_TRUE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWindCurrents(NULL, NULL) == JNI_TRUE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWaterCaustics(NULL, NULL) == JNI_TRUE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvSnowfall(NULL, NULL) == JNI_TRUE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvIceAurora(NULL, NULL) == JNI_TRUE);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvStarfield(NULL, NULL) == JNI_TRUE);
     CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetAbilityColors(NULL, NULL) == 2);
     CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetAnimatedStars(NULL, NULL) == JNI_TRUE);
     CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetCleanScrolling(NULL, NULL) == JNI_FALSE);
@@ -298,6 +408,7 @@ static void test_v060_settings_and_config_roundtrip(void) {
     CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetJumpBuffer(NULL, NULL) == 6);
     CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetCoyoteTime(NULL, NULL) == 4);
     CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetHoverButton(NULL, NULL) == 2);
+    CHECK(Java_org_nesrecomp_kirby_KirbyBridge_nativeGetKeepAbilityOnHit(NULL, NULL) == 1);
 
     /* Reload config.ini from disk into a fresh default struct and verify every field persisted */
     config_set_defaults(&g_nes_config);
@@ -318,6 +429,12 @@ static void test_v060_settings_and_config_roundtrip(void) {
     CHECK(g_nes_config.reflections == 1);
     CHECK(g_nes_config.underwater_translucency == 1);
     CHECK(g_nes_config.emissive_lights == 1);
+    CHECK(g_nes_config.env_effects == 1);
+    CHECK(g_nes_config.env_wind_currents == 1);
+    CHECK(g_nes_config.env_water_caustics == 1);
+    CHECK(g_nes_config.env_snowfall == 1);
+    CHECK(g_nes_config.env_ice_aurora == 1);
+    CHECK(g_nes_config.env_starfield == 1);
     CHECK(g_nes_config.ability_colors == 2);
     CHECK(g_nes_config.animated_stars == 1);
     CHECK(g_nes_config.clean_scrolling == 0);
@@ -330,6 +447,7 @@ static void test_v060_settings_and_config_roundtrip(void) {
     CHECK(g_nes_config.jump_buffer_frames == 6);
     CHECK(g_nes_config.coyote_time_frames == 4);
     CHECK(g_nes_config.hover_button_mode == 2);
+    CHECK(g_nes_config.keep_ability_on_hit == 1);
 }
 
 static void test_clamping_and_input_and_savestate(void) {
@@ -387,6 +505,7 @@ int main(void) {
     setenv("RECOMPLAUNCHER_DATA", s_test_dir, 1);
 
     test_overclock_default_and_toggle();
+    test_env_effects_masterless_android_flow();
     test_v060_settings_and_config_roundtrip();
     test_clamping_and_input_and_savestate();
 

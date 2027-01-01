@@ -89,6 +89,17 @@ extern void kirby_underwater_translucency_set_enabled(int enabled);
 extern int  kirby_underwater_translucency_is_enabled(void);
 extern void kirby_emissive_lights_set_enabled(int enabled);
 extern int  kirby_emissive_lights_is_enabled(void);
+extern void kirby_env_effects_set_enabled(int enabled);
+extern void kirby_env_effects_set_wind_currents(int enabled);
+extern int  kirby_env_effects_get_wind_currents(void);
+extern void kirby_env_effects_set_water_caustics(int enabled);
+extern int  kirby_env_effects_get_water_caustics(void);
+extern void kirby_env_effects_set_snowfall(int enabled);
+extern int  kirby_env_effects_get_snowfall(void);
+extern void kirby_env_effects_set_ice_aurora(int enabled);
+extern int  kirby_env_effects_get_ice_aurora(void);
+extern void kirby_env_effects_set_starfield(int enabled);
+extern int  kirby_env_effects_get_starfield(void);
 extern void kirby_ability_colors_set_mode(int mode);
 extern int  kirby_ability_colors_get_mode(void);
 extern void kirby_animated_stars_set_enabled(int enabled);
@@ -109,6 +120,8 @@ extern void kirby_jump_assist_set_coyote_time_frames(int frames);
 extern int  kirby_jump_assist_get_coyote_time_frames(void);
 extern void kirby_jump_assist_set_hover_button_mode(int mode);
 extern int  kirby_jump_assist_get_hover_button_mode(void);
+extern void kirby_ability_retention_set_mode(int mode);
+extern int  kirby_ability_retention_get_mode(void);
 
 /* ---- Atomics for Lock-Free Button & Pause Sync ---- */
 static atomic_uint_least8_t g_android_touch_mask = 0;
@@ -141,6 +154,11 @@ enum AndroidCmdType {
     CMD_SET_WATER_REFLECTIONS,
     CMD_SET_UNDERWATER_TRANSLUCENCY,
     CMD_SET_EMISSIVE_LIGHTS,
+    CMD_SET_ENV_WIND_CURRENTS,
+    CMD_SET_ENV_WATER_CAUSTICS,
+    CMD_SET_ENV_SNOWFALL,
+    CMD_SET_ENV_ICE_AURORA,
+    CMD_SET_ENV_STARFIELD,
     CMD_SET_ABILITY_COLORS,
     CMD_SET_ANIMATED_STARS,
     CMD_SET_CLEAN_SCROLLING,
@@ -153,6 +171,7 @@ enum AndroidCmdType {
     CMD_SET_JUMP_BUFFER,
     CMD_SET_COYOTE_TIME,
     CMD_SET_HOVER_BUTTON,
+    CMD_SET_KEEP_ABILITY_ON_HIT,
     CMD_SAVESTATE_SAVE,
     CMD_SAVESTATE_LOAD,
     CMD_SAVESTATE_UNDO,
@@ -166,7 +185,7 @@ typedef struct {
     char str_arg[512];
 } AndroidCmd;
 
-#define MAX_CMDS 32
+#define MAX_CMDS 64
 static AndroidCmd g_cmd_queue[MAX_CMDS];
 static int g_cmd_head = 0;
 static int g_cmd_tail = 0;
@@ -192,6 +211,66 @@ static void queue_cmd(int type, int arg1, const char *str_arg) {
     }
 
     if (g_cmd_mutex) SDL_UnlockMutex(g_cmd_mutex);
+}
+
+static void apply_android_env_effect(int cmd_type, int enabled) {
+    int en = enabled ? 1 : 0;
+
+    if (en && !g_nes_config.env_effects) {
+        /* Starting from master-off config (defaults have sub-flags=1):
+         * isolate only the effect the user just turned on. */
+        g_nes_config.env_wind_currents  = 0;
+        g_nes_config.env_water_caustics = 0;
+        g_nes_config.env_snowfall       = 0;
+        g_nes_config.env_ice_aurora     = 0;
+        g_nes_config.env_starfield      = 0;
+        kirby_env_effects_set_wind_currents(0);
+        kirby_env_effects_set_water_caustics(0);
+        kirby_env_effects_set_snowfall(0);
+        kirby_env_effects_set_ice_aurora(0);
+        kirby_env_effects_set_starfield(0);
+    }
+
+    switch (cmd_type) {
+        case CMD_SET_ENV_WIND_CURRENTS:
+            g_nes_config.env_wind_currents = en;
+            kirby_env_effects_set_wind_currents(en);
+            break;
+        case CMD_SET_ENV_WATER_CAUSTICS:
+            g_nes_config.env_water_caustics = en;
+            kirby_env_effects_set_water_caustics(en);
+            break;
+        case CMD_SET_ENV_SNOWFALL:
+            g_nes_config.env_snowfall = en;
+            kirby_env_effects_set_snowfall(en);
+            break;
+        case CMD_SET_ENV_ICE_AURORA:
+            g_nes_config.env_ice_aurora = en;
+            kirby_env_effects_set_ice_aurora(en);
+            break;
+        case CMD_SET_ENV_STARFIELD:
+            g_nes_config.env_starfield = en;
+            kirby_env_effects_set_starfield(en);
+            break;
+        default:
+            return;
+    }
+
+    int any_on = g_nes_config.env_wind_currents  ||
+                 g_nes_config.env_water_caustics ||
+                 g_nes_config.env_snowfall       ||
+                 g_nes_config.env_ice_aurora     ||
+                 g_nes_config.env_starfield;
+
+    if (en) {
+        g_nes_config.env_effects = 1;
+        kirby_env_effects_set_enabled(1);
+    } else if (!any_on) {
+        g_nes_config.env_effects = 0;
+        kirby_env_effects_set_enabled(0);
+    }
+
+    config_save(config_path());
 }
 
 static void kirby_android_drain_commands(void) {
@@ -283,6 +362,13 @@ static void kirby_android_drain_commands(void) {
                 g_nes_config.emissive_lights = cmd.arg1 ? 1 : 0;
                 config_save(config_path());
                 break;
+            case CMD_SET_ENV_WIND_CURRENTS:
+            case CMD_SET_ENV_WATER_CAUSTICS:
+            case CMD_SET_ENV_SNOWFALL:
+            case CMD_SET_ENV_ICE_AURORA:
+            case CMD_SET_ENV_STARFIELD:
+                apply_android_env_effect(cmd.type, cmd.arg1);
+                break;
             case CMD_SET_ABILITY_COLORS:
                 kirby_ability_colors_set_mode(cmd.arg1);
                 g_nes_config.ability_colors = kirby_ability_colors_get_mode();
@@ -344,6 +430,11 @@ static void kirby_android_drain_commands(void) {
             case CMD_SET_HOVER_BUTTON:
                 kirby_jump_assist_set_hover_button_mode(cmd.arg1);
                 g_nes_config.hover_button_mode = kirby_jump_assist_get_hover_button_mode();
+                config_save(config_path());
+                break;
+            case CMD_SET_KEEP_ABILITY_ON_HIT:
+                kirby_ability_retention_set_mode(cmd.arg1);
+                g_nes_config.keep_ability_on_hit = kirby_ability_retention_get_mode();
                 config_save(config_path());
                 break;
             case CMD_SAVESTATE_SAVE:
@@ -586,6 +677,66 @@ Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEmissiveLights(JNIEnv *env, jclass
 }
 
 JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvWindCurrents(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_ENV_WIND_CURRENTS, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWindCurrents(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (g_nes_config.env_effects && kirby_env_effects_get_wind_currents()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvWaterCaustics(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_ENV_WATER_CAUSTICS, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvWaterCaustics(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (g_nes_config.env_effects && kirby_env_effects_get_water_caustics()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvSnowfall(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_ENV_SNOWFALL, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvSnowfall(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (g_nes_config.env_effects && kirby_env_effects_get_snowfall()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvIceAurora(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_ENV_ICE_AURORA, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvIceAurora(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (g_nes_config.env_effects && kirby_env_effects_get_ice_aurora()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetEnvStarfield(JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_ENV_STARFIELD, enabled ? 1 : 0, NULL);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetEnvStarfield(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (g_nes_config.env_effects && kirby_env_effects_get_starfield()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeSetAbilityColors(JNIEnv *env, jclass clazz, jint mode) {
     (void)env; (void)clazz;
     queue_cmd(CMD_SET_ABILITY_COLORS, (int)mode, NULL);
@@ -727,6 +878,18 @@ JNIEXPORT jint JNICALL
 Java_org_nesrecomp_kirby_KirbyBridge_nativeGetHoverButton(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return (jint)kirby_jump_assist_get_hover_button_mode();
+}
+
+JNIEXPORT void JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeSetKeepAbilityOnHit(JNIEnv *env, jclass clazz, jint mode) {
+    (void)env; (void)clazz;
+    queue_cmd(CMD_SET_KEEP_ABILITY_ON_HIT, (int)mode, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nesrecomp_kirby_KirbyBridge_nativeGetKeepAbilityOnHit(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)kirby_ability_retention_get_mode();
 }
 
 JNIEXPORT jboolean JNICALL

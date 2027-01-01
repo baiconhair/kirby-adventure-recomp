@@ -96,6 +96,7 @@ set(GAME_SRCS
     ${KIRBY_ROOT}/kirby_wide_actors.c
     ${KIRBY_ROOT}/kirby_spatial_sfx.c
     ${KIRBY_ROOT}/kirby_jump_assist.c
+    ${KIRBY_ROOT}/kirby_ability_retention.c
     ${KIRBY_ROOT}/generated/kirby_dispatch.c
 )
 

@@ -42,6 +42,10 @@ object KirbyBridge {
     const val HOVER_BOTH: Int = 1 // Jump + Up (Both)
     const val HOVER_JUMP: Int = 2 // Jump Only (A)
 
+    const val KEEP_ABILITY_OFF: Int = 0    // Off (Original NES)
+    const val KEEP_ABILITY_MODERN: Int = 1 // Modern (Chance)
+    const val KEEP_ABILITY_ALWAYS: Int = 2 // Always (Never Lose)
+
     @JvmStatic external fun nativeSetTouchButtons(mask: Int)
     @JvmStatic external fun nativeTriggerStartTap()
     @JvmStatic external fun nativeSetMenuPaused(paused: Boolean)
@@ -73,6 +77,16 @@ object KirbyBridge {
     @JvmStatic external fun nativeGetUnderwaterTranslucency(): Boolean
     @JvmStatic external fun nativeSetEmissiveLights(enabled: Boolean)
     @JvmStatic external fun nativeGetEmissiveLights(): Boolean
+    @JvmStatic external fun nativeSetEnvWindCurrents(enabled: Boolean)
+    @JvmStatic external fun nativeGetEnvWindCurrents(): Boolean
+    @JvmStatic external fun nativeSetEnvWaterCaustics(enabled: Boolean)
+    @JvmStatic external fun nativeGetEnvWaterCaustics(): Boolean
+    @JvmStatic external fun nativeSetEnvSnowfall(enabled: Boolean)
+    @JvmStatic external fun nativeGetEnvSnowfall(): Boolean
+    @JvmStatic external fun nativeSetEnvIceAurora(enabled: Boolean)
+    @JvmStatic external fun nativeGetEnvIceAurora(): Boolean
+    @JvmStatic external fun nativeSetEnvStarfield(enabled: Boolean)
+    @JvmStatic external fun nativeGetEnvStarfield(): Boolean
     @JvmStatic external fun nativeSetAbilityColors(mode: Int)
     @JvmStatic external fun nativeGetAbilityColors(): Int
     @JvmStatic external fun nativeSetAnimatedStars(enabled: Boolean)
@@ -97,6 +111,8 @@ object KirbyBridge {
     @JvmStatic external fun nativeGetCoyoteTime(): Int
     @JvmStatic external fun nativeSetHoverButton(mode: Int)
     @JvmStatic external fun nativeGetHoverButton(): Int
+    @JvmStatic external fun nativeSetKeepAbilityOnHit(mode: Int)
+    @JvmStatic external fun nativeGetKeepAbilityOnHit(): Int
     @JvmStatic external fun nativeHasSavestate(slot: Int): Boolean
     @JvmStatic external fun nativeSavestate(slot: Int, isSave: Boolean): Boolean
     @JvmStatic external fun nativeCanUndoSavestate(): Boolean

@@ -38,11 +38,12 @@ class QuickMenuDialog(
     private var borderIntensity = KirbyBridge.nativeGetBorderIntensity()
     private var cameraCarouselPage = 0
 
-    // Gameplay carousel (4 pages): No-Slowdown Mode / Jump Buffer / Coyote Time / Hover Button
+    // Gameplay carousel (5 pages): No-Slowdown Mode / Jump Buffer / Coyote Time / Hover Button / Keep Ability on Hit
     private var isOverclock = KirbyBridge.nativeGetOverclock()
     private var jumpBufferFrames = KirbyBridge.nativeGetJumpBuffer()
     private var coyoteTimeFrames = KirbyBridge.nativeGetCoyoteTime()
     private var hoverButtonMode = KirbyBridge.nativeGetHoverButton()
+    private var keepAbilityOnHitMode = KirbyBridge.nativeGetKeepAbilityOnHit()
     private var gameplayCarouselPage = 0
 
     // Widescreen Extras carousel (3 pages): Wide Actors / Expand HUD / Margin Style
@@ -51,13 +52,20 @@ class QuickMenuDialog(
     private var marginStyle = KirbyBridge.nativeGetMarginStyle()
     private var widescreenCarouselPage = 0
 
-    // Visual Enhancements carousel (7 pages): Smooth Sprites / Clean Scrolling / Water Reflections /
-    //   Underwater Transparency / Emissive Lighting / Kirby Ability Colors / Animated Gravity Stars (7-5)
+    // Visual Enhancements carousel (12 pages): Smooth Sprites / Clean Scrolling / Water Reflections /
+    //   Underwater Transparency / Emissive Lighting / Wind & Currents / Bubbles & Caustics /
+    //   Outdoor Snowfall / Ice Aurora & Shimmer / Starfield Twinkle / Kirby Ability Colors /
+    //   Animated Gravity Stars (7-5)
     private var isSmoothSprites = KirbyBridge.nativeGetSmoothSprites()
     private var isCleanScrolling = KirbyBridge.nativeGetCleanScrolling()
     private var isWaterReflections = KirbyBridge.nativeGetWaterReflections()
     private var isUnderwaterTranslucency = KirbyBridge.nativeGetUnderwaterTranslucency()
     private var isEmissiveLights = KirbyBridge.nativeGetEmissiveLights()
+    private var isEnvWindCurrents = KirbyBridge.nativeGetEnvWindCurrents()
+    private var isEnvWaterCaustics = KirbyBridge.nativeGetEnvWaterCaustics()
+    private var isEnvSnowfall = KirbyBridge.nativeGetEnvSnowfall()
+    private var isEnvIceAurora = KirbyBridge.nativeGetEnvIceAurora()
+    private var isEnvStarfield = KirbyBridge.nativeGetEnvStarfield()
     private var abilityColorsMode = KirbyBridge.nativeGetAbilityColors()
     private var isAnimatedStars = KirbyBridge.nativeGetAnimatedStars()
     private var spritesCarouselPage = 0
@@ -133,6 +141,7 @@ class QuickMenuDialog(
     }
 
     private fun buildDots(activeIdx: Int, count: Int): String {
+        if (count > 7) return "‹ ${activeIdx + 1}/$count ›"
         val sb = StringBuilder(count + 4)
         sb.append("‹ ")
         for (i in 0 until count) {
@@ -256,7 +265,9 @@ class QuickMenuDialog(
         grid.addView(wsCarousel.card, createGridParam(1, 1))
 
         // 5. (2, 0) Visual Enhancements Carousel (Smooth Sprites / Clean Scrolling / Reflections /
-        //    Water Transparency / Emissive Lighting / Kirby Ability Colors / Animated Gravity Stars 7-5)
+        //    Water Transparency / Emissive Lighting / Wind & Currents / Bubbles & Caustics /
+        //    Outdoor Snowfall / Ice Aurora & Shimmer / Starfield Twinkle / Kirby Ability Colors /
+        //    Animated Gravity Stars 7-5)
         spritesCarousel = createCarouselCard(
             onSwitchPage = { step -> switchCarouselPage(step) },
             onActivate = { toggleActiveCarouselOption() }
@@ -888,7 +899,7 @@ class QuickMenuDialog(
     // ==================== 3. GAMEPLAY CAROUSEL ====================
 
     private fun switchGameplayCarouselPage(step: Int) {
-        gameplayCarouselPage = (gameplayCarouselPage + step + 4) % 4
+        gameplayCarouselPage = (gameplayCarouselPage + step + 5) % 5
         updateGameplayCarouselCard()
         showGameplayCarouselHint()
     }
@@ -898,7 +909,8 @@ class QuickMenuDialog(
             0 -> setHint("Removes original NES slowdown without altering audio pitch or timing.")
             1 -> setHint("Remembers an A press before landing (0 = off / original NES, 6 recommended).")
             2 -> setHint("Grace window to jump after stepping off a ledge (0 = off / original NES, 6 recommended).")
-            else -> setHint("Hover trigger: Up Only (NES), Jump + Up (Both), or Jump Only (mid-air A).")
+            3 -> setHint("Hover trigger: Up Only (NES), Jump + Up (Both), or Jump Only (mid-air A).")
+            else -> setHint("Keep copy ability on damage: Off (NES), Modern (escalating chance), or Always (never lose).")
         }
     }
 
@@ -950,9 +962,13 @@ class QuickMenuDialog(
                 coyoteTimeFrames = nextAssistFramePreset(coyoteTimeFrames)
                 KirbyBridge.nativeSetCoyoteTime(coyoteTimeFrames)
             }
-            else -> {
+            3 -> {
                 hoverButtonMode = (hoverButtonMode + 1) % 3
                 KirbyBridge.nativeSetHoverButton(hoverButtonMode)
+            }
+            else -> {
+                keepAbilityOnHitMode = (keepAbilityOnHitMode + 1) % 3
+                KirbyBridge.nativeSetKeepAbilityOnHit(keepAbilityOnHitMode)
             }
         }
         updateGameplayCarouselCard()
@@ -960,7 +976,7 @@ class QuickMenuDialog(
     }
 
     private fun updateGameplayCarouselCard() {
-        gameplayCarousel.lblDots.text = buildDots(gameplayCarouselPage, 4)
+        gameplayCarousel.lblDots.text = buildDots(gameplayCarouselPage, 5)
         when (gameplayCarouselPage) {
             0 -> {
                 gameplayCarousel.lblSubtitle.text = "No-Slowdown Mode"
@@ -980,7 +996,7 @@ class QuickMenuDialog(
                 gameplayCarousel.lblSubtitle.text = "Coyote Time"
                 applyAssistFrameLabel(gameplayCarousel.lblValue, coyoteTimeFrames)
             }
-            else -> {
+            3 -> {
                 gameplayCarousel.lblSubtitle.text = "Hover Button"
                 when (hoverButtonMode) {
                     KirbyBridge.HOVER_BOTH -> {
@@ -993,6 +1009,23 @@ class QuickMenuDialog(
                     }
                     else -> {
                         gameplayCarousel.lblValue.text = "Up Only (NES)"
+                        gameplayCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                    }
+                }
+            }
+            else -> {
+                gameplayCarousel.lblSubtitle.text = "Keep Ability on Hit"
+                when (keepAbilityOnHitMode) {
+                    KirbyBridge.KEEP_ABILITY_MODERN -> {
+                        gameplayCarousel.lblValue.text = "Modern (Chance)"
+                        gameplayCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8"))
+                    }
+                    KirbyBridge.KEEP_ABILITY_ALWAYS -> {
+                        gameplayCarousel.lblValue.text = "Always (Never Lose)"
+                        gameplayCarousel.lblValue.setTextColor(Color.parseColor("#34D399"))
+                    }
+                    else -> {
+                        gameplayCarousel.lblValue.text = "Off (Original NES)"
                         gameplayCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
                     }
                 }
@@ -1116,7 +1149,7 @@ class QuickMenuDialog(
     // ==================== 5. VISUAL ENHANCEMENTS CAROUSEL ====================
 
     private fun switchCarouselPage(step: Int) {
-        spritesCarouselPage = (spritesCarouselPage + step + 7) % 7
+        spritesCarouselPage = (spritesCarouselPage + step + 12) % 12
         updateCarouselCard()
         showCarouselHint()
     }
@@ -1128,7 +1161,12 @@ class QuickMenuDialog(
             2 -> setHint("Adds real-time planar reflections on water surfaces.")
             3 -> setHint("Blends Kirby and enemies softly beneath translucent water tiles.")
             4 -> setHint("Adds subtle 8-bit dithered glow around luminous abilities, stars, and lamps.")
-            5 -> setHint("Recolors Kirby uniquely per Copy Ability without changing gameplay or enemies.")
+            5 -> setHint("Directional air streaks and underwater currents driven by stage physics.")
+            6 -> setHint("Rising micro-bubbles and soft light caustics inside submerged water.")
+            7 -> setHint("Gentle pixel snowfall over transparent sky in outdoor winter stages.")
+            8 -> setHint("Upper-sky aurora shimmer and crystal glints in ice caverns.")
+            9 -> setHint("Parallax twinkling stars in night, space, and Fountain of Dreams skies.")
+            10 -> setHint("Recolors Kirby uniquely per Copy Ability without changing gameplay or enemies.")
             else -> setHint("Animates gravity-current star columns in Rainbow Resort Stage 5 (7-5).")
         }
     }
@@ -1156,6 +1194,26 @@ class QuickMenuDialog(
                 KirbyBridge.nativeSetEmissiveLights(isEmissiveLights)
             }
             5 -> {
+                isEnvWindCurrents = !isEnvWindCurrents
+                KirbyBridge.nativeSetEnvWindCurrents(isEnvWindCurrents)
+            }
+            6 -> {
+                isEnvWaterCaustics = !isEnvWaterCaustics
+                KirbyBridge.nativeSetEnvWaterCaustics(isEnvWaterCaustics)
+            }
+            7 -> {
+                isEnvSnowfall = !isEnvSnowfall
+                KirbyBridge.nativeSetEnvSnowfall(isEnvSnowfall)
+            }
+            8 -> {
+                isEnvIceAurora = !isEnvIceAurora
+                KirbyBridge.nativeSetEnvIceAurora(isEnvIceAurora)
+            }
+            9 -> {
+                isEnvStarfield = !isEnvStarfield
+                KirbyBridge.nativeSetEnvStarfield(isEnvStarfield)
+            }
+            10 -> {
                 abilityColorsMode = (abilityColorsMode + 1) % 3
                 KirbyBridge.nativeSetAbilityColors(abilityColorsMode)
             }
@@ -1169,7 +1227,7 @@ class QuickMenuDialog(
     }
 
     private fun updateCarouselCard() {
-        spritesCarousel.lblDots.text = buildDots(spritesCarouselPage, 7)
+        spritesCarousel.lblDots.text = buildDots(spritesCarouselPage, 12)
         when (spritesCarouselPage) {
             0 -> {
                 spritesCarousel.lblSubtitle.text = "Smooth Sprites"
@@ -1222,6 +1280,56 @@ class QuickMenuDialog(
                 }
             }
             5 -> {
+                spritesCarousel.lblSubtitle.text = "Wind & Currents"
+                if (isEnvWindCurrents) {
+                    spritesCarousel.lblValue.text = "On (Air & Water)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#7DD3FC"))
+                } else {
+                    spritesCarousel.lblValue.text = "Off (Stock NES)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            6 -> {
+                spritesCarousel.lblSubtitle.text = "Bubbles & Caustics"
+                if (isEnvWaterCaustics) {
+                    spritesCarousel.lblValue.text = "On (Underwater)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#38BDF8"))
+                } else {
+                    spritesCarousel.lblValue.text = "Off (Stock NES)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            7 -> {
+                spritesCarousel.lblSubtitle.text = "Outdoor Snowfall"
+                if (isEnvSnowfall) {
+                    spritesCarousel.lblValue.text = "On (Winter Skies)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#E0F2FE"))
+                } else {
+                    spritesCarousel.lblValue.text = "Off (Stock NES)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            8 -> {
+                spritesCarousel.lblSubtitle.text = "Ice Aurora & Shimmer"
+                if (isEnvIceAurora) {
+                    spritesCarousel.lblValue.text = "On (Ice Caverns)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#A78BFA"))
+                } else {
+                    spritesCarousel.lblValue.text = "Off (Stock NES)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            9 -> {
+                spritesCarousel.lblSubtitle.text = "Starfield Twinkle"
+                if (isEnvStarfield) {
+                    spritesCarousel.lblValue.text = "On (Night Skies)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#FDE047"))
+                } else {
+                    spritesCarousel.lblValue.text = "Off (Stock NES)"
+                    spritesCarousel.lblValue.setTextColor(Color.parseColor("#9CA3AF"))
+                }
+            }
+            10 -> {
                 spritesCarousel.lblSubtitle.text = "Kirby Ability Colors"
                 when (abilityColorsMode) {
                     KirbyBridge.ABILITY_COLORS_NES -> {
