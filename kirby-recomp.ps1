@@ -596,8 +596,10 @@ if ($Mode -eq "prepare") {
     Write-ProgressLine "0.05" "Checking build tools and ROM..."
     if ([string]::IsNullOrWhiteSpace($RomPath) -or -not (Test-Path -LiteralPath $RomPath -PathType Leaf)) {
         $shown = if ([string]::IsNullOrWhiteSpace($RomPath)) { "<none>" } else { $RomPath }
-        Write-Log "Error: ROM file not found: $shown"
-        [Console]::Error.WriteLine("Error: ROM file not found: $shown")
+        $err = "ROM file not found: $shown"
+        Write-Log "Error: $err"
+        [Console]::Error.WriteLine("Error: $err")
+        [Console]::Error.WriteLine("wrong-input game $err")
         exit 2
     }
     $RomPath = (Resolve-Path -LiteralPath $RomPath).Path
@@ -691,9 +693,11 @@ if ($Mode -eq "prepare") {
         $romHint = ""
         if ($romBodyCrc -eq "2c088dc5") { $romHint = " (looks like the Europe release)" }
         elseif ($romCrc -eq "d7794afc" -or $romCrc -eq "5ed6f221") { $romHint = " (looks like a headerless ROM missing the 16-byte iNES header)" }
-        $msg = "Error: unsupported ROM. Kirby's Adventure (USA) PRG0 (CRC32 4f20b058) or Rev 1 (CRC32 c68f0885) is required. Detected CRC32 $romCrc, $romSize bytes$romHint. Europe, Japan, headerless or modified dumps are not supported."
+        $reason = "unsupported ROM. Kirby's Adventure (USA) PRG0 (CRC32 4f20b058) or Rev 1 (CRC32 c68f0885) is required. Detected CRC32 $romCrc, $romSize bytes$romHint. Europe, Japan, headerless or modified dumps are not supported."
+        $msg = "Error: $reason"
         Write-Log $msg
         [Console]::Error.WriteLine($msg)
+        [Console]::Error.WriteLine("wrong-input game $reason")
         exit 4
     }
     $GameTomlName = if ($RomRev -eq "rev1") { "game_rev1.toml" } else { "game.toml" }
@@ -934,6 +938,9 @@ if ($Mode -eq "prepare") {
 
     New-Item -ItemType Directory -Force -Path (Join-Path $DataDir "saves") | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $DataDir "savestates") | Out-Null
+    $RomCfgPath = Join-Path $DataDir "rom.cfg"
+    [System.IO.File]::WriteAllText($RomCfgPath, "$RomPath`n", [System.Text.UTF8Encoding]::new($false))
+    Write-Log "Saved ROM path to $RomCfgPath"
 
     Write-ProgressLine "1.00" "Kirby's Adventure Recomp is ready to play."
     exit 0

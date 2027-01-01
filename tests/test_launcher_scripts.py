@@ -6,6 +6,7 @@ No ROM or compiled game binary is required.
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -152,6 +153,158 @@ class TestKirbyRecompShArgs(unittest.TestCase):
             payload_no_game = json.loads(proc_no_game.stdout)
             self.assertEqual(payload_no_game["argv"], ["--custom-only"])
 
+    def test_prepare_missing_rom_emits_wrong_input_and_no_rom_cfg(self):
+        cases = [
+            (["--prepare", "--data", "{data}"], "<none>"),
+            (["--prepare", "--game", "{missing}", "--data", "{data}"], "missing rom.nes"),
+        ]
+        for raw_args, expected_fragment in cases:
+            with self.subTest(expected=expected_fragment), tempfile.TemporaryDirectory() as tmp:
+                data_dir = os.path.join(tmp, "data")
+                missing = os.path.join(tmp, "missing rom.nes")
+                args = [
+                    data_dir if a == "{data}" else (missing if a == "{missing}" else a)
+                    for a in raw_args
+                ]
+                proc = self._run_sh(args)
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                lines = [ln for ln in proc.stderr.splitlines() if ln.strip()]
+                self.assertTrue(lines, "expected error output on stderr")
+                self.assertTrue(
+                    lines[-1].startswith("wrong-input game ROM file not found:"),
+                    f"expected final stderr line to be wrong-input game, got: {lines[-1]!r}",
+                )
+                self.assertIn(expected_fragment, lines[-1])
+                self.assertFalse(os.path.exists(os.path.join(data_dir, "rom.cfg")))
+
+    def test_prepare_invalid_rom_emits_wrong_input_last_and_no_rom_cfg(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = os.path.join(tmp, "data")
+            bad_rom = os.path.join(tmp, "bad rom.nes")
+            with open(bad_rom, "wb") as fp:
+                fp.write(b"NES\x1a" + b"\x00" * (786448 - 4))
+            proc = self._run_sh(["--prepare", "--game", bad_rom, "--data", data_dir])
+            self.assertEqual(proc.returncode, 4, proc.stderr)
+            lines = [ln for ln in proc.stderr.splitlines() if ln.strip()]
+            self.assertTrue(lines, "expected error output on stderr")
+            last = lines[-1]
+            self.assertTrue(
+                last.startswith("wrong-input game unsupported ROM."),
+                f"expected final stderr line to be wrong-input game, got: {last!r}",
+            )
+            reason = last[len("wrong-input game "):]
+            self.assertLessEqual(len(reason), 400, f"reason exceeds Quiver 400-char limit: {len(reason)}")
+            self.assertIn("4f20b058", reason.lower())
+            self.assertIn("c68f0885", reason.lower())
+            self.assertFalse(os.path.exists(os.path.join(data_dir, "rom.cfg")))
+
+    def _stage_mock_install(self, install_dir, make_rc=0):
+        os.makedirs(os.path.join(install_dir, "nesrecomp"), exist_ok=True)
+        os.makedirs(os.path.join(install_dir, "patches"), exist_ok=True)
+        shutil.copy2(SH_SCRIPT, os.path.join(install_dir, "kirby-recomp.sh"))
+        os.chmod(os.path.join(install_dir, "kirby-recomp.sh"), 0o755)
+        shutil.copy2(MANIFEST, os.path.join(install_dir, "recomplauncher.json"))
+        for name in ("game.toml", "game_rev1.toml", "Makefile"):
+            with open(os.path.join(install_dir, name), "w", encoding="utf-8") as fp:
+                fp.write("# stub\n")
+        # Stub NESRecomp exits 1 with no args (passes usability check), creates generated dir when called with ROM.
+        recomp = os.path.join(install_dir, "nesrecomp", "NESRecomp")
+        with open(recomp, "w", encoding="utf-8") as fp:
+            fp.write(
+                "#!/usr/bin/env python3\n"
+                "import os, sys\n"
+                "if len(sys.argv) < 2:\n"
+                "    sys.exit(1)\n"
+                "os.makedirs('generated', exist_ok=True)\n"
+                "open('generated/kirby_full_bank00.c', 'w').close()\n"
+            )
+        os.chmod(recomp, 0o755)
+        patcher = os.path.join(install_dir, "patches", "patch_generated.py")
+        with open(patcher, "w", encoding="utf-8") as fp:
+            fp.write("import sys\nsys.exit(0)\n")
+        # Fake bin dir with gcc (succeeds probe) and make (returns make_rc).
+        bin_dir = os.path.join(install_dir, "_fake_bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        gcc_stub = os.path.join(bin_dir, "gcc")
+        with open(gcc_stub, "w", encoding="utf-8") as fp:
+            fp.write(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "if '--version' in sys.argv:\n"
+                "    print('gcc (mock) 13.0')\n"
+                "sys.exit(0)\n"
+            )
+        os.chmod(gcc_stub, 0o755)
+        make_stub = os.path.join(bin_dir, "make")
+        with open(make_stub, "w", encoding="utf-8") as fp:
+            fp.write(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "print('Compiling mock.c')\n"
+                "print('Linking kirby_recomp')\n"
+                f"sys.exit({make_rc})\n"
+            )
+        os.chmod(make_stub, 0o755)
+        return bin_dir
+
+    def test_prepare_writes_rom_cfg_only_on_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            install_ok = os.path.join(tmp, "install_ok")
+            bin_ok = self._stage_mock_install(install_ok, make_rc=0)
+            # Bypass only the CRC comparison in the staged copy so no real ROM is needed in CI.
+            staged_sh = os.path.join(install_ok, "kirby-recomp.sh")
+            with open(staged_sh, "r", encoding="utf-8") as fp:
+                sh_src = fp.read()
+            patched_src = sh_src.replace("sys.exit(0 if rev else 4)", "rev = 'prg0'; sys.exit(0)")
+            self.assertNotEqual(sh_src, patched_src)
+            with open(staged_sh, "w", encoding="utf-8") as fp:
+                fp.write(patched_src)
+
+            rom_dir = os.path.join(tmp, "rom 100% dir")
+            os.makedirs(rom_dir)
+            rom_path = os.path.join(rom_dir, "Kirby's Adventure (USA) %test.nes")
+            with open(rom_path, "wb") as fp:
+                fp.write(b"NES\x1a" + b"\x00" * (786448 - 4))
+            rel_rom = os.path.relpath(rom_path, tmp)
+            data_ok = os.path.join(tmp, "data ok")
+
+            env_ok = os.environ.copy()
+            env_ok["PATH"] = bin_ok + os.pathsep + env_ok.get("PATH", "")
+            proc_ok = subprocess.run(
+                [staged_sh, "--prepare", "--game", rel_rom, "--data", data_ok],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                env=env_ok,
+            )
+            self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
+            self.assertIn("progress 1.00 ", proc_ok.stdout)
+            rom_cfg = os.path.join(data_ok, "rom.cfg")
+            self.assertTrue(os.path.isfile(rom_cfg))
+            with open(rom_cfg, "rb") as fp:
+                raw = fp.read()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), "rom.cfg must not have a UTF-8 BOM")
+            expected_abs = os.path.join(os.path.realpath(rom_dir), os.path.basename(rom_path))
+            self.assertEqual(raw.decode("utf-8"), expected_abs + "\n")
+
+            # Verify mid-build failure does NOT write rom.cfg
+            install_fail = os.path.join(tmp, "install_fail")
+            bin_fail = self._stage_mock_install(install_fail, make_rc=1)
+            staged_fail_sh = os.path.join(install_fail, "kirby-recomp.sh")
+            with open(staged_fail_sh, "w", encoding="utf-8") as fp:
+                fp.write(patched_src)
+            data_fail = os.path.join(tmp, "data fail")
+            env_fail = os.environ.copy()
+            env_fail["PATH"] = bin_fail + os.pathsep + env_fail.get("PATH", "")
+            proc_fail = subprocess.run(
+                [staged_fail_sh, "--prepare", "--game", rom_path, "--data", data_fail],
+                capture_output=True,
+                text=True,
+                env=env_fail,
+            )
+            self.assertNotEqual(proc_fail.returncode, 0)
+            self.assertFalse(os.path.exists(os.path.join(data_fail, "rom.cfg")))
+
 
 class TestScriptConsistencyAndManifest(unittest.TestCase):
     def test_ps1_has_utf8_bom_and_matching_messages(self):
@@ -169,8 +322,13 @@ class TestScriptConsistencyAndManifest(unittest.TestCase):
             "requires a value.",
             "function Write-Usage",
             "function Initialize-PrepareLog",
+            "wrong-input game $err",
+            "wrong-input game $reason",
+            'Join-Path $DataDir "rom.cfg"',
+            "[System.Text.UTF8Encoding]::new($false)",
         ):
             self.assertIn(expected, text)
+        self.assertNotIn("Set-Content -LiteralPath $RomCfgPath", text, "rom.cfg must not be written with PS 5.1 UTF-8 BOM")
 
     def test_manifest_args_match_supported_flags(self):
         with open(MANIFEST, "r", encoding="utf-8") as fp:

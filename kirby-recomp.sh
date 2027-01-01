@@ -239,8 +239,10 @@ if [ "$MODE" = "prepare" ]; then
 
     emit_progress "0.05" "Checking build tools and ROM..."
     if [ -z "$ROM_PATH" ] || [ ! -f "$ROM_PATH" ]; then
-        log_line "Error: ROM file not found: ${ROM_PATH:-<none>}"
-        echo "Error: ROM file not found: ${ROM_PATH:-<none>}" >&2
+        ROM_ERR="ROM file not found: ${ROM_PATH:-<none>}"
+        log_line "Error: $ROM_ERR"
+        echo "Error: $ROM_ERR" >&2
+        echo "wrong-input game $ROM_ERR" >&2
         exit 2
     fi
     ROM_PATH="$(cd "$(dirname "$ROM_PATH")" && pwd)/$(basename "$ROM_PATH")"
@@ -289,6 +291,7 @@ PY
         ROM_MSG="Error: unsupported ROM. Kirby's Adventure (USA) PRG0 (CRC32 4f20b058) or Rev 1 (CRC32 c68f0885) is required. Detected CRC32 $ROM_CRC, $ROM_SIZE bytes$ROM_HINT. Europe, Japan, headerless or modified dumps are not supported."
         log_line "$ROM_MSG"
         echo "$ROM_MSG" >&2
+        echo "wrong-input game ${ROM_MSG#Error: }" >&2
         exit 4
     fi
     if [ "$ROM_REV" = "rev1" ]; then
@@ -432,6 +435,8 @@ PY
     emit_progress "0.95" "Cleaning intermediate build objects..."
     rm -rf "$BUILD_DIR/obj" "$BUILD_DIR/generated"
     mkdir -p "$DATA_DIR/saves" "$DATA_DIR/savestates"
+    printf '%s\n' "$ROM_PATH" > "$DATA_DIR/rom.cfg"
+    log_line "Saved ROM path to $DATA_DIR/rom.cfg"
 
     emit_progress "1.00" "Kirby's Adventure Recomp is ready to play."
     exit 0
