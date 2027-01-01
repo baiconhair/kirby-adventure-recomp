@@ -714,6 +714,32 @@ def patch_ability_colors_file(content: str, stats: dict) -> str:
     return content
 
 
+def patch_ability_retention_file(content: str, stats: dict) -> str:
+    """Apply Keep Ability on Hit hook in bank16 func_BDFD_b16 ($BE2D..$BE2F)."""
+    be2d_old = (
+        "label_BE2D:;\n"
+        "    /* $BE2D: D0 */ nes_instruction_boundary(0xBE2D, 2); if (!g_cpu.Z) { maybe_trigger_vblank(1); goto label_BE50; }\n"
+        "label_BE2F:;\n"
+    )
+    be2d_new = (
+        "label_BE2D:;\n"
+        "    /* $BE2D: D0 */ nes_instruction_boundary(0xBE2D, 2); if (!g_cpu.Z) { maybe_trigger_vblank(1); goto label_BE50; }\n"
+        "    {\n"
+        "        extern int g_mmc3_win_bank8k[4];\n"
+        "        extern int kirby_ability_retention_should_keep_on_damage(void);\n"
+        "        if ((g_mmc3_win_bank8k[0] == 0x21 || g_mmc3_win_bank8k[1] == 0x21) &&\n"
+        "            kirby_ability_retention_should_keep_on_damage()) {\n"
+        "            goto label_BE50;\n"
+        "        }\n"
+        "    }\n"
+        "label_BE2F:;\n"
+    )
+    if be2d_old in content:
+        stats["ar_be2d_applied"] += content.count(be2d_old)
+        content = content.replace(be2d_old, be2d_new)
+    return content
+
+
 def patch_rom_stability_file(content: str, stats: dict) -> str:
     """Apply ROM bug fixes verified against USA PRG0 (bank20 unbalanced stack, bank28 attack table OOB)."""
     # 1. Bank 20 func_8F78_b20 ($8F9C PHP; $8F9D JSR $AE24; $8FA0 BCS $8FC5 skips $8FA2 PLP -> stack leak)
@@ -946,6 +972,8 @@ def verify_all_present(gen_dir: str) -> list:
          "/* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); if (g_cpu.C) { g_cpu.S++; maybe_trigger_vblank(1); goto label_8FC5; }" in b20_text),
         ("ROM stability bank28 attack-table bounds guard (label_A03A)",
          b28_text.count("if (g_cpu.X >= 15) { goto label_A045; }") >= 2),
+        ("Ability Retention bank16 damage hook (label_BE2D)",
+         b16_text.count("kirby_ability_retention_should_keep_on_damage()") >= 3),
     ]
     if "void func_98D2_b17(void) {" in b17_text:
         m98d2 = re.search(r"void func_98D2_b17\(void\) \{.*?\n\}", b17_text, re.S)
@@ -1000,6 +1028,7 @@ def main() -> int:
         "ac_de09_applied": 0,
         "ac_de2f_applied": 0,
         "ac_cd63_applied": 0,
+        "ar_be2d_applied": 0,
         "rom_8fa0_applied": 0,
         "rom_a03a_applied": 0,
         "rev1_b17_98e7_applied": 0,
@@ -1025,6 +1054,8 @@ def main() -> int:
             content = patch_wide_actors_file(content, stats)
         if "bank16" in base or "bank31" in base:
             content = patch_jump_assist_file(content, stats)
+        if "bank16" in base:
+            content = patch_ability_retention_file(content, stats)
         if "bank31" in base:
             content = patch_ability_colors_file(content, stats)
         if "bank20" in base or "bank28" in base:
@@ -1056,6 +1087,7 @@ def main() -> int:
             f"spatial-sfx={stats['sfx_applied']}; "
             f"jump-assist={stats['ja_acee_applied']}+{stats['ja_aae8_applied']}+{stats['ja_ab06_applied']}+{stats['ja_a88f_applied']}+{stats['ja_a9f9_applied']}+{stats['ja_cce5_applied']}+{stats['ja_cd91_applied']}; "
             f"ability-colors={stats['ac_de09_applied']}+{stats['ac_de2f_applied']}+{stats['ac_cd63_applied']}; "
+            f"ability-retention={stats['ar_be2d_applied']}; "
             f"rom-stability={stats['rom_8fa0_applied']}+{stats['rom_a03a_applied']})"
         )
     elif not args.quiet:
