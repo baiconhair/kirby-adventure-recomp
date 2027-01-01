@@ -903,24 +903,24 @@ static int render_ice_aurora_and_sparkles(const EnvCtx *ctx, int is_aurora_cycle
                     if ((col & 0x40u) == 0u) continue;
 
                     uint32_t h = hash_2i(mc, mr, 0x49434553u);
-                    if ((h & 3u) != 0u) continue; /* Sparse 25% of ice metatiles sparkle */
+                    if ((h % 40u) >= 9u) continue; /* ~22.5% of ice metatiles sparkle */
 
-                    int phase = (int)((s_anim_tick + (h >> 4)) % 48u);
-                    if (phase >= 10) continue; /* Brief glint window (10/48 frames) */
+                    int phase = (int)((s_anim_tick + (h >> 4)) % 112u);
+                    if (phase >= 20) continue; /* Gentle glint window (20/112 frames) */
 
-                    int peak = (phase < 5) ? (phase + 1) : (10 - phase); /* 1..5 */
+                    int peak = (phase < 10) ? (phase + 1) : (20 - phase); /* 1..10 */
                     int gx = cell_wx + 2 + (int)((h >> 12) % 12u);
                     int gy = cell_wy + 2 + (int)((h >> 16) % 12u);
                     int fb_x = ctx->native_x0 + (gx - ctx->world_x);
                     int py   = gy - ctx->world_y;
 
-                    uint32_t center_s = (uint32_t)(peak * 34);
+                    uint32_t center_s = (uint32_t)(peak * 14);
                     drawn += plot_opaque_bg_screen(ctx, fb_x, py,
                                                    (210u * center_s) >> 8,
                                                    (248u * center_s) >> 8,
                                                    (255u * center_s) >> 8);
-                    if (peak >= 4) {
-                        uint32_t arm_s = (uint32_t)(peak * 16);
+                    if (peak >= 8) {
+                        uint32_t arm_s = (uint32_t)(peak * 6);
                         uint32_t ar = (180u * arm_s) >> 8;
                         uint32_t ag = (238u * arm_s) >> 8;
                         uint32_t ab = (255u * arm_s) >> 8;

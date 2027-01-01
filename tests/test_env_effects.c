@@ -348,7 +348,7 @@ int main(void) {
         }
     }
     int ice_sparkle_seen = 0;
-    for (uint64_t f = 1; f <= 48; f++) {
+    for (uint64_t f = 1; f <= 112; f++) {
         g_frame_count = f;
         fill_scene(fb, 256, 240, COLOR_SKY_BLK, 176);
         for (int y = 96; y < 176; y++) {
