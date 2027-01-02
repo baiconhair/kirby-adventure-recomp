@@ -1112,6 +1112,8 @@ static int render_star_frame_widescreen_margins(uint32_t *out, int out_w, int ou
  * the left widescreen margin never glitches. */
 static uint8_t s_w8_screen0[1024];
 static int s_w8_screen0_valid = 0;
+static uint8_t s_w8_chr_c0[1024];
+static int s_w8_chr_c0_valid = 0;
 
 static void sample_world8_nt(const uint8_t *nt, int nt_row, int nt_col,
                              uint8_t *out_tile, int *out_pal) {
@@ -1256,11 +1258,16 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
     const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
     if (!chr) chr = g_chr_ram;
 
-    /* Preserve Screen 0 before Bank 27 $A794 overwrites NT0 with Screen 2. */
-    const int nt0_is_screen0 = (g_ppu_nt[5 * 32 + 0] == 0xB3);
-    if (nt0_is_screen0) {
+    /* Preserve Screen 0 and its $C0 CHR bank (tiles $00..$3F: title font + bar
+     * fill) while NT0 is completely intact (before Bank 27 $A794 streams Screen 2
+     * from row 0 downwards and Bank 23 $8A1D switches $44 from $C0 to $00). */
+    const int nt0_is_screen0 = (g_ppu_nt[5 * 32 + 0] == 0xB3 &&
+                                g_ppu_nt[2 * 32 + 4] == 0xA0);
+    if (nt0_is_screen0 && g_ram[0x44] == 0xC0) {
         memcpy(s_w8_screen0, g_ppu_nt, 1024);
         s_w8_screen0_valid = 1;
+        memcpy(s_w8_chr_c0, chr + chr_base, 1024);
+        s_w8_chr_c0_valid = 1;
     }
 
     const uint8_t *screen0 = s_w8_screen0_valid ? s_w8_screen0 : g_ppu_nt;
@@ -1345,9 +1352,13 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
                     sample_world8_right_ext(screen1, tile_x, nt_row, &tile_id, &pal_base);
                 }
 
-                int chr_off = chr_base + (int)tile_id * 16 + py;
-                uint8_t lo = chr[chr_off];
-                uint8_t hi = chr[chr_off + 8];
+                const uint8_t *tile_chr = chr + chr_base;
+                if (tile_x < 32 && tile_id < 0x40 && g_ram[0x44] != 0xC0 && s_w8_chr_c0_valid) {
+                    tile_chr = s_w8_chr_c0;
+                }
+                int chr_off = (int)tile_id * 16 + py;
+                uint8_t lo = tile_chr[chr_off];
+                uint8_t hi = tile_chr[chr_off + 8];
                 int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
                 out[(size_t)sy * out_w + fb_x] = cached_pal_colors[pal_base][ci];
                 if (fb_x_valid) {

@@ -1073,8 +1073,9 @@ static void test_game_over_and_world_intros(void) {
     make_solid_tile(0x0000, 0x55, 2); /* distinct NT1 tile -> pal 0 ci2=0x2A */
     make_solid_tile(0x0000, 0x66, 3); /* distinct Screen 2 tile -> pal 0 ci3=0x30 */
 
-    /* Populate NT0 as Screen 0 (row 5 col 0 == 0xB3, row 5 attr pal 1) and NT1 with 0x55 */
+    /* Populate NT0 as Screen 0 (row 5 col 0 == 0xB3, row 2 col 4 == 0xA0, attr pal 1) and NT1 with 0x55 */
     memset(g_ppu_nt, 0x02, 0x400);
+    g_ppu_nt[2 * 32 + 4] = 0xA0;
     for (int c = 0; c < 32; c++) g_ppu_nt[5 * 32 + c] = 0xB3;
     memset(g_ppu_nt + 0x3C0, 0x55, 64); /* pal 1 everywhere in Screen 0 for clear check */
     memset(g_ppu_nt + 0x400, 0x55, 0x3C0);
