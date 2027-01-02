@@ -73,7 +73,7 @@ Playable from start to finish with optional widescreen, visual enhancements, and
 
 ### Recommended: Easy Setup with RecompLauncher (Windows & Linux)
 
-The easiest way to install and play is with **[RecompLauncher](https://github.com/elripalda/RecompLauncher)**, which handles ROM verification, one-click setup, and all 34 game settings in a clean graphical UI:
+The easiest way to install and play is with **[RecompLauncher](https://github.com/elripalda/RecompLauncher)**, which handles ROM verification, one-click setup, and all 35 game settings in a clean graphical UI:
 
 1. Install **[RecompLauncher](https://github.com/elripalda/RecompLauncher)** and download the latest pre-release package for your OS from **[GitHub Releases](https://github.com/baiconhair/kirby-adventure-recomp/releases)** (or add this repository in RecompLauncher).
 2. Select your legally dumped **Kirby's Adventure (USA)** ROM (PRG0 or Rev 1) when prompted.
@@ -137,6 +137,7 @@ All visual, audio, and gameplay enhancements are **optional** and can be toggled
 ### Optional Gameplay & Audio Quality-of-Life
 - **No-Slowdown Mode:** Eliminates original NES hardware lag without changing music pitch or game speed.
 - **Modern Platforming Assists:** Optional **Jump Buffer**, **Coyote Time**, and **Hover Button** modes (`up` = original NES, `both` = mid-air `A` or `Up`, `jump` = mid-air `A` only while keeping `Up` for doors, ladders, and swimming). All off / stock NES by default.
+- **Keep Ability on Hit:** Optional modern copy-ability retention on non-lethal damage: `off` (original NES), `modern` (escalating drop chance by consecutive hits kept: `25% / 50% / 75% / 100%`, with `+10%` in boss fights and `+20%` on spikes), or `always` (never lose on hit). Off by default.
 - **Spatial Stereo SFX:** Plays sound effects from the left or right depending on where they happen on screen.
 - **In-Game Pause & Settings Menu:** Press **`Esc`** (or the gamepad **Guide** button) anytime on desktop to change settings live without restarting.
 - **Savestates with Undo Safety:** 12 quick-save slots on desktop (4 on Android) with automatic pre-load backups and `Ctrl+Z` undo.
@@ -214,11 +215,12 @@ All options below can be changed in the in-game **`Esc`** menu, in **RecompLaunc
 | **Jump Buffer** | `--jump-buffer [0..15]` / `--no-jump-buffer` | `[Enhancements] JumpBuffer` | `0` |
 | **Coyote Time** | `--coyote-time [0..15]` / `--no-coyote-time` | `[Enhancements] CoyoteTime` | `0` |
 | **Hover Button** | `--hover-button <up\|both\|jump>` / `--no-hover-button` | `[Enhancements] HoverButton` | `up` |
+| **Keep Ability on Hit** | `--keep-ability-on-hit <off\|modern\|always>` / `--no-keep-ability-on-hit` | `[Enhancements] KeepAbilityOnHit` | `off` |
 
 <details>
 <summary><b>Environment Overrides, Hotkey Rules &amp; Telemetry Flags</b></summary>
 
-- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_CLEAN_SCROLLING`, `NESRECOMP_EXPAND_HUD`, `NESRECOMP_MARGIN_STYLE`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_WATER_REFLECTIONS` (`NESRECOMP_REFLECTIONS`), `NESRECOMP_UNDERWATER_TRANSLUCENCY` (`NESRECOMP_WATER_TRANSPARENCY`), `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_ENV_EFFECTS`, `NESRECOMP_ENV_WIND_CURRENTS`, `NESRECOMP_ENV_WATER_CAUSTICS`, `NESRECOMP_ENV_SNOWFALL`, `NESRECOMP_ENV_ICE_AURORA`, `NESRECOMP_ENV_STARFIELD`, `NESRECOMP_ANIMATED_STARS`, `NESRECOMP_ABILITY_COLORS`, `NESRECOMP_STEREO_SFX`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `RECOMPLAUNCHER_DATA`.
+- **Environment variables:** `NESRECOMP_WIDESCREEN`, `NESRECOMP_CRT_ASPECT`, `NESRECOMP_OVERSCAN_CROP`, `NESRECOMP_PALETTE`, `NESRECOMP_PILLARBOX_BORDER`, `NESRECOMP_BORDER_INTENSITY`, `NESRECOMP_CLEAN_SCROLLING`, `NESRECOMP_EXPAND_HUD`, `NESRECOMP_MARGIN_STYLE`, `NESRECOMP_WIDE_ACTORS`, `NESRECOMP_SMOOTH_SPRITES`, `NESRECOMP_WATER_REFLECTIONS` (`NESRECOMP_REFLECTIONS`), `NESRECOMP_UNDERWATER_TRANSLUCENCY` (`NESRECOMP_WATER_TRANSPARENCY`), `NESRECOMP_EMISSIVE_LIGHTS`, `NESRECOMP_ENV_EFFECTS`, `NESRECOMP_ENV_WIND_CURRENTS`, `NESRECOMP_ENV_WATER_CAUSTICS`, `NESRECOMP_ENV_SNOWFALL`, `NESRECOMP_ENV_ICE_AURORA`, `NESRECOMP_ENV_STARFIELD`, `NESRECOMP_ANIMATED_STARS`, `NESRECOMP_ABILITY_COLORS`, `NESRECOMP_STEREO_SFX`, `NESRECOMP_OVERCLOCK`, `NESRECOMP_JUMP_BUFFER`, `NESRECOMP_COYOTE_TIME`, `NESRECOMP_HOVER_BUTTON`, `NESRECOMP_KEEP_ABILITY_ON_HIT`, `RECOMPLAUNCHER_DATA`.
 - **Hotkey rules (`[hotkeys]` in `keybinds.ini`):** Generated automatically on first launch (and appended on upgrades). Accepts SDL key names, modifier combinations (`Ctrl+`, `Alt+`, `Shift+`, e.g. `Ctrl+M` or `Shift+L`), or `none` to disable. Reserved runner keys (`Tab`, `Escape`, `F1`–`F12`, `Alt+Enter`, `Ctrl+Z`) are rejected, and unmodified hotkeys that conflict with Player 1 bindings are ignored with a warning. On desktop, each hotkey displays a 3-second top-left OSD toast (`margin_style` and `expand_hud` only change when widescreen is active).
 - **Linux Wayland default:** On Wayland sessions (`WAYLAND_DISPLAY` set), the runner automatically prefers the native `wayland` SDL2 video driver (falling back to X11/default SDL drivers if unavailable) to avoid XWayland + NVIDIA PRIME fullscreen tearing. Override manually with `SDL_VIDEODRIVER=x11` (or any SDL2 video driver).
 - **Diagnostics & verification:** `--lag-report <path|->`, `--settings [1|0|toggle]`, `--test-determinism`, `--test-column-oracle`, `--widescreen-shots`.

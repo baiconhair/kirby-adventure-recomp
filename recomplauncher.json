@@ -858,6 +858,35 @@
       ]
     },
     {
+      "id": "keep_ability_on_hit",
+      "label": "Keep Ability on Hit",
+      "help": "Prevent Kirby from always losing his copy ability when taking non-lethal damage: Off (original NES), Modern (escalating chance by consecutive hits kept: 25% / 50% / 75% / 100%, with +10% in boss fights and +20% on spikes), or Always (never lose on hit). Voluntary discard (Select), death, and UFO stage-end removal remain unchanged.",
+      "group": "Enhancements",
+      "defaults": {
+        "Enhancements/KeepAbilityOnHit": "off"
+      },
+      "choices": [
+        {
+          "label": "Off (Original NES)",
+          "set": {
+            "Enhancements/KeepAbilityOnHit": "off"
+          }
+        },
+        {
+          "label": "Modern (Chance)",
+          "set": {
+            "Enhancements/KeepAbilityOnHit": "modern"
+          }
+        },
+        {
+          "label": "Always (Never Lose)",
+          "set": {
+            "Enhancements/KeepAbilityOnHit": "always"
+          }
+        }
+      ]
+    },
+    {
       "id": "volume",
       "label": "Master Volume",
       "group": "Audio",
