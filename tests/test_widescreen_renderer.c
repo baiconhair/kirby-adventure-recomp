@@ -1102,17 +1102,41 @@ static void test_game_over_and_world_intros(void) {
     CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0, "World 8 invalid $47=0x7E rejected");
     g_ram[0x47] = 0x7B;
 
-    /* Phase 2: scroll_x = 256 while NT0 is overwritten with Screen 2 (0x66), $44 switches
-     * from 0xC0 -> 0x00 (Bank 23 $8A1D), and $68C8 holds Screen 2.
+    /* Phase 2 mid-stream (Bank 27 $A794 rows 24..30): row 24 has landed in NT0
+     * (0x68/0x78), while rows 25..29 and the attribute table ($3C0..$3FF) still
+     * hold Screen 0's pink star bar ($02 / pal 1 = 0x55/0x05) and $68C8 holds
+     * the complete 1024-byte Screen 2. Right margin MUST keep reading complete
+     * Screen 2 from $68C8 rather than switching early to half-streamed NT0! */
+    g_ram[0x44] = 0x00;
+    memset(g_sram + (0x68C8 - 0x6000), 0x66, 0x3C0);
+    g_sram[(0x68C8 - 0x6000) + 24 * 32 + 0] = 0x68;
+    g_sram[(0x68C8 - 0x6000) + 24 * 32 + 31] = 0x78;
+    memset(g_sram + (0x68C8 - 0x6000) + 0x3C0, 0x00, 64);
+    /* Simulate frame 24 of 32: rows 0..24 copied to NT0, rows 25..29 & attrs still Screen 0 */
+    memcpy(g_ppu_nt, g_sram + (0x68C8 - 0x6000), 25 * 32);
+    memset(g_ppu_nt + 25 * 32, 0x02, 5 * 32);
+    memset(g_ppu_nt + 0x3C0, 0x55, 56);
+    memset(g_ppu_nt + 0x3F8, 0x05, 8);
+    g_ram[0xDD] = 0x00; g_ram[0xDE] = 0x01; /* scroll_x = 256 */
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1,
+          "World 8 phase 2 mid-stream (row 24) renders");
+    CHECK(s_fb[40 * 426 + 85 + 256 + 10] == g_nes_palette[0x30] &&
+          s_fb[216 * 426 + 85 + 256 + 10] == g_nes_palette[0x30],
+          "World 8 mid-stream (rows 24..30) reads complete Screen 2 from $68C8, not partial NT0");
+
+    /* Simulate frame 30 of 32: all tiles + top attr half copied, bottom attrs ($3E0..$3FF) still Screen 0 */
+    memcpy(g_ppu_nt, g_sram + (0x68C8 - 0x6000), 0x3E0);
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1,
+          "World 8 phase 2 mid-stream (row 30) renders");
+    CHECK(s_fb[216 * 426 + 85 + 256 + 10] == g_nes_palette[0x30],
+          "World 8 mid-stream (row 30) still reads complete Screen 2 until $3E0..$3FF finish");
+
+    /* Phase 2 complete (frame 31+): all 1024 bytes of Screen 2 are in NT0.
      * Left margin (wx = 171..255) must STILL read Screen 0 from snapshot (row 5 = 0xB3 pal 1 = 0x37),
      * while right margin (wx = 512..596) reads Screen 2 (0x66 pal 0 = 0x30)! */
-    g_ram[0x44] = 0x00;
-    memset(g_ppu_nt, 0x66, 0x3C0);
-    g_ppu_nt[24 * 32 + 0] = 0x68;
-    g_ppu_nt[24 * 32 + 31] = 0x78;
-    memset(g_ppu_nt + 0x3C0, 0x00, 64);
-    memcpy(g_sram + (0x68C8 - 0x6000), g_ppu_nt, 1024);
-    g_ram[0xDD] = 0x00; g_ram[0xDE] = 0x01; /* scroll_x = 256 */
+    memcpy(g_ppu_nt, g_sram + (0x68C8 - 0x6000), 1024);
     fill_fb(s_fb, 426, 240, SENTINEL);
     CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 8 phase 2 (scroll_x=256) renders");
     CHECK(s_fb[40 * 426 + 40] == g_nes_palette[0x37],

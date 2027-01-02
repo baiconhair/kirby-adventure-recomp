@@ -1358,23 +1358,31 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
     const uint8_t *screen0 = s_w8_screen0_valid ? s_w8_screen0 : g_ppu_nt;
     const uint8_t *screen1 = g_ppu_nt + 0x400;
     const uint8_t *screen2 = NULL;
-    if (!nt0_is_screen0 && g_ppu_nt[24 * 32 + 0] == 0x68) {
+    /* Bank 27 $A794 decompresses all 1024 bytes of Screen 2 into $68C8 before
+     * streaming it row-by-row (rows 0..29 + attr rows 30..31) into NT0 over 32
+     * frames. Never switch screen2 to g_ppu_nt on row 24 alone: rows 25..29
+     * and the attribute table ($3C0..$3FF, written last on frames 30..31)
+     * still hold Screen 0's pink star bars for 7 more frames! */
+    const uint8_t *sram_nt = g_sram + (0x68C8 - 0x6000);
+    const int sram_is_screen2 = (sram_nt[5 * 32 + 0] != 0xB3 &&
+                                 sram_nt[24 * 32 + 0] == 0x68 &&
+                                 sram_nt[24 * 32 + 31] == 0x78);
+    const int nt0_is_screen2_complete = (!nt0_is_screen0 &&
+                                         g_ppu_nt[24 * 32 + 0] == 0x68 &&
+                                         g_ppu_nt[24 * 32 + 31] == 0x78 &&
+                                         g_ppu_nt[0x3C0] != 0x55 &&
+                                         g_ppu_nt[0x3FF] != 0x55 &&
+                                         g_ppu_nt[0x3FF] != 0x05);
+    if (nt0_is_screen2_complete) {
         screen2 = g_ppu_nt;
+    } else if (sram_is_screen2) {
+        screen2 = sram_nt;
     } else {
-        /* Bank 27 $A794 decompresses all 1024 bytes of Screen 2 into $68C8
-         * before streaming it row-by-row to NT0 over 32 frames. */
-        const uint8_t *sram_nt = g_sram + (0x68C8 - 0x6000);
-        if (sram_nt[5 * 32 + 0] != 0xB3 &&
-            sram_nt[24 * 32 + 0] == 0x68 &&
-            sram_nt[24 * 32 + 31] == 0x78) {
-            screen2 = sram_nt;
-        } else {
-            if (!s_w8_screen2_cache_valid) {
-                s_w8_screen2_cache_valid = try_decompress_world8_screen2(s_w8_screen2_cache);
-            }
-            if (s_w8_screen2_cache_valid) {
-                screen2 = s_w8_screen2_cache;
-            }
+        if (!s_w8_screen2_cache_valid) {
+            s_w8_screen2_cache_valid = try_decompress_world8_screen2(s_w8_screen2_cache);
+        }
+        if (s_w8_screen2_cache_valid) {
+            screen2 = s_w8_screen2_cache;
         }
     }
 
