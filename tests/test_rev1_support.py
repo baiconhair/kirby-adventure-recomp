@@ -363,6 +363,56 @@ class TestRev1PatcherHooks(unittest.TestCase):
         self.assertEqual(stats2["ja_cd91_applied"], 0)
         self.assertEqual(patched2, patched)
 
+    def test_patch_rom_stability_bank20_prg0_and_rev1(self):
+        # USA PRG0 ($8FA0 -> label_8FC5), with unrelated $9A43 NOP
+        prg0_sample = (
+            "void func_8F78_b20(void) {\n"
+            "label_8FA0:;\n"
+            "    /* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); if (g_cpu.C) { maybe_trigger_vblank(1); goto label_8FC5; }\n"
+            "label_8FA2:;\n"
+            "label_8FC5:;\n"
+            "}\n"
+            "label_9A43:;\n"
+            "    /* $9A43: 80 */ nes_instruction_boundary(0x9A43, 2); /* NOP */\n"
+        )
+        self.assertFalse(pg._verify_bank20_unbalanced_stack_fixed(prg0_sample))
+        stats = {"rom_8fa0_applied": 0, "rom_a03a_applied": 0}
+        prg0_patched = pg.patch_rom_stability_file(prg0_sample, stats)
+        self.assertEqual(stats["rom_8fa0_applied"], 1)
+        self.assertIn("if (g_cpu.C) { g_cpu.S++; maybe_trigger_vblank(1); goto label_8FC5; }", prg0_patched)
+        self.assertIn("/* $9A43: 80 */ nes_instruction_boundary(0x9A43, 2); /* NOP */", prg0_patched)
+        self.assertTrue(pg._verify_bank20_unbalanced_stack_fixed(prg0_patched))
+        # Idempotent
+        stats_idem = {"rom_8fa0_applied": 0, "rom_a03a_applied": 0}
+        self.assertEqual(pg.patch_rom_stability_file(prg0_patched, stats_idem), prg0_patched)
+        self.assertEqual(stats_idem["rom_8fa0_applied"], 0)
+
+        # USA Rev 1 ($9A43 -> label_9A68), with unrelated $8FA0
+        rev1_sample = (
+            "void func_9A1B_b20(void) {\n"
+            "label_9A43:;\n"
+            "    /* $9A43: B0 */ nes_instruction_boundary(0x9A43, 2); if (g_cpu.C) { maybe_trigger_vblank(1); goto label_9A68; }\n"
+            "label_9A45:;\n"
+            "label_9A68:;\n"
+            "}\n"
+            "label_8FA0:;\n"
+            "    /* $8FA0: B9 */ nes_instruction_boundary(0x8FA0, 4); g_cpu.A = nes_read((0x6236 + g_cpu.Y) & 0xFFFF);\n"
+        )
+        self.assertFalse(pg._verify_bank20_unbalanced_stack_fixed(rev1_sample))
+        stats_r1 = {"rom_8fa0_applied": 0, "rom_a03a_applied": 0}
+        rev1_patched = pg.patch_rom_stability_file(rev1_sample, stats_r1)
+        self.assertEqual(stats_r1["rom_8fa0_applied"], 1)
+        self.assertIn("if (g_cpu.C) { g_cpu.S++; maybe_trigger_vblank(1); goto label_9A68; }", rev1_patched)
+        self.assertIn("/* $8FA0: B9 */", rev1_patched)
+        self.assertTrue(pg._verify_bank20_unbalanced_stack_fixed(rev1_patched))
+        # Idempotent
+        stats_r1_idem = {"rom_8fa0_applied": 0, "rom_a03a_applied": 0}
+        self.assertEqual(pg.patch_rom_stability_file(rev1_patched, stats_r1_idem), rev1_patched)
+        self.assertEqual(stats_r1_idem["rom_8fa0_applied"], 0)
+
+        # Rejects partially patched output (one patched + one unpatched)
+        self.assertFalse(pg._verify_bank20_unbalanced_stack_fixed(rev1_patched + "\n" + rev1_sample))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

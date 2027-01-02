@@ -11,7 +11,7 @@ Applies and verifies all enhancement hooks over cleanly regenerated sources:
   4. Ability Colors (OAM shadow clear at $DE09 & dual-OAM reset at $DE2F,
      entity draw range tracking at $CD63)
   5. ROM Stability Fixes (bank28 $A03A attack-table index < 15 guard,
-     bank20 $8FA0 unbalanced PHP stack pop on C == 1)
+     bank20 $8FA0 PRG0 / $9A43 Rev 1 unbalanced PHP stack pop on C == 1)
 """
 
 import argparse
@@ -741,19 +741,24 @@ def patch_ability_retention_file(content: str, stats: dict) -> str:
 
 
 def patch_rom_stability_file(content: str, stats: dict) -> str:
-    """Apply ROM bug fixes verified against USA PRG0 (bank20 unbalanced stack, bank28 attack table OOB)."""
-    # 1. Bank 20 func_8F78_b20 ($8F9C PHP; $8F9D JSR $AE24; $8FA0 BCS $8FC5 skips $8FA2 PLP -> stack leak)
-    b20_8fa0_old = (
-        "label_8FA0:;\n"
-        "    /* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); if (g_cpu.C) { maybe_trigger_vblank(1); goto label_8FC5; }\n"
-    )
-    b20_8fa0_new = (
-        "label_8FA0:;\n"
-        "    /* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); if (g_cpu.C) { g_cpu.S++; maybe_trigger_vblank(1); goto label_8FC5; }\n"
-    )
-    if b20_8fa0_old in content:
-        stats["rom_8fa0_applied"] += content.count(b20_8fa0_old)
-        content = content.replace(b20_8fa0_old, b20_8fa0_new)
+    """Apply ROM bug fixes verified against USA PRG0 and USA Rev 1 (bank20 unbalanced stack, bank28 attack table OOB)."""
+    # 1. Bank 20 unbalanced PHP stack leak on C == 1 (Mr. Shine & Mr. Bright, 8K bank 40):
+    #    - USA PRG0: func_8F78_b20 ($8F9C PHP; $8F9D JSR $AE24; $8FA0 BCS $8FC5 skips $8FA2 PLP)
+    #    - USA Rev 1: func_9A1B_b20 ($9A3F PHP; $9A40 JSR $B8C7; $9A43 BCS $9A68 skips $9A45 PLP)
+    for bcs_addr, tgt_addr in (("8FA0", "8FC5"), ("9A43", "9A68")):
+        b20_old = (
+            f"label_{bcs_addr}:;\n"
+            f"    /* ${bcs_addr}: B0 */ nes_instruction_boundary(0x{bcs_addr}, 2); "
+            f"if (g_cpu.C) {{ maybe_trigger_vblank(1); goto label_{tgt_addr}; }}\n"
+        )
+        b20_new = (
+            f"label_{bcs_addr}:;\n"
+            f"    /* ${bcs_addr}: B0 */ nes_instruction_boundary(0x{bcs_addr}, 2); "
+            f"if (g_cpu.C) {{ g_cpu.S++; maybe_trigger_vblank(1); goto label_{tgt_addr}; }}\n"
+        )
+        if b20_old in content:
+            stats["rom_8fa0_applied"] += content.count(b20_old)
+            content = content.replace(b20_old, b20_new)
 
     # 2. Bank 28 func_A02E_b28 ($A03A reads 15-entry jump tables $8051,X / $8060,X; guard X < 15)
     b28_a03a_old = (
@@ -886,6 +891,29 @@ def patch_spatial_sfx_dispatch(disp_path: str, stats: dict) -> None:
             fp.write(content)
 
 
+def _verify_bank20_unbalanced_stack_fixed(b20_text: str) -> bool:
+    """Return True iff PRG0 ($8FA0) or Rev 1 ($9A43) bank20 stack fix is present with no unpatched sites."""
+    prg0_fixed = (
+        "/* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); "
+        "if (g_cpu.C) { g_cpu.S++; maybe_trigger_vblank(1); goto label_8FC5; }"
+        in b20_text
+    )
+    rev1_fixed = (
+        "/* $9A43: B0 */ nes_instruction_boundary(0x9A43, 2); "
+        "if (g_cpu.C) { g_cpu.S++; maybe_trigger_vblank(1); goto label_9A68; }"
+        in b20_text
+    )
+    unpatched = (
+        "/* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); "
+        "if (g_cpu.C) { maybe_trigger_vblank(1); goto label_8FC5; }"
+        in b20_text
+        or "/* $9A43: B0 */ nes_instruction_boundary(0x9A43, 2); "
+        "if (g_cpu.C) { maybe_trigger_vblank(1); goto label_9A68; }"
+        in b20_text
+    )
+    return (prg0_fixed or rev1_fixed) and not unpatched
+
+
 def verify_all_present(gen_dir: str) -> list:
     """Verify every required hook is present in gen_dir (returns list of missing descriptions)."""
     missing = []
@@ -968,8 +996,8 @@ def verify_all_present(gen_dir: str) -> list:
         ("Ability Colors dual-OAM clear hook (label_DE2F)", b31_text.count("kirby_ability_colors_reset_masks();") >= 1),
         ("Ability Colors entity draw hook (label_CD63)", b31_text.count("kirby_ability_colors_mark_oam_range(g_sram[0x603D - 0x6000] & 1, _ac_ent, _ac_draw, _ac_68, g_ram[0x68], _ac_69, g_ram[0x69]);") >= 22),
         ("Ability Colors no stale g_ram[0x603D] OOB reads", "g_ram[0x603D]" not in b31_text),
-        ("ROM stability bank20 unbalanced stack fix (label_8FA0)",
-         "/* $8FA0: B0 */ nes_instruction_boundary(0x8FA0, 2); if (g_cpu.C) { g_cpu.S++; maybe_trigger_vblank(1); goto label_8FC5; }" in b20_text),
+        ("ROM stability bank20 unbalanced stack fix (label_8FA0 PRG0 / label_9A43 Rev 1)",
+         _verify_bank20_unbalanced_stack_fixed(b20_text)),
         ("ROM stability bank28 attack-table bounds guard (label_A03A)",
          b28_text.count("if (g_cpu.X >= 15) { goto label_A045; }") >= 2),
         ("Ability Retention bank16 damage hook (label_BE2D)",
