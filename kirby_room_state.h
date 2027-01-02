@@ -154,6 +154,21 @@ static inline int kirby_is_world_intro_screen(void) {
            g_ram[0x47] == 0xC0;
 }
 
+/* World 8 ("The Fountain of Dreams") opening animation (Bank 26 $AB97 /
+ * Bank 27, $0557 = 7) is the only non-stage screen in the ROM that loads BG
+ * CHR 1KB banks $C0, $E3, $BF, $7A..$7D into $0044..$0047 ($47 animates
+ * through $7A..$7D via Bank 27 $A804) with $0180 == 0 and $051E == 0
+ * (identical in PRG0 and Rev 1). Active Fountain of Dreams rooms use $44 == 0
+ * and $0180 != 0. */
+static inline int kirby_is_world8_intro_screen(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0xC0 &&
+           g_ram[0x45] == 0xE3 &&
+           g_ram[0x46] == 0xBF &&
+           g_ram[0x47] >= 0x7A && g_ram[0x47] <= 0x7D;
+}
+
 static inline int kirby_is_subgame_gameplay(void) {
     return kirby_is_crane_fever() ||
            kirby_is_egg_catcher() ||

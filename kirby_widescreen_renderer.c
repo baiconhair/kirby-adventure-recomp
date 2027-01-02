@@ -1106,6 +1106,252 @@ static int render_star_frame_widescreen_margins(uint32_t *out, int out_w, int ou
     return 1;
 }
 
+/* Snapshot of World 8 Screen 0 ("LEVEL 8 / THE FOUNTAIN OF DREAMS") captured
+ * while NT0 still holds it (row 5 col 0 == $B3 white bar divider), so that
+ * when Bank 27 $A794 streams Screen 2 ($A85E, Fountain pedestal) over NT0,
+ * the left widescreen margin never glitches. */
+static uint8_t s_w8_screen0[1024];
+static int s_w8_screen0_valid = 0;
+
+static void sample_world8_nt(const uint8_t *nt, int nt_row, int nt_col,
+                             uint8_t *out_tile, int *out_pal) {
+    *out_tile = nt[nt_row * 32 + nt_col];
+    uint8_t attr = nt[0x3C0 + (nt_row >> 2) * 8 + (nt_col >> 2)];
+    int shift = ((nt_row >> 1) & 1) * 4 + ((nt_col >> 1) & 1) * 2;
+    *out_pal = (attr >> shift) & 3;
+}
+
+/* Left extension of World 8 Screen 0 (wx < 0, tile_x < 0):
+ *  - r00..r04 & r23..r29: magenta star bars (pal 1, matching Screen 0)
+ *  - r05 / r22: white divider ($B3) / purple shadow ($03) (pal 1)
+ *  - r06..r11: night sky ($02, pal 0) + cloud completion at tile_x=-2..-1 + periodic clouds
+ *  - r12..r17: horizon ($9E, pal 3) / cloud reflections (pal 2) + purple lake ($00)
+ *  - r18..r21: high dotted stone walkway (pal 3, aligned with Screen 0 col 0 = 68/01/77/01)
+ */
+static void sample_world8_left_ext(int tile_x, int nt_row,
+                                   uint8_t *out_tile, int *out_pal) {
+    static const uint8_t k_top_bar[5][12] = {
+        { 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02 },
+        { 0x02, 0x02, 0xB2, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0xB2, 0x02, 0x02 },
+        { 0x02, 0x02, 0x02, 0x02, 0xA0, 0xB0, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02 },
+        { 0x02, 0x02, 0x02, 0x02, 0xA1, 0xB1, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02 },
+        { 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0xB2, 0x02, 0x02, 0x02, 0x02 },
+    };
+    static const uint8_t k_bot_bar[7][12] = {
+        { 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02 },
+        { 0x02, 0x02, 0x02, 0x02, 0x02, 0xB2, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02 },
+        { 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02 },
+        { 0x02, 0xA0, 0xB0, 0x02, 0x02, 0x02, 0x02, 0x02, 0xA0, 0xB0, 0x02, 0x02 },
+        { 0x02, 0xA1, 0xB1, 0x02, 0x02, 0x02, 0x02, 0x02, 0xA1, 0xB1, 0x02, 0x02 },
+        { 0x02, 0x02, 0x02, 0x02, 0xB2, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02 },
+        { 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02 },
+    };
+    int u = ((tile_x % 12) + 12) % 12;
+
+    if (nt_row <= 4) {
+        *out_tile = k_top_bar[nt_row][u];
+        *out_pal = 1;
+        return;
+    }
+    if (nt_row == 5) {
+        *out_tile = 0xB3;
+        *out_pal = 1;
+        return;
+    }
+    if (nt_row == 22) {
+        *out_tile = 0x03;
+        *out_pal = 1;
+        return;
+    }
+    if (nt_row >= 23) {
+        *out_tile = k_bot_bar[nt_row - 23][u];
+        *out_pal = 1;
+        return;
+    }
+    if (nt_row >= 18) {
+        /* Dotted stone walkway aligned with Screen 0 col 0 (even = 68/01/77/01,
+         * odd = 76/77/01/77, periodic vertical seam at tile_x % 6 == -1? Keep
+         * smooth 2-col pattern with occasional block border at u == 5). */
+        static const uint8_t k_walk_even[4] = { 0x68, 0x01, 0x77, 0x01 };
+        static const uint8_t k_walk_odd[4]  = { 0x76, 0x77, 0x01, 0x77 };
+        static const uint8_t k_walk_seam[4] = { 0x66, 0x67, 0x68, 0x01 };
+        int r = nt_row - 18;
+        if (u == 4) {
+            *out_tile = k_walk_seam[r];
+        } else if ((tile_x & 1) == 0) {
+            *out_tile = k_walk_even[r];
+        } else {
+            *out_tile = k_walk_odd[r];
+        }
+        *out_pal = 3;
+        return;
+    }
+
+    /* Complete clipped left slope of Screen 0 col 0 cloud (rows 9..13) */
+    if (tile_x == -2) {
+        if (nt_row == 11) { *out_tile = 0x88; *out_pal = 0; return; }
+        if (nt_row == 12) { *out_tile = 0x8C; *out_pal = 2; return; }
+        if (nt_row == 13) { *out_tile = 0x00; *out_pal = 2; return; }
+    } else if (tile_x == -1) {
+        if (nt_row == 10) { *out_tile = 0x88; *out_pal = 0; return; }
+        if (nt_row == 11) { *out_tile = 0x89; *out_pal = 0; return; }
+        if (nt_row == 12) { *out_tile = 0x8D; *out_pal = 2; return; }
+        if (nt_row == 13) { *out_tile = 0x9D; *out_pal = 2; return; }
+    } else if (u >= 2 && u <= 7 && nt_row >= 9 && nt_row <= 13) {
+        /* Periodic pink cloud + reflection matching Screen 0/1 geometry */
+        static const uint8_t k_cloud[5][6] = {
+            /* r09 */ { 0x02, 0x02, 0x88, 0x98, 0x02, 0x02 },
+            /* r10 */ { 0x02, 0x88, 0x89, 0x99, 0x98, 0x02 },
+            /* r11 */ { 0x88, 0x89, 0x8A, 0x9A, 0x99, 0x98 },
+            /* r12 */ { 0x8C, 0x8D, 0x02, 0x02, 0x02, 0x9C },
+            /* r13 */ { 0x00, 0x9D, 0x8C, 0x9C, 0x9D, 0x00 },
+        };
+        *out_tile = k_cloud[nt_row - 9][u - 2];
+        *out_pal = (nt_row <= 11) ? 0 : 2;
+        return;
+    }
+
+    if (nt_row <= 11) {
+        *out_tile = 0x02;
+        *out_pal = 0;
+    } else if (nt_row == 12) {
+        *out_tile = 0x9E;
+        *out_pal = 3;
+    } else {
+        *out_tile = 0x00;
+        *out_pal = 0;
+    }
+}
+
+/* Right extension of World 8 Screen 2 (wx >= 768, tile_x >= 96):
+ * Completes Screen 2 col 31's clipped tall cloud at tile_x = 96..98 (r08..r14)
+ * and otherwise tiles NT1 cols 6..29 (24-column seamless panoramic Fountain
+ * scenery: night sky, stars/swirls, clouds, lake, striped pillars, stone floor).
+ */
+static void sample_world8_right_ext(const uint8_t *nt1, int tile_x, int nt_row,
+                                    uint8_t *out_tile, int *out_pal) {
+    if (tile_x >= 96 && tile_x <= 98 && nt_row >= 8 && nt_row <= 14) {
+        static const uint8_t k_rcloud[7][3] = {
+            /* r08 */ { 0x98, 0x02, 0x02 },
+            /* r09 */ { 0x99, 0x98, 0x02 },
+            /* r10 */ { 0x9A, 0x99, 0x98 },
+            /* r11 */ { 0x99, 0x9A, 0x99 },
+            /* r12 */ { 0x02, 0x02, 0x9C },
+            /* r13 */ { 0x9C, 0x9D, 0x00 },
+            /* r14 */ { 0x9D, 0x00, 0x00 },
+        };
+        *out_tile = k_rcloud[nt_row - 8][tile_x - 96];
+        *out_pal = (nt_row <= 11) ? 0 : 2;
+        return;
+    }
+    int nt_col = 6 + ((tile_x - 96) % 24);
+    sample_world8_nt(nt1, nt_row, nt_col, out_tile, out_pal);
+}
+
+static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    /* Preserve Screen 0 before Bank 27 $A794 overwrites NT0 with Screen 2. */
+    const int nt0_is_screen0 = (g_ppu_nt[5 * 32 + 0] == 0xB3);
+    if (nt0_is_screen0) {
+        memcpy(s_w8_screen0, g_ppu_nt, 1024);
+        s_w8_screen0_valid = 1;
+    }
+
+    const uint8_t *screen0 = s_w8_screen0_valid ? s_w8_screen0 : g_ppu_nt;
+    const uint8_t *screen1 = g_ppu_nt + 0x400;
+    const uint8_t *screen2 = NULL;
+    if (!nt0_is_screen0 && g_ppu_nt[24 * 32 + 0] == 0x68) {
+        screen2 = g_ppu_nt;
+    } else {
+        /* Bank 27 $A794 decompresses all 1024 bytes of Screen 2 into $68C8
+         * before streaming it row-by-row to NT0 over 32 frames. */
+        const uint8_t *sram_nt = g_sram + (0x68C8 - 0x6000);
+        if (sram_nt[5 * 32 + 0] != 0xB3 &&
+            sram_nt[24 * 32 + 0] == 0x68 &&
+            sram_nt[24 * 32 + 31] == 0x78) {
+            screen2 = sram_nt;
+        }
+    }
+
+    uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
+    uint32_t cached_pal_colors[4][4];
+    for (int p = 0; p < 4; p++) {
+        cached_pal_colors[p][0] = bg_color;
+        cached_pal_colors[p][1] = g_nes_palette[g_ppu_pal[(p * 4 + 1) & 0x1F] & 0x3F];
+        cached_pal_colors[p][2] = g_nes_palette[g_ppu_pal[(p * 4 + 2) & 0x1F] & 0x3F];
+        cached_pal_colors[p][3] = g_nes_palette[g_ppu_pal[(p * 4 + 3) & 0x1F] & 0x3F];
+    }
+
+    int scroll_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
+    int scroll_y = (int)g_ppuscroll_y;
+
+    s_ws_epoch = (uint16_t)(s_ws_epoch + 2u);
+    if (s_ws_epoch == 0) {
+        memset(s_bg_opaque, 0, sizeof(s_bg_opaque));
+        memset(s_spr_drawn, 0, sizeof(s_spr_drawn));
+        s_ws_epoch = 2;
+    }
+    const uint16_t ws_epoch = s_ws_epoch;
+
+    for (int margin = 0; margin < 2; margin++) {
+        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
+        int x_end   = (margin == 0) ? native_x0 : out_w;
+
+        for (int fb_x = x_start; fb_x < x_end; fb_x++) {
+            int sx = fb_x - native_x0;
+            int wx = scroll_x + sx;
+            int tile_x = (wx >= 0) ? (wx >> 3) : -(((-wx) + 7) >> 3);
+            int pixel_in_tile = wx - tile_x * 8;
+            int bit = 7 - pixel_in_tile;
+            const int fb_x_valid = (fb_x >= 0 && fb_x < NES_MAX_RENDER_WIDTH);
+
+            for (int sy = 0; sy < out_h; sy++) {
+                int wy = (sy + scroll_y) % 240;
+                int nt_row = wy >> 3;
+                int py = wy & 7;
+                uint8_t tile_id;
+                int pal_base;
+
+                if (tile_x < 0) {
+                    sample_world8_left_ext(tile_x, nt_row, &tile_id, &pal_base);
+                } else if (tile_x < 32) {
+                    sample_world8_nt(screen0, nt_row, tile_x, &tile_id, &pal_base);
+                } else if (tile_x < 64) {
+                    sample_world8_nt(screen1, nt_row, tile_x - 32, &tile_id, &pal_base);
+                } else if (tile_x < 96 && screen2 != NULL) {
+                    sample_world8_nt(screen2, nt_row, tile_x - 64, &tile_id, &pal_base);
+                } else if (tile_x < 96) {
+                    /* Screen 2 not yet decompressed: extend NT1 cols 6..29 seamlessly */
+                    int nt_col = 6 + ((tile_x - 64) % 24);
+                    sample_world8_nt(screen1, nt_row, nt_col, &tile_id, &pal_base);
+                } else {
+                    sample_world8_right_ext(screen1, tile_x, nt_row, &tile_id, &pal_base);
+                }
+
+                int chr_off = chr_base + (int)tile_id * 16 + py;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                out[(size_t)sy * out_w + fb_x] = cached_pal_colors[pal_base][ci];
+                if (fb_x_valid) {
+                    s_bg_opaque[sy][fb_x] = (uint16_t)(ws_epoch + (ci != 0 ? 1u : 0u));
+                }
+            }
+        }
+    }
+
+    render_widescreen_margin_sprites(out, out_w, out_h, native_x0, out_h,
+                                     ppuctrl, chr, bg_color,
+                                     scroll_x, 768, 0, 256);
+    return 1;
+}
+
 static void extend_hud_widescreen_margins(uint32_t *out, int out_w, int out_h,
                                           int native_x0, int hud_split_y,
                                           int clip_over) {
@@ -1276,6 +1522,9 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             }
             if (kirby_is_world_intro_screen()) {
                 return render_star_frame_widescreen_margins(out, out_w, out_h, native_x0, 3);
+            }
+            if (kirby_is_world8_intro_screen()) {
+                return render_world8_intro_widescreen_margins(out, out_w, out_h, native_x0);
             }
         }
         return 0;
