@@ -144,7 +144,7 @@ void kirby_column_oracle_summary(void) {}
 void func_RESET(void) {}
 void func_NMI(void) {}
 int  mapper_get_mirroring(void) { return 3; }
-uint8_t mapper_peek_prg(uint16_t addr) { (void)addr; return 0; }
+const uint8_t *mapper_get_fixed_bank(void) { return NULL; }
 int  nes_dispatch_call(uint16_t addr, int bank) { (void)addr; (void)bank; return 1; }
 int  ppu_renderer_set_custom_render(NesCustomRenderFn fn, void *u) { (void)fn; (void)u; return 1; }
 const uint8_t *ppu_renderer_get_pre_irq_chr(void) { return g_chr_ram; }

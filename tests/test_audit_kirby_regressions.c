@@ -95,6 +95,7 @@ uint8_t  g_sram_fast_write = 1;
 uint8_t  g_sram_dirty_pending = 0;
 
 int mapper_get_mirroring(void) { return 3; }
+const uint8_t *mapper_get_fixed_bank(void) { return NULL; }
 uint8_t mapper_peek_prg(uint16_t addr) { (void)addr; return 0; }
 void nes_write_slow(uint16_t addr, uint8_t val) {
     if (addr < 0x0800) g_ram[addr] = val;

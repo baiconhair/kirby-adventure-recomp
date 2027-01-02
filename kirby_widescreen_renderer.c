@@ -1117,46 +1117,55 @@ static int s_w8_chr_c0_valid = 0;
 static uint8_t s_w8_screen2_cache[1024];
 static int s_w8_screen2_cache_valid = 0;
 
-/* Pre-decompress World 8 Screen 2 (Bank 27 $A85E, identical address in PRG0
- * and Rev 1) via mapper_peek_prg() so wx = 512..767 renders the true Fountain
- * scenery from frame 0 without any pop-in when $A794 runs at scroll_x = 256. */
+/* Pre-decompress World 8 Screen 2 (8KB PRG bank 0x36 +$085E, identical in PRG0
+ * and Rev 1) directly from the loaded PRG ROM image so wx = 512..767 renders
+ * the true Fountain scenery from frame 0 without any pop-in at scroll_x = 256.
+ * (At frame end the audio driver has swapped $A000 away from bank 0x36, so we
+ * locate bank 0x36 relative to MMC3's fixed bank 0x3E returned by
+ * mapper_get_fixed_bank(), after verifying the $A85E loader signature.) */
 static int try_decompress_world8_screen2(uint8_t out[1024]) {
-    /* Confirm Bank 27 ($A000-$BFFF) is mapped before decompressing */
-    if (mapper_peek_prg(0xA85E) == 0 && mapper_peek_prg(0xA85F) == 0) {
+    const uint8_t *fixed_3e = mapper_get_fixed_bank();
+    if (!fixed_3e) return 0;
+    const uint8_t *b36 = fixed_3e - 8 * 0x2000;
+    /* Verify PRG0 (+$0794) or Rev 1 (+$079C) signature: LDA #$5E; STA $16; LDA #$A8; STA $17 */
+    static const uint8_t k_sig[8] = { 0xA9, 0x5E, 0x85, 0x16, 0xA9, 0xA8, 0x85, 0x17 };
+    if (memcmp(b36 + 0x0794, k_sig, 8) != 0 &&
+        memcmp(b36 + 0x079C, k_sig, 8) != 0) {
         return 0;
     }
-    uint16_t pos = 0xA85E;
+    int pos = 0x085E;
     int o = 0;
-    while (pos < 0xBFFF && o <= 1024) {
-        uint8_t cmd = mapper_peek_prg(pos++);
+    while (pos < 0x1FFF && o <= 1024) {
+        uint8_t cmd = b36[pos++];
         if (cmd == 0xFF) break;
         int real_cmd, length;
         if ((cmd & 0xE0) == 0xE0) {
             real_cmd = (cmd >> 2) & 7;
-            length = (((cmd & 3) << 8) | mapper_peek_prg(pos++)) + 1;
+            length = (((cmd & 3) << 8) | b36[pos++]) + 1;
         } else {
             real_cmd = (cmd >> 5) & 7;
             length = (cmd & 0x1F) + 1;
         }
         if (real_cmd == 0) {
-            if (o + length > 1024 || pos + length > 0xC000) return 0;
-            for (int i = 0; i < length; i++) out[o++] = mapper_peek_prg(pos++);
+            if (o + length > 1024 || pos + length > 0x2000) return 0;
+            for (int i = 0; i < length; i++) out[o++] = b36[pos++];
         } else if (real_cmd == 1) {
             if (o + length > 1024) return 0;
-            uint8_t b = mapper_peek_prg(pos++);
+            uint8_t b = b36[pos++];
             for (int i = 0; i < length; i++) out[o++] = b;
         } else if (real_cmd == 2) {
-            if (o + length * 2 > 1024) return 0;
-            uint8_t b1 = mapper_peek_prg(pos++);
-            uint8_t b2 = mapper_peek_prg(pos++);
+            if (o + length * 2 > 1024 || pos + 2 > 0x2000) return 0;
+            uint8_t b1 = b36[pos++];
+            uint8_t b2 = b36[pos++];
             for (int i = 0; i < length; i++) { out[o++] = b1; out[o++] = b2; }
         } else if (real_cmd == 3) {
             if (o + length > 1024) return 0;
-            uint8_t b = mapper_peek_prg(pos++);
+            uint8_t b = b36[pos++];
             for (int i = 0; i < length; i++) out[o++] = (uint8_t)(b + i);
         } else if (real_cmd == 4 || real_cmd == 5 || real_cmd == 6) {
-            int off = ((int)mapper_peek_prg(pos) << 8) | mapper_peek_prg((uint16_t)(pos + 1));
-            pos = (uint16_t)(pos + 2);
+            if (pos + 2 > 0x2000) return 0;
+            int off = ((int)b36[pos] << 8) | b36[pos + 1];
+            pos += 2;
             if (o + length > 1024) return 0;
             for (int i = 0; i < length; i++) {
                 int src = (real_cmd == 6) ? (off - i) : (off + i);
