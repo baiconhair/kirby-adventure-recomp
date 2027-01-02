@@ -81,6 +81,34 @@ static inline int kirby_is_subgame_explanation(void) {
            g_ram[0x47] == 0x4E;
 }
 
+/* Facility explanation screens (Arena, Warp Star Station, Museum — Bank 23
+ * $8996 / $8A55, 8K b2E, identical in PRG0 and Rev 1) are the only screens in
+ * the ROM that load BG CHR 1KB banks $FF, $DB, $62, $63 into $0044..$0047.
+ * Like subgame explanations, columns 0..3 form a pure 4-column periodic icon
+ * wallpaper (pal 0) across all 30 rows with zero sprites ($DE2F). */
+static inline int kirby_is_facility_explanation(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0xFF &&
+           g_ram[0x45] == 0xDB &&
+           g_ram[0x46] == 0x62 &&
+           g_ram[0x47] == 0x63;
+}
+
+/* Extra Game unlock screen ("CONGRATULATIONS", Bank 23 $8998 / $8A55, A=3,
+ * 8K b2E, identical in PRG0 and Rev 1) is the only screen in the ROM that
+ * loads BG CHR 1KB banks $05, $DB, $80, $81 into $0044..$0047. Columns 0..1
+ * and 30..31 are 100% tile $00 (all-zero pixels = universal backdrop pal[0],
+ * white $20) with zero sprites ($DE2F). */
+static inline int kirby_is_extra_game_congrats(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0x05 &&
+           g_ram[0x45] == 0xDB &&
+           g_ram[0x46] == 0x80 &&
+           g_ram[0x47] == 0x81;
+}
+
 /* Crane Fever gameplay loads BG CHR 1KB banks $00, $66, $67, $60. */
 static inline int kirby_is_crane_fever(void) {
     if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */

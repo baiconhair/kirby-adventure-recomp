@@ -641,10 +641,19 @@ static int render_title_widescreen_margins(uint32_t *out, int out_w, int out_h, 
 static int render_subgame_explanation_widescreen_margins(uint32_t *out, int out_w, int out_h, int native_x0) {
     extern int g_render_irq_fired;
     extern uint8_t g_render_irq_ppuctrl_before;
+    extern uint8_t g_render_irq_ppumask_before;
     uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    uint8_t play_mask = g_render_irq_fired ? g_render_irq_ppumask_before : g_ppumask;
     int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
     const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
     if (!chr) chr = g_chr_ram;
+
+    /* Facility explanations (Arena, Warp Star Station, Museum — Bank 23 $8996)
+     * inherit $36 = 0x18 (leftmost 8px BG clipped to backdrop pal[0]) while
+     * col 0 uses tile $FC (pal0[1]). Unclip sx=0..7 when !(play_mask & 0x02). */
+    int clip_over = (!(play_mask & 0x02)) ? 8 : 0;
+    int left_end = native_x0 + clip_over;
+    if (left_end > out_w) left_end = out_w;
 
     uint32_t bg_color = g_nes_palette[g_ppu_pal[0] & 0x3F];
     uint32_t pal0[4] = {
@@ -656,7 +665,7 @@ static int render_subgame_explanation_widescreen_margins(uint32_t *out, int out_
 
     for (int margin = 0; margin < 2; margin++) {
         int x_start = (margin == 0) ? 0 : (native_x0 + 256);
-        int x_end   = (margin == 0) ? native_x0 : out_w;
+        int x_end   = (margin == 0) ? left_end : out_w;
 
         for (int fb_x = x_start; fb_x < x_end; fb_x++) {
             int sx = fb_x - native_x0;
@@ -1655,8 +1664,11 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             if (kirby_is_story_screen()) {
                 return render_story_widescreen_margins(out, out_w, out_h, native_x0);
             }
-            if (kirby_is_subgame_explanation()) {
+            if (kirby_is_subgame_explanation() || kirby_is_facility_explanation()) {
                 return render_subgame_explanation_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_extra_game_congrats()) {
+                return render_intro_widescreen_margins(out, out_w, out_h, native_x0);
             }
             if (kirby_is_crane_fever()) {
                 return render_crane_fever_widescreen_margins(out, out_w, out_h, native_x0);
