@@ -1127,8 +1127,22 @@ static void test_game_over_and_world_intros(void) {
     fill_fb(s_fb, 426, 240, SENTINEL);
     CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 8 phase 3 (scroll_x=512) renders");
     CHECK(s_fb[16 * 426 + 10] == g_nes_palette[0x2A], "World 8 phase 3 left margin reads NT1");
-    CHECK(s_fb[16 * 426 + 85 + 256 + 10] == g_nes_palette[0x2A], "World 8 phase 3 right ext tiles NT1 cols 6..29");
+    CHECK(s_fb[16 * 426 + 85 + 256 + 10] == g_nes_palette[0x2A], "World 8 phase 3 right ext tiles NT1 cols 8..29");
     CHECK(s_fb[22 * 426 + 61] == g_nes_palette[0x16], "World 8 renders margin sprite via OAM sidecar");
+
+    /* Phase 3 screenshake: negative vertical shake (scroll_y = 254 -> neg_top = 2) +
+     * horizontal shake past 512 (scroll_x = 514 -> repaints native sx=254..255 from right ext). */
+    g_ram[0xDD] = 0x02; g_ram[0xDE] = 0x02; /* scroll_x = 514 */
+    g_ppuscroll_y = 254;                    /* neg_top = 2 */
+    g_ppu_oam[0 * 4 + 0] = 0xFF;            /* hide sprite */
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 8 screenshake renders");
+    /* sky_color = pal 0 ci2 = 0x2A; top 2 scanlines must be sky_color across margins AND center */
+    CHECK(s_fb[0 * 426 + 10] == g_nes_palette[0x2A] && s_fb[1 * 426 + 85 + 100] == g_nes_palette[0x2A],
+          "World 8 negative vertical shake masks top neg_top rows with sky_color across margins and center");
+    /* sx = 254..255 (fb_x = 339..340) repainted from right ext (0x55 -> 0x2A), sx = 253 untouched */
+    CHECK(s_fb[16 * 426 + 85 + 254] == g_nes_palette[0x2A] && s_fb[16 * 426 + 85 + 253] == SENTINEL,
+          "World 8 +2px horizontal shake repaints wrapped wx>=768 columns inside native right edge");
 }
 
 /* 10. Mode switching & state isolation across frames */

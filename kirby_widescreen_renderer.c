@@ -1227,8 +1227,9 @@ static void sample_world8_left_ext(int tile_x, int nt_row,
 
 /* Right extension of World 8 Screen 2 (wx >= 768, tile_x >= 96):
  * Completes Screen 2 col 31's clipped tall cloud at tile_x = 96..98 (r08..r14)
- * and otherwise tiles NT1 cols 6..29 (24-column seamless panoramic Fountain
- * scenery: night sky, stars/swirls, clouds, lake, striped pillars, stone floor).
+ * and otherwise tiles NT1 cols 8..29 (22-column seamless panoramic Fountain
+ * scenery: col 8..10 have open water at r14 so k_rcloud never clips any pillar
+ * cap, col 8 starts a fresh dotted stone block, and col 29 ends on open sky).
  */
 static void sample_world8_right_ext(const uint8_t *nt1, int tile_x, int nt_row,
                                     uint8_t *out_tile, int *out_pal) {
@@ -1246,7 +1247,7 @@ static void sample_world8_right_ext(const uint8_t *nt1, int tile_x, int nt_row,
         *out_pal = (nt_row <= 11) ? 0 : 2;
         return;
     }
-    int nt_col = 6 + ((tile_x - 96) % 24);
+    int nt_col = 8 + ((tile_x - 96) % 22);
     sample_world8_nt(nt1, nt_row, nt_col, out_tile, out_pal);
 }
 
@@ -1297,6 +1298,20 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
 
     int scroll_x = (int)(int16_t)(g_ram[0xDD] | (g_ram[0xDE] << 8)) + (int8_t)g_ram[0x01A3];
     int scroll_y = (int)g_ppuscroll_y;
+    int neg_top = (scroll_y >= 240) ? (256 - scroll_y) : 0;
+    /* Night sky fill color (tile $02 in pal 0 = all ci 2) for negative vertical shake */
+    uint32_t sky_color = cached_pal_colors[0][2];
+
+    /* During horizontal screenshake past world bounds (e.g. scroll_x = 514),
+     * the native PPU wraps wx >= 768 back to NT1 col 0 (stone ramp) inside the
+     * rightmost (scroll_x - 512) pixels of the 256px center. Extend the margin
+     * pass inward over those wrapped columns so they render cleanly. */
+    int left_end = native_x0 + ((scroll_x < 0) ? (-scroll_x) : 0);
+    if (left_end > native_x0 + 256) left_end = native_x0 + 256;
+    if (left_end > out_w) left_end = out_w;
+    int right_start = native_x0 + 256 - ((scroll_x > 512) ? (scroll_x - 512) : 0);
+    if (right_start < native_x0) right_start = native_x0;
+    if (right_start < 0) right_start = 0;
 
     s_ws_epoch = (uint16_t)(s_ws_epoch + 2u);
     if (s_ws_epoch == 0) {
@@ -1307,8 +1322,8 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
     const uint16_t ws_epoch = s_ws_epoch;
 
     for (int margin = 0; margin < 2; margin++) {
-        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
-        int x_end   = (margin == 0) ? native_x0 : out_w;
+        int x_start = (margin == 0) ? 0 : right_start;
+        int x_end   = (margin == 0) ? left_end : out_w;
 
         for (int fb_x = x_start; fb_x < x_end; fb_x++) {
             int sx = fb_x - native_x0;
@@ -1319,7 +1334,12 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
             const int fb_x_valid = (fb_x >= 0 && fb_x < NES_MAX_RENDER_WIDTH);
 
             for (int sy = 0; sy < out_h; sy++) {
-                int wy = (sy + scroll_y) % 240;
+                if (sy < neg_top) {
+                    out[(size_t)sy * out_w + fb_x] = sky_color;
+                    if (fb_x_valid) s_bg_opaque[sy][fb_x] = ws_epoch;
+                    continue;
+                }
+                int wy = (scroll_y >= 240) ? (sy - neg_top) : ((sy + scroll_y) % 240);
                 int nt_row = wy >> 3;
                 int py = wy & 7;
                 uint8_t tile_id;
@@ -1364,6 +1384,21 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
                 if (fb_x_valid) {
                     s_bg_opaque[sy][fb_x] = (uint16_t)(ws_epoch + (ci != 0 ? 1u : 0u));
                 }
+            }
+        }
+    }
+
+    /* During negative vertical screenshake (scroll_y >= 240), mask the top
+     * neg_top scanlines of the center viewport with sky_color so native NES
+     * coarse_y=31 attribute-table garbage matches both margins cleanly. */
+    if (neg_top > 0) {
+        int c_start = (native_x0 < 0) ? 0 : native_x0;
+        int c_end = native_x0 + 256;
+        if (c_end > out_w) c_end = out_w;
+        for (int sy = 0; sy < neg_top && sy < out_h; sy++) {
+            uint32_t *row_out = out + (size_t)sy * out_w;
+            for (int fb_x = c_start; fb_x < c_end; fb_x++) {
+                row_out[fb_x] = sky_color;
             }
         }
     }
