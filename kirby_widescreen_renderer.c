@@ -1174,7 +1174,7 @@ static void sample_world8_left_ext(int tile_x, int nt_row,
          * smooth 2-col pattern with occasional block border at u == 5). */
         static const uint8_t k_walk_even[4] = { 0x68, 0x01, 0x77, 0x01 };
         static const uint8_t k_walk_odd[4]  = { 0x76, 0x77, 0x01, 0x77 };
-        static const uint8_t k_walk_seam[4] = { 0x66, 0x67, 0x68, 0x01 };
+        static const uint8_t k_walk_seam[4] = { 0x66, 0x67, 0x77, 0x01 };
         int r = nt_row - 18;
         if (u == 4) {
             *out_tile = k_walk_seam[r];
@@ -1327,9 +1327,20 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
                 } else if (tile_x < 96 && screen2 != NULL) {
                     sample_world8_nt(screen2, nt_row, tile_x - 64, &tile_id, &pal_base);
                 } else if (tile_x < 96) {
-                    /* Screen 2 not yet decompressed: extend NT1 cols 6..29 seamlessly */
-                    int nt_col = 6 + ((tile_x - 64) % 24);
-                    sample_world8_nt(screen1, nt_row, nt_col, &tile_id, &pal_base);
+                    /* Screen 2 not yet decompressed: complete NT1 col 31's clipped
+                     * cloud at tile_x=64..65 and extend NT1 cols 6..29 seamlessly */
+                    if (tile_x == 64 && nt_row >= 10 && nt_row <= 13) {
+                        static const uint8_t k_s1_rcloud0[4] = { 0x98, 0x99, 0x8D, 0x9D };
+                        tile_id = k_s1_rcloud0[nt_row - 10];
+                        pal_base = (nt_row <= 11) ? 0 : 2;
+                    } else if (tile_x == 65 && nt_row >= 11 && nt_row <= 13) {
+                        static const uint8_t k_s1_rcloud1[3] = { 0x98, 0x9C, 0x00 };
+                        tile_id = k_s1_rcloud1[nt_row - 11];
+                        pal_base = (nt_row <= 11) ? 0 : 2;
+                    } else {
+                        int nt_col = 6 + ((tile_x - 64) % 24);
+                        sample_world8_nt(screen1, nt_row, nt_col, &tile_id, &pal_base);
+                    }
                 } else {
                     sample_world8_right_ext(screen1, tile_x, nt_row, &tile_id, &pal_base);
                 }

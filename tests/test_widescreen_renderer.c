@@ -1096,9 +1096,11 @@ static void test_game_over_and_world_intros(void) {
     CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0, "World 8 invalid $47=0x7E rejected");
     g_ram[0x47] = 0x7B;
 
-    /* Phase 2: scroll_x = 256 while NT0 is overwritten with Screen 2 (0x66) and $68C8 holds Screen 2.
+    /* Phase 2: scroll_x = 256 while NT0 is overwritten with Screen 2 (0x66), $44 switches
+     * from 0xC0 -> 0x00 (Bank 23 $8A1D), and $68C8 holds Screen 2.
      * Left margin (wx = 171..255) must STILL read Screen 0 from snapshot (row 5 = 0xB3 pal 1 = 0x37),
      * while right margin (wx = 512..596) reads Screen 2 (0x66 pal 0 = 0x30)! */
+    g_ram[0x44] = 0x00;
     memset(g_ppu_nt, 0x66, 0x3C0);
     g_ppu_nt[24 * 32 + 0] = 0x68;
     g_ppu_nt[24 * 32 + 31] = 0x78;
