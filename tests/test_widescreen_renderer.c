@@ -991,6 +991,143 @@ static void test_special_screens_and_parallax_irq(void) {
           "Nightmare Orb ultrawide suppresses duplicate Moon cols 12..19 in outer margins");
 }
 
+/* 9b. Game Over and World 1-8 opening animations */
+static void test_game_over_and_world_intros(void) {
+    /* Game Over ($00/$C3/$BF/$C0, pal 0) across 16:9 / 21:9 / 32:9, ignoring OOB_STYLE_OFF */
+    reset_env();
+    g_ram[0x0180] = 0x00; g_ram[0x051E] = 0x00; g_ram[0x055F] = 0x00;
+    g_ram[0x44] = 0x00; g_ram[0x45] = 0xC3; g_ram[0x46] = 0xBF; g_ram[0x47] = 0xC0;
+    g_render_irq_fired = 0;
+    kirby_widescreen_set_oob_style(KIRBY_OOB_STYLE_OFF);
+    make_solid_tile(0x0000, 0x02, 2); /* fill -> pal 0 ci2 = 0x2A */
+    make_solid_tile(0x0000, 0xA0, 1); /* big star -> pal 0 ci1 = 0x16 */
+    make_solid_tile(0x0000, 0xB0, 1);
+    make_solid_tile(0x0000, 0xA1, 1);
+    make_solid_tile(0x0000, 0xB1, 1);
+    make_solid_tile(0x0000, 0xB2, 3); /* small star -> pal 0 ci3 = 0x30 */
+
+    const int widths[3] = { 426, 560, 854 };
+    for (int i = 0; i < 3; i++) {
+        int w = widths[i];
+        int x0 = (w - 256) / 2;
+        fill_fb(s_fb, w, 240, SENTINEL);
+        CHECK(kirby_widescreen_render(s_fb, w, 240, x0, NULL, NULL) == 1, "Game Over WS renders across aspects");
+        CHECK(s_fb[0 * w + 0] != SENTINEL && s_fb[0 * w + 0] != 0xFF000000u,
+              "Game Over fills left margin even with OOB_STYLE_OFF");
+        CHECK(s_fb[0 * w + (w - 1)] != SENTINEL && s_fb[0 * w + (w - 1)] != 0xFF000000u,
+              "Game Over fills right margin even with OOB_STYLE_OFF");
+        CHECK(s_fb[120 * w + x0 + 128] == SENTINEL, "Game Over preserves native 256x240 center");
+    }
+    /* tile_x = 32 (u = 0), ty = 0 has fill tile 0x02 -> pal 0 ci2 (0x2A) */
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "Game Over 16:9 pal check");
+    CHECK(s_fb[0 * 426 + 85 + 256] == g_nes_palette[0x2A], "Game Over uses BG pal 0 for star wallpaper");
+
+    /* False-positive guards for Game Over */
+    g_ppumask = 0x00;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0, "Game Over rejected when BG off");
+    g_ppumask = 0x1E;
+    g_ram[0x051E] = 0x01;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0, "Game Over rejected when bg_mode != 0");
+
+    /* World 1-7 opening animations ($00/<w>/$BC..$BE/$C0, pal 3) + World 5 clipped star completion */
+    reset_env();
+    g_ram[0x0180] = 0x00; g_ram[0x051E] = 0x00; g_ram[0x055F] = 0x00;
+    g_ram[0x44] = 0x00; g_ram[0x45] = 0x12; g_ram[0x46] = 0xBD; g_ram[0x47] = 0xC0; /* World 5 Yogurt Yard */
+    g_render_irq_fired = 0;
+    make_solid_tile(0x0000, 0x02, 2); /* fill -> pal 3 ci2 = 0x28 */
+    make_solid_tile(0x0000, 0xA0, 1); /* completed star -> pal 3 ci1 = 0x24 */
+    make_solid_tile(0x0000, 0xA1, 1);
+    make_solid_tile(0x0000, 0xB0, 3);
+    make_solid_tile(0x0000, 0xB1, 3);
+    make_solid_tile(0x0000, 0xB2, 3);
+    /* Place World 5's clipped right-half big star at col 0, rows 16..17 */
+    g_ppu_nt[16 * 32 + 0] = 0xB0;
+    g_ppu_nt[17 * 32 + 0] = 0xB1;
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 5 intro WS renders");
+    CHECK(s_fb[0 * 426 + 85 + 256] == g_nes_palette[0x28], "World 1-7 intro uses BG pal 3 for star wallpaper");
+    /* tile_x == -1 is fb_x = 77..84; rows 16..17 (sy = 128..143) must emit 0xA0/0xA1 (pal 3 ci1 = 0x24) */
+    CHECK(s_fb[128 * 426 + 80] == g_nes_palette[0x24] && s_fb[136 * 426 + 80] == g_nes_palette[0x24],
+          "World 5 intro completes clipped left-edge big star at tile_x=-1, rows 16..17");
+    CHECK(s_fb[120 * 426 + 85 + 128] == SENTINEL, "World 1-7 intro preserves native 256x240 center");
+    /* Verify $46 = 0xBC (W1-2) and $46 = 0xBE (W6-7) both match, while $46 = 0xBB does not */
+    g_ram[0x46] = 0xBC;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 1-2 ($46=0xBC) matches");
+    g_ram[0x46] = 0xBE;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 6-7 ($46=0xBE) matches");
+    g_ram[0x46] = 0xBB;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0, "Invalid $46=0xBB rejected");
+
+    /* World 8 ("The Fountain of Dreams") 3-screen panoramic widescreen ($C0/$E3/$BF/$7A..$7D) */
+    reset_env();
+    g_ram[0x0180] = 0x00; g_ram[0x051E] = 0x00; g_ram[0x055F] = 0x00;
+    g_ram[0x44] = 0xC0; g_ram[0x45] = 0xE3; g_ram[0x46] = 0xBF; g_ram[0x47] = 0x7A;
+    g_render_irq_fired = 0;
+    g_ppuctrl = 0x00;
+    g_ppuscroll_y = 0;
+    make_solid_tile(0x0000, 0x02, 1); /* sky / bar fill -> pal 0 ci1=0x16, pal 1 ci1=0x27 */
+    make_solid_tile(0x0000, 0xB3, 3); /* Screen 0 white bar divider -> pal 1 ci3=0x37 */
+    make_solid_tile(0x0000, 0x68, 2); /* stone block -> pal 3 ci2=0x28 */
+    make_solid_tile(0x0000, 0x78, 2);
+    make_solid_tile(0x0000, 0x55, 2); /* distinct NT1 tile -> pal 0 ci2=0x2A */
+    make_solid_tile(0x0000, 0x66, 3); /* distinct Screen 2 tile -> pal 0 ci3=0x30 */
+
+    /* Populate NT0 as Screen 0 (row 5 col 0 == 0xB3, row 5 attr pal 1) and NT1 with 0x55 */
+    memset(g_ppu_nt, 0x02, 0x400);
+    for (int c = 0; c < 32; c++) g_ppu_nt[5 * 32 + c] = 0xB3;
+    memset(g_ppu_nt + 0x3C0, 0x55, 64); /* pal 1 everywhere in Screen 0 for clear check */
+    memset(g_ppu_nt + 0x400, 0x55, 0x3C0);
+    memset(g_ppu_nt + 0x7C0, 0x00, 64); /* pal 0 everywhere in Screen 1 */
+
+    /* Phase 1: scroll_x = 0 -> left margin extends Screen 0 (row 5 = 0xB3 pal 1 = 0x37),
+     * right margin reads NT1 (0x55 pal 0 = 0x2A), Screen 0 snapshot is captured. */
+    g_ram[0xDD] = 0x00; g_ram[0xDE] = 0x00;
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 8 phase 1 ($47=0x7A) renders");
+    CHECK(s_fb[40 * 426 + 10] == g_nes_palette[0x37], "World 8 left ext renders row 5 divider ($B3 pal 1)");
+    CHECK(s_fb[40 * 426 + 85 + 256 + 10] == g_nes_palette[0x2A], "World 8 phase 1 right margin reads NT1");
+    CHECK(s_fb[40 * 426 + 85 + 100] == SENTINEL, "World 8 preserves native 256x240 center");
+
+    /* Verify animated $47 = 0x7B..0x7D match and $47 = 0x7E rejects */
+    g_ram[0x47] = 0x7D;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 8 animated $47=0x7D matches");
+    g_ram[0x47] = 0x7E;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0, "World 8 invalid $47=0x7E rejected");
+    g_ram[0x47] = 0x7B;
+
+    /* Phase 2: scroll_x = 256 while NT0 is overwritten with Screen 2 (0x66) and $68C8 holds Screen 2.
+     * Left margin (wx = 171..255) must STILL read Screen 0 from snapshot (row 5 = 0xB3 pal 1 = 0x37),
+     * while right margin (wx = 512..596) reads Screen 2 (0x66 pal 0 = 0x30)! */
+    memset(g_ppu_nt, 0x66, 0x3C0);
+    g_ppu_nt[24 * 32 + 0] = 0x68;
+    g_ppu_nt[24 * 32 + 31] = 0x78;
+    memset(g_ppu_nt + 0x3C0, 0x00, 64);
+    memcpy(g_sram + (0x68C8 - 0x6000), g_ppu_nt, 1024);
+    g_ram[0xDD] = 0x00; g_ram[0xDE] = 0x01; /* scroll_x = 256 */
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 8 phase 2 (scroll_x=256) renders");
+    CHECK(s_fb[40 * 426 + 40] == g_nes_palette[0x37],
+          "World 8 phase 2 left margin preserves Screen 0 snapshot after NT0 overwrite");
+    CHECK(s_fb[40 * 426 + 85 + 256 + 10] == g_nes_palette[0x30],
+          "World 8 phase 2 right margin reads Screen 2");
+
+    /* Phase 3: scroll_x = 512 -> left margin reads NT1 (0x55 pal 0 = 0x2A), right margin (wx >= 768)
+     * uses right extension (NT1 cols 6..29 = 0x55 -> 0x2A on row 2), and margin sprite renders! */
+    g_ram[0xDD] = 0x00; g_ram[0xDE] = 0x02; /* scroll_x = 512 */
+    g_ws_oam_sidecar = 1;
+    make_solid_tile(0x0000, 0x05, 1); /* sprite tile ci=1 -> spr pal 0 ci1 = pal[17] = 0x16 */
+    g_ppu_oam[0 * 4 + 0] = 19;   /* py = 20..27 */
+    g_ppu_oam[0 * 4 + 1] = 0x05;
+    g_ppu_oam[0 * 4 + 2] = 0x00; /* front priority */
+    g_oam_x16[0] = -24;          /* fb_x = 85 - 24 = 61 (inside left margin, wx = 488 in [0, 768)) */
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 8 phase 3 (scroll_x=512) renders");
+    CHECK(s_fb[16 * 426 + 10] == g_nes_palette[0x2A], "World 8 phase 3 left margin reads NT1");
+    CHECK(s_fb[16 * 426 + 85 + 256 + 10] == g_nes_palette[0x2A], "World 8 phase 3 right ext tiles NT1 cols 6..29");
+    CHECK(s_fb[22 * 426 + 61] == g_nes_palette[0x16], "World 8 renders margin sprite via OAM sidecar");
+}
+
 /* 10. Mode switching & state isolation across frames */
 static void test_mode_switching_and_reset(void) {
     reset_env();
@@ -1029,6 +1166,7 @@ int main(void) {
     test_scroll_and_seam_edge_cases();
     test_margin_sprites();
     test_special_screens_and_parallax_irq();
+    test_game_over_and_world_intros();
     test_mode_switching_and_reset();
 
     if (s_fails == 0) {
