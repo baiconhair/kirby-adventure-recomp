@@ -1304,12 +1304,21 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
 
     /* During horizontal screenshake past world bounds (e.g. scroll_x = 514),
      * the native PPU wraps wx >= 768 back to NT1 col 0 (stone ramp) inside the
-     * rightmost (scroll_x - 512) pixels of the 256px center. Extend the margin
-     * pass inward over those wrapped columns so they render cleanly. */
+     * rightmost (scroll_x - 512) pixels of the 256px center. Similarly, while
+     * NT0 is mid-stream from Screen 0 to Screen 2 (screen2 != g_ppu_nt) and
+     * scroll_x > 256, the rightmost (scroll_x - 256) pixels of the center read
+     * half-overwritten NT0 col 0. Extend the margin pass inward over those
+     * wrapped/streaming columns so they render cleanly. */
     int left_end = native_x0 + ((scroll_x < 0) ? (-scroll_x) : 0);
     if (left_end > native_x0 + 256) left_end = native_x0 + 256;
     if (left_end > out_w) left_end = out_w;
-    int right_start = native_x0 + 256 - ((scroll_x > 512) ? (scroll_x - 512) : 0);
+    int right_overlap = 0;
+    if (scroll_x > 512) {
+        right_overlap = scroll_x - 512;
+    } else if (screen2 != NULL && screen2 != g_ppu_nt && scroll_x > 256) {
+        right_overlap = scroll_x - 256;
+    }
+    int right_start = native_x0 + 256 - right_overlap;
     if (right_start < native_x0) right_start = native_x0;
     if (right_start < 0) right_start = 0;
 
@@ -1365,7 +1374,7 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
                         tile_id = k_s1_rcloud1[nt_row - 11];
                         pal_base = (nt_row <= 11) ? 0 : 2;
                     } else {
-                        int nt_col = 6 + ((tile_x - 64) % 24);
+                        int nt_col = 8 + ((tile_x - 64) % 22);
                         sample_world8_nt(screen1, nt_row, nt_col, &tile_id, &pal_base);
                     }
                 } else {
@@ -1403,9 +1412,13 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
         }
     }
 
+    /* While $44 == $C0 (Screen 0/1 before Bank 23 $8A1D switches $44 -> $00),
+     * Screen 2 sprites at wx >= 512 (such as the Fountain water jet) do not
+     * yet have their CHR bank $00 loaded, so clamp margin sprites to wx < 512. */
+    int spr_world_width = (g_ram[0x44] == 0xC0) ? 512 : 768;
     render_widescreen_margin_sprites(out, out_w, out_h, native_x0, out_h,
                                      ppuctrl, chr, bg_color,
-                                     scroll_x, 768, 0, 256);
+                                     scroll_x, spr_world_width, 0, 256);
     return 1;
 }
 
