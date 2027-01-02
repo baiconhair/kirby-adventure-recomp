@@ -127,6 +127,33 @@ static inline int kirby_is_quick_draw_bonus(void) {
            g_ppu_nt[0] != 0x03;
 }
 
+/* Game Over / Continue screen (Bank 23 $A5E5) is the only screen in the ROM
+ * that loads BG CHR 1KB banks $00, $C3, $BF, $C0 into $0044..$0047. Both
+ * phases ("GAME OVER" and "CONTINUE / GAME END") share the same pink star
+ * wallpaper frame in BG pal 0 ($02 fill, $A0/$B0/$A1/$B1 big star, $B2 small
+ * star), with $0180 == 0 and $051E == 0 (identical in PRG0 and Rev 1). */
+static inline int kirby_is_game_over_screen(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0x00 &&
+           g_ram[0x45] == 0xC3 &&
+           g_ram[0x46] == 0xBF &&
+           g_ram[0x47] == 0xC0;
+}
+
+/* World 1-7 opening animations (Bank 26 $AB75, $0557 = 0..6: Vegetable Valley
+ * through Rainbow Resort) are the only screens in the ROM that load BG CHR 1KB
+ * banks $00, <world>, $BC..$BE, $C0 into $0044..$0047 with $0180 == 0 and
+ * $051E == 0 (identical in PRG0 and Rev 1). All 7 share the exact same star
+ * wallpaper frame tiles ($02, $A0/$B0/$A1/$B1, $B2) rendered in BG pal 3. */
+static inline int kirby_is_world_intro_screen(void) {
+    if (!(g_ppumask & 0x08)) return 0; /* Background rendering must be on */
+    if (g_ram[0x0180] != 0 || g_ram[0x051E] != 0) return 0;
+    return g_ram[0x44] == 0x00 &&
+           g_ram[0x46] >= 0xBC && g_ram[0x46] <= 0xBE &&
+           g_ram[0x47] == 0xC0;
+}
+
 static inline int kirby_is_subgame_gameplay(void) {
     return kirby_is_crane_fever() ||
            kirby_is_egg_catcher() ||

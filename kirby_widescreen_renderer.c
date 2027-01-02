@@ -990,6 +990,122 @@ static int render_quick_draw_bonus_widescreen_margins(uint32_t *out, int out_w, 
     return 1;
 }
 
+static uint8_t s_star_frame_tiles[30][12];
+static int s_star_frame_init = 0;
+
+static void init_star_frame_tables(void) {
+    if (s_star_frame_init) return;
+    s_star_frame_init = 1;
+
+    /* Scattered 12x30 periodic star wallpaper shared by Game Over (pal 0) and
+     * World 1-7 opening animations (pal 3). Uses native fill tile $02, 2x2 big
+     * star ($A0/$B0/$A1/$B1), and 1x1 small star ($B2). Kept light on cols 0
+     * and 11 so seams against native col 0 and col 31 stay balanced. */
+    static const int k_big_pos[][2] = {
+        { 2,  0 }, { 8,  1 },
+        { 5,  4 }, { 1,  7 },
+        { 8,  9 }, { 3, 12 },
+        { 7, 15 }, { 1, 18 },
+        { 8, 21 }, { 4, 24 },
+        { 1, 27 }, { 7, 28 },
+    };
+    static const int k_small_pos[][2] = {
+        {  6,  0 }, {  0,  3 }, { 10,  4 },
+        {  3,  6 }, { 10,  7 }, {  5, 10 },
+        {  0, 11 }, {  6, 13 }, { 10, 14 },
+        {  4, 17 }, { 10, 19 }, {  5, 20 },
+        {  0, 22 }, {  7, 25 }, { 10, 26 },
+        {  4, 28 },
+    };
+
+    memset(s_star_frame_tiles, 0x02, sizeof(s_star_frame_tiles));
+
+    for (size_t i = 0; i < sizeof(k_big_pos) / sizeof(k_big_pos[0]); i++) {
+        int cx = k_big_pos[i][0];
+        int cy = k_big_pos[i][1];
+        if (cx >= 0 && cx + 1 < 12 && cy >= 0 && cy + 1 < 30) {
+            s_star_frame_tiles[cy][cx]         = 0xA0;
+            s_star_frame_tiles[cy][cx + 1]     = 0xB0;
+            s_star_frame_tiles[cy + 1][cx]     = 0xA1;
+            s_star_frame_tiles[cy + 1][cx + 1] = 0xB1;
+        }
+    }
+    for (size_t i = 0; i < sizeof(k_small_pos) / sizeof(k_small_pos[0]); i++) {
+        int cx = k_small_pos[i][0];
+        int cy = k_small_pos[i][1];
+        if (cx >= 0 && cx < 12 && cy >= 0 && cy < 30) {
+            if (s_star_frame_tiles[cy][cx] == 0x02) {
+                s_star_frame_tiles[cy][cx] = 0xB2;
+            }
+        }
+    }
+}
+
+static int render_star_frame_widescreen_margins(uint32_t *out, int out_w, int out_h,
+                                                int native_x0, int pal_idx) {
+    init_star_frame_tables();
+
+    extern int g_render_irq_fired;
+    extern uint8_t g_render_irq_ppuctrl_before;
+    uint8_t ppuctrl = g_render_irq_fired ? g_render_irq_ppuctrl_before : g_ppuctrl;
+    int chr_base = (ppuctrl & 0x10) ? 0x1000 : 0x0000;
+    const uint8_t *chr = ppu_renderer_get_pre_irq_chr();
+    if (!chr) chr = g_chr_ram;
+
+    uint32_t pal[4] = {
+        g_nes_palette[g_ppu_pal[0] & 0x3F],
+        g_nes_palette[g_ppu_pal[(pal_idx * 4 + 1) & 0x1F] & 0x3F],
+        g_nes_palette[g_ppu_pal[(pal_idx * 4 + 2) & 0x1F] & 0x3F],
+        g_nes_palette[g_ppu_pal[(pal_idx * 4 + 3) & 0x1F] & 0x3F],
+    };
+
+    for (int margin = 0; margin < 2; margin++) {
+        int x_start = (margin == 0) ? 0 : (native_x0 + 256);
+        int x_end   = (margin == 0) ? native_x0 : out_w;
+
+        for (int fb_x = x_start; fb_x < x_end; fb_x++) {
+            int sx = fb_x - native_x0;
+            int tile_x = (sx >= 0) ? (sx >> 3) : -(((-sx) + 7) >> 3);
+            int pixel_in_tile = sx - tile_x * 8;
+            int bit = 7 - pixel_in_tile;
+            int u = (tile_x < 0)
+                ? (((tile_x % 12) + 12) % 12)
+                : ((tile_x - 32) % 12);
+
+            for (int sy = 0; sy < out_h; sy++) {
+                int ty = sy >> 3;
+                int py = sy & 7;
+                uint8_t tile_id = s_star_frame_tiles[ty][u];
+
+                /* Complete any clipped big star on native col 0 (e.g. World 5
+                 * Yogurt Yard has right-half 0xB0/0xB1 at col 0, rows 16..17). */
+                if (tile_x == -1) {
+                    uint8_t edge = g_ppu_nt[ty * 32 + 0];
+                    if (edge == 0xB0) {
+                        tile_id = 0xA0;
+                    } else if (edge == 0xB1) {
+                        tile_id = 0xA1;
+                    }
+                } else if (tile_x == 32) {
+                    uint8_t edge = g_ppu_nt[ty * 32 + 31];
+                    if (edge == 0xA0) {
+                        tile_id = 0xB0;
+                    } else if (edge == 0xA1) {
+                        tile_id = 0xB1;
+                    }
+                }
+
+                int chr_off = chr_base + (int)tile_id * 16 + py;
+                uint8_t lo = chr[chr_off];
+                uint8_t hi = chr[chr_off + 8];
+                int ci = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                out[(size_t)sy * out_w + fb_x] = pal[ci];
+            }
+        }
+    }
+    return 1;
+}
+
 static void extend_hud_widescreen_margins(uint32_t *out, int out_w, int out_h,
                                           int native_x0, int hud_split_y,
                                           int clip_over) {
@@ -1154,6 +1270,12 @@ int kirby_widescreen_render(uint32_t *out, int out_w, int out_h,
             }
             if (kirby_is_quick_draw_bonus()) {
                 return render_quick_draw_bonus_widescreen_margins(out, out_w, out_h, native_x0);
+            }
+            if (kirby_is_game_over_screen()) {
+                return render_star_frame_widescreen_margins(out, out_w, out_h, native_x0, 0);
+            }
+            if (kirby_is_world_intro_screen()) {
+                return render_star_frame_widescreen_margins(out, out_w, out_h, native_x0, 3);
             }
         }
         return 0;
