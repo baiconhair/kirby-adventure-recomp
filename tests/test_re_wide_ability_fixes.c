@@ -45,6 +45,7 @@ const uint32_t g_nes_palette[64] = {
 };
 
 int mapper_get_mirroring(void) { return 3; }
+uint8_t mapper_peek_prg(uint16_t addr) { (void)addr; return 0; }
 int ppu_renderer_set_custom_render(NesCustomRenderFn fn, void *user) { (void)fn; (void)user; return 1; }
 const uint8_t *ppu_renderer_get_pre_irq_chr(void) { return g_chr_ram; }
 int ppu_renderer_get_scanline_scroll(int sy, PpuScanlineScroll *out) { (void)sy; (void)out; return 0; }

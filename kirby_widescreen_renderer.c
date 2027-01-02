@@ -1114,6 +1114,70 @@ static uint8_t s_w8_screen0[1024];
 static int s_w8_screen0_valid = 0;
 static uint8_t s_w8_chr_c0[1024];
 static int s_w8_chr_c0_valid = 0;
+static uint8_t s_w8_screen2_cache[1024];
+static int s_w8_screen2_cache_valid = 0;
+
+/* Pre-decompress World 8 Screen 2 (Bank 27 $A85E, identical address in PRG0
+ * and Rev 1) via mapper_peek_prg() so wx = 512..767 renders the true Fountain
+ * scenery from frame 0 without any pop-in when $A794 runs at scroll_x = 256. */
+static int try_decompress_world8_screen2(uint8_t out[1024]) {
+    /* Confirm Bank 27 ($A000-$BFFF) is mapped before decompressing */
+    if (mapper_peek_prg(0xA85E) == 0 && mapper_peek_prg(0xA85F) == 0) {
+        return 0;
+    }
+    uint16_t pos = 0xA85E;
+    int o = 0;
+    while (pos < 0xBFFF && o <= 1024) {
+        uint8_t cmd = mapper_peek_prg(pos++);
+        if (cmd == 0xFF) break;
+        int real_cmd, length;
+        if ((cmd & 0xE0) == 0xE0) {
+            real_cmd = (cmd >> 2) & 7;
+            length = (((cmd & 3) << 8) | mapper_peek_prg(pos++)) + 1;
+        } else {
+            real_cmd = (cmd >> 5) & 7;
+            length = (cmd & 0x1F) + 1;
+        }
+        if (real_cmd == 0) {
+            if (o + length > 1024 || pos + length > 0xC000) return 0;
+            for (int i = 0; i < length; i++) out[o++] = mapper_peek_prg(pos++);
+        } else if (real_cmd == 1) {
+            if (o + length > 1024) return 0;
+            uint8_t b = mapper_peek_prg(pos++);
+            for (int i = 0; i < length; i++) out[o++] = b;
+        } else if (real_cmd == 2) {
+            if (o + length * 2 > 1024) return 0;
+            uint8_t b1 = mapper_peek_prg(pos++);
+            uint8_t b2 = mapper_peek_prg(pos++);
+            for (int i = 0; i < length; i++) { out[o++] = b1; out[o++] = b2; }
+        } else if (real_cmd == 3) {
+            if (o + length > 1024) return 0;
+            uint8_t b = mapper_peek_prg(pos++);
+            for (int i = 0; i < length; i++) out[o++] = (uint8_t)(b + i);
+        } else if (real_cmd == 4 || real_cmd == 5 || real_cmd == 6) {
+            int off = ((int)mapper_peek_prg(pos) << 8) | mapper_peek_prg((uint16_t)(pos + 1));
+            pos = (uint16_t)(pos + 2);
+            if (o + length > 1024) return 0;
+            for (int i = 0; i < length; i++) {
+                int src = (real_cmd == 6) ? (off - i) : (off + i);
+                if (src < 0 || src >= o) return 0;
+                uint8_t v = out[src];
+                if (real_cmd == 5) {
+                    v = (uint8_t)(((v & 0xF0u) >> 4) | ((v & 0x0Fu) << 4));
+                    v = (uint8_t)(((v & 0xCCu) >> 2) | ((v & 0x33u) << 2));
+                    v = (uint8_t)(((v & 0xAAu) >> 1) | ((v & 0x55u) << 1));
+                }
+                out[o++] = v;
+            }
+        } else {
+            return 0;
+        }
+    }
+    return (o == 1024 &&
+            out[5 * 32 + 0] != 0xB3 &&
+            out[24 * 32 + 0] == 0x68 &&
+            out[24 * 32 + 31] == 0x78);
+}
 
 static void sample_world8_nt(const uint8_t *nt, int nt_row, int nt_col,
                              uint8_t *out_tile, int *out_pal) {
@@ -1284,6 +1348,13 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
             sram_nt[24 * 32 + 0] == 0x68 &&
             sram_nt[24 * 32 + 31] == 0x78) {
             screen2 = sram_nt;
+        } else {
+            if (!s_w8_screen2_cache_valid) {
+                s_w8_screen2_cache_valid = try_decompress_world8_screen2(s_w8_screen2_cache);
+            }
+            if (s_w8_screen2_cache_valid) {
+                screen2 = s_w8_screen2_cache;
+            }
         }
     }
 

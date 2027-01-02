@@ -86,6 +86,7 @@ static PpuScanlineScroll s_scanline_scroll[240];
 static int s_scanline_scroll_valid[240];
 
 int mapper_get_mirroring(void) { return s_mirroring; }
+uint8_t mapper_peek_prg(uint16_t addr) { (void)addr; return 0; }
 
 int ppu_renderer_set_custom_render(NesCustomRenderFn fn, void *user) {
     (void)user;
