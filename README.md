@@ -123,7 +123,7 @@ All visual, audio, and gameplay enhancements are **optional** and can be toggled
 - **Multi-Platform:** **Linux x64**, **Windows x64** (Experimental), and **Android** (with touch overlay and in-game Quick Menu), with automatic plug-and-play gamepad support (Xbox, PlayStation, Switch, and generic USB controllers).
 
 ### Optional Visual Enhancements
-- **Widescreen (`16:9` / `21:9` / `fit`):** Expanded view across gameplay, title screen, File Select, Story, pause menus, and minigames — choose `16:9`, `21:9` ultrawide, or `fit` (adapts to your window), with an optional **Expanded HUD**.
+- **Widescreen (`16:9` / `21:9` / `fit`):** Expanded view across the entire game — gameplay, title screen, File Select, Story, world opening animations (including World 8's panoramic intro), pause & Game Over screens, minigames, and all in-game info/unlock screens — choose `16:9`, `21:9` ultrawide, or `fit` (adapts to your window), with an optional **Expanded HUD**.
 - **Widescreen Margin Style:** Controls how empty space past a stage's start or end is filled — `off` (black), `fade` (repeats end scenery and fades to dark), `border` (adds a divider and dims), `mist` (blends into the background color), or `raw` (repeats the end scenery directly).
 - **Wide Actors & Smooth Sprites:** Populates enemies and objects smoothly into widescreen margins, with optional gentle fade-in/fade-out at screen edges.
 - **Clean Scrolling:** Eliminates original NES horizontal scroll-seam flicker in both 4:3 and widescreen.
