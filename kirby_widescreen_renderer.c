@@ -1124,6 +1124,7 @@ static int s_w8_screen2_cache_valid = 0;
  * locate bank 0x36 relative to MMC3's fixed bank 0x3E returned by
  * mapper_get_fixed_bank(), after verifying the $A85E loader signature.) */
 static int try_decompress_world8_screen2(uint8_t out[1024]) {
+    if (mapper_get_type() != 4) return 0;
     const uint8_t *fixed_3e = mapper_get_fixed_bank();
     if (!fixed_3e) return 0;
     const uint8_t *b36 = fixed_3e - 8 * 0x2000;
@@ -1135,11 +1136,12 @@ static int try_decompress_world8_screen2(uint8_t out[1024]) {
     }
     int pos = 0x085E;
     int o = 0;
-    while (pos < 0x1FFF && o <= 1024) {
+    while (pos < 0x2000 && o <= 1024) {
         uint8_t cmd = b36[pos++];
         if (cmd == 0xFF) break;
         int real_cmd, length;
         if ((cmd & 0xE0) == 0xE0) {
+            if (pos >= 0x2000) return 0;
             real_cmd = (cmd >> 2) & 7;
             length = (((cmd & 3) << 8) | b36[pos++]) + 1;
         } else {
@@ -1150,7 +1152,7 @@ static int try_decompress_world8_screen2(uint8_t out[1024]) {
             if (o + length > 1024 || pos + length > 0x2000) return 0;
             for (int i = 0; i < length; i++) out[o++] = b36[pos++];
         } else if (real_cmd == 1) {
-            if (o + length > 1024) return 0;
+            if (o + length > 1024 || pos >= 0x2000) return 0;
             uint8_t b = b36[pos++];
             for (int i = 0; i < length; i++) out[o++] = b;
         } else if (real_cmd == 2) {
@@ -1159,7 +1161,7 @@ static int try_decompress_world8_screen2(uint8_t out[1024]) {
             uint8_t b2 = b36[pos++];
             for (int i = 0; i < length; i++) { out[o++] = b1; out[o++] = b2; }
         } else if (real_cmd == 3) {
-            if (o + length > 1024) return 0;
+            if (o + length > 1024 || pos >= 0x2000) return 0;
             uint8_t b = b36[pos++];
             for (int i = 0; i < length; i++) out[o++] = (uint8_t)(b + i);
         } else if (real_cmd == 4 || real_cmd == 5 || real_cmd == 6) {
@@ -1498,7 +1500,8 @@ static int render_world8_intro_widescreen_margins(uint32_t *out, int out_w, int 
     int spr_world_width = (g_ram[0x44] == 0xC0) ? 512 : 768;
     render_widescreen_margin_sprites(out, out_w, out_h, native_x0, out_h,
                                      ppuctrl, chr, bg_color,
-                                     scroll_x, spr_world_width, 0, 256);
+                                     scroll_x, spr_world_width,
+                                     left_end - native_x0, right_start - native_x0);
     return 1;
 }
 

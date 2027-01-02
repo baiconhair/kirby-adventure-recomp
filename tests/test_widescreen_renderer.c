@@ -85,8 +85,12 @@ static int s_oracle_invalid_col = -999;
 static PpuScanlineScroll s_scanline_scroll[240];
 static int s_scanline_scroll_valid[240];
 
+static int s_fake_mapper_type = 4;
+static const uint8_t *s_fake_fixed_bank = NULL;
+
 int mapper_get_mirroring(void) { return s_mirroring; }
-const uint8_t *mapper_get_fixed_bank(void) { return NULL; }
+int mapper_get_type(void) { return s_fake_mapper_type; }
+const uint8_t *mapper_get_fixed_bank(void) { return s_fake_fixed_bank; }
 
 int ppu_renderer_set_custom_render(NesCustomRenderFn fn, void *user) {
     (void)user;
@@ -1144,6 +1148,46 @@ static void test_game_over_and_world_intros(void) {
     /* sx = 254..255 (fb_x = 339..340) repainted from right ext (0x55 -> 0x2A), sx = 253 untouched */
     CHECK(s_fb[16 * 426 + 85 + 254] == g_nes_palette[0x2A] && s_fb[16 * 426 + 85 + 253] == SENTINEL,
           "World 8 +2px horizontal shake repaints wrapped wx>=768 columns inside native right edge");
+
+    /* PRG bank 0x36 HAL LZ77 pre-decompression path (when NT0 still has Screen 0 and $68C8 is empty) */
+    static uint8_t fake_prg[9 * 0x2000];
+    memset(fake_prg, 0, sizeof(fake_prg));
+    static const uint8_t k_sig[8] = { 0xA9, 0x5E, 0x85, 0x16, 0xA9, 0xA8, 0x85, 0x17 };
+    memcpy(fake_prg + 0x0794, k_sig, 8);
+    /* Encode a valid 1024-byte Screen 2 stream at +$085E:
+     *  - 768 bytes of 0x66 (extended RLE cmd 1: (0xE0 | (1<<2) | 2)=0xE6, 0xFF -> len 768, byte 0x66)
+     *  - 1 literal 0x68 (row 24 col 0)
+     *  - 30 bytes of 0x66 (RLE cmd 1: 0x20 | 29 = 0x3D, byte 0x66)
+     *  - 1 literal 0x78 (row 24 col 31)
+     *  - 160 bytes of 0x66 (extended RLE cmd 1: 0xE4, 159 = 0x9F, byte 0x66)
+     *  - 64 bytes of 0x00 (extended RLE cmd 1: 0xE4, 63 = 0x3F, byte 0x00 -> pal 0 attr)
+     *  - 0xFF terminator (total = 768 + 1 + 30 + 1 + 160 + 64 = 1024) */
+    static const uint8_t k_lz[] = {
+        0xE6, 0xFF, 0x66,
+        0x00, 0x68,
+        0x3D, 0x66,
+        0x00, 0x78,
+        0xE4, 0x9F, 0x66,
+        0xE4, 0x3F, 0x00,
+        0xFF
+    };
+    memcpy(fake_prg + 0x085E, k_lz, sizeof(k_lz));
+    s_fake_mapper_type = 4;
+    s_fake_fixed_bank = fake_prg + 8 * 0x2000;
+    /* Put Screen 0 back in NT0, clear $68C8, scroll_x = 200 -> right margin wx = 456..540 crosses 512! */
+    memset(g_ppu_nt, 0x02, 0x400);
+    g_ppu_nt[2 * 32 + 4] = 0xA0;
+    for (int c = 0; c < 32; c++) g_ppu_nt[5 * 32 + c] = 0xB3;
+    memset(g_sram + (0x68C8 - 0x6000), 0, 1024);
+    g_ram[0x44] = 0xC0;
+    g_ram[0xDD] = 200; g_ram[0xDE] = 0;
+    g_ppuscroll_y = 0;
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1, "World 8 PRG pre-decompress renders");
+    /* fb_x = 85 + 320 = 405 -> sx = 320 -> wx = 520 (Screen 2 col 1, tile 0x66 -> pal 0 ci3 = 0x30) */
+    CHECK(s_fb[16 * 426 + 405] == g_nes_palette[0x30],
+          "World 8 pre-decompresses Screen 2 from PRG bank 0x36 before $A794 runs");
+    s_fake_fixed_bank = NULL;
 }
 
 /* 10. Mode switching & state isolation across frames */
