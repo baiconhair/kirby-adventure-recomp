@@ -1190,6 +1190,115 @@ static void test_game_over_and_world_intros(void) {
     s_fake_fixed_bank = NULL;
 }
 
+/* 9c. Facility explanations (Arena, Warp Star Station, Museum) & Extra Game Congrats */
+static void test_facility_explanations_and_extra_game_congrats(void) {
+    /* Facility explanation ($FF/$DB/$62/$63): Arena / Warp Star Station / Museum */
+    reset_env();
+    g_ram[0x0180] = 0x00; g_ram[0x051E] = 0x00; g_ram[0x055F] = 0x00; /* stale hub room ID */
+    g_ram[0x44] = 0xFF; g_ram[0x45] = 0xDB; g_ram[0x46] = 0x62; g_ram[0x47] = 0x63;
+    g_render_irq_fired = 0;
+    kirby_widescreen_set_oob_style(KIRBY_OOB_STYLE_OFF);
+
+    /* Populate cols 0..3 with distinct tiles in NT0 (pal 0):
+     * col 0 = 0xFC (ci=1 -> pal0[1]=0x16), col 1 = 0x8B (ci=2 -> pal0[2]=0x2A),
+     * col 2 = 0x9B (ci=3 -> pal0[3]=0x30), col 3 = 0xAB (ci=2 -> pal0[2]=0x2A) */
+    make_solid_tile(0x0000, 0xFC, 1);
+    make_solid_tile(0x0000, 0x8B, 2);
+    make_solid_tile(0x0000, 0x9B, 3);
+    make_solid_tile(0x0000, 0xAB, 2);
+    for (int r = 0; r < 30; r++) {
+        g_ppu_nt[r * 32 + 0] = 0xFC;
+        g_ppu_nt[r * 32 + 1] = 0x8B;
+        g_ppu_nt[r * 32 + 2] = 0x9B;
+        g_ppu_nt[r * 32 + 3] = 0xAB;
+    }
+
+    /* With g_ppumask = 0x18 (!(play_mask & 0x02), exact hardware state inherited from hub):
+     * sx=0..7 must be unclipped with col 0 (tile 0xFC -> 0x16), while sx >= 8 stays untouched. */
+    g_ppumask = 0x18;
+    const int widths[3] = { 426, 560, 854 };
+    for (int i = 0; i < 3; i++) {
+        int w = widths[i];
+        int x0 = (w - 256) / 2;
+        fill_fb(s_fb, w, 240, SENTINEL);
+        CHECK(kirby_widescreen_render(s_fb, w, 240, x0, NULL, NULL) == 1,
+              "Facility explanation WS renders across aspects");
+        /* tile_x = -1 (fb_x = x0 - 4) -> u = 3 -> tile 0xAB -> 0x2A */
+        CHECK(s_fb[40 * w + (x0 - 4)] == g_nes_palette[0x2A],
+              "Facility explanation left margin wraps periodic col 3 at tile_x=-1");
+        /* tile_x = 32 (fb_x = x0 + 256) -> u = 0 -> tile 0xFC -> 0x16 */
+        CHECK(s_fb[40 * w + (x0 + 256)] == g_nes_palette[0x16],
+              "Facility explanation right margin wraps periodic col 0 at tile_x=32");
+        /* Leftmost 8px unclip when !(g_ppumask & 0x02): sx=0..7 repainted with tile 0xFC (0x16) */
+        CHECK(s_fb[40 * w + x0] == g_nes_palette[0x16] &&
+              s_fb[40 * w + x0 + 7] == g_nes_palette[0x16],
+              "Facility explanation unclips sx=0..7 when PPUMASK bit 1 is 0");
+        CHECK(s_fb[40 * w + x0 + 8] == SENTINEL && s_fb[120 * w + x0 + 128] == SENTINEL,
+              "Facility explanation preserves native center sx>=8");
+    }
+
+    /* When g_ppumask = 0x1E (bit 1 set, e.g. subgame explanations), sx=0..7 must stay untouched */
+    g_ppumask = 0x1E;
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1,
+          "Facility explanation renders with PPUMASK bit 1 set");
+    CHECK(s_fb[40 * 426 + 85] == SENTINEL, "PPUMASK bit 1 set leaves native sx=0..7 untouched");
+
+    /* False-positive guards for facility explanations */
+    g_ppumask = 0x00;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0,
+          "Facility explanation rejected when BG off");
+    g_ppumask = 0x18;
+    g_ram[0x051E] = 0x01;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0,
+          "Facility explanation rejected when bg_mode != 0");
+    g_ram[0x051E] = 0x00;
+    g_ram[0x0180] = 0x01;
+    g_ram[0x055F] = 0xFF;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0,
+          "Facility explanation rejected when irq_mode != 0");
+
+    /* Extra Game Unlock ("CONGRATULATIONS", $05/$DB/$80/$81) */
+    reset_env();
+    g_ram[0x0180] = 0x00; g_ram[0x051E] = 0x00; g_ram[0x055F] = 0x00; /* stale hub room ID */
+    g_ram[0x44] = 0x05; g_ram[0x45] = 0xDB; g_ram[0x46] = 0x80; g_ram[0x47] = 0x81;
+    g_ppumask = 0x18;
+    g_ppu_pal[0] = 0x20; /* pure white backdrop */
+    g_render_irq_fired = 0;
+    kirby_widescreen_set_oob_style(KIRBY_OOB_STYLE_OFF);
+
+    for (int i = 0; i < 3; i++) {
+        int w = widths[i];
+        int x0 = (w - 256) / 2;
+        fill_fb(s_fb, w, 240, SENTINEL);
+        CHECK(kirby_widescreen_render(s_fb, w, 240, x0, NULL, NULL) == 1,
+              "Extra Game Congrats WS renders across aspects");
+        CHECK(s_fb[0 * w + 0] == g_nes_palette[0x20] &&
+              s_fb[239 * w + (w - 1)] == g_nes_palette[0x20],
+              "Extra Game Congrats fills both margins with live backdrop pal[0]");
+        CHECK(s_fb[120 * w + x0 + 128] == SENTINEL,
+              "Extra Game Congrats preserves native 256x240 center");
+    }
+
+    /* Live fade tracking: updating g_ppu_pal[0] immediately updates margins */
+    g_ppu_pal[0] = 0x00;
+    fill_fb(s_fb, 426, 240, SENTINEL);
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 1,
+          "Extra Game Congrats renders during fade");
+    CHECK(s_fb[120 * 426 + 0] == g_nes_palette[0x00] &&
+          s_fb[120 * 426 + 425] == g_nes_palette[0x00],
+          "Extra Game Congrats follows live g_ppu_pal[0] during fade-in/out");
+
+    /* False-positive guards for Extra Game Congrats */
+    g_ppumask = 0x00;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0,
+          "Extra Game Congrats rejected when BG off");
+    g_ppumask = 0x18;
+    g_ram[0x051E] = 0x01;
+    CHECK(kirby_widescreen_render(s_fb, 426, 240, 85, NULL, NULL) == 0,
+          "Extra Game Congrats rejected when bg_mode != 0");
+}
+
 /* 10. Mode switching & state isolation across frames */
 static void test_mode_switching_and_reset(void) {
     reset_env();
@@ -1229,6 +1338,7 @@ int main(void) {
     test_margin_sprites();
     test_special_screens_and_parallax_irq();
     test_game_over_and_world_intros();
+    test_facility_explanations_and_extra_game_congrats();
     test_mode_switching_and_reset();
 
     if (s_fails == 0) {
